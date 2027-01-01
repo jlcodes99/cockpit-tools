@@ -367,6 +367,18 @@ test('default switch keeps a routing draft across native progress, then drops it
   assert.equal(h.state().modelRouting, undefined);
 });
 
+test('session maintenance warnings never make profile writes skippable on a later launch error', () => {
+  const h = harness();
+  const skip = ts.transpileModule('(' + skipCandidate + ')', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const candidate = () => vm.runInNewContext(skip, { CODEX_API_SERVICE_BIND_ID, state: h.state() });
+  h.send({ type: 'start' });
+  h.send({ step: 'writeProfile', stepStatus: 'warning', details: { sessionMaintenanceDeferred: true } });
+  assert.equal(candidate(), undefined);
+  h.send({ step: 'startClient', stepStatus: 'running' });
+  h.send({ type: 'error', error: 'client failed' });
+  assert.equal(candidate(), 'startClient');
+});
+
 test('a pending target cannot skip its credential write and launch the previous account', () => {
   assert.ok(skipCandidate);
   const compiledSkip = ts.transpileModule('(' + skipCandidate + ')', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;

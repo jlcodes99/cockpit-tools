@@ -25,6 +25,7 @@ export const DEFAULT_WORKBUDDY_AUTO_CHECKIN_CONFIG: WorkbuddyAutoCheckinConfig =
 const CONFIG_KEY = 'agtools.workbuddy.auto_checkin_config';
 const LEGACY_LOGS_KEY = 'agtools.workbuddy.auto_checkin_logs';
 export const WORKBUDDY_AUTO_CHECKIN_CONFIG_CHANGED_EVENT = 'workbuddy-auto-checkin-config-changed';
+export const WORKBUDDY_AUTO_CHECKIN_STATUS_CHANGED_EVENT = 'workbuddy-auto-checkin-status-changed';
 const AUTO_CHECKIN_RETRY_DELAY_MS = 5 * 60 * 1000;
 const AUTO_CHECKIN_IDLE_RECHECK_DELAY_MS = 60 * 60 * 1000;
 

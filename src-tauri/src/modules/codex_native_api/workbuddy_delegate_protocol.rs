@@ -53,15 +53,17 @@ fn tool_description<'a>(
     )))
 }
 
-fn limit() -> ServiceError {
-    ServiceError::new(
-        400,
-        "workbuddy_delegate_limit",
-        "WorkBuddy delegate protocol limit exceeded",
-    )
+pub(super) const LIMIT_CODE: &str = "acp_delegate_limit";
+
+fn limit(field: &'static str, actual: impl std::fmt::Display, maximum: impl std::fmt::Display) -> ServiceError {
+    // Only static field names and counters reach logs, never prompts or tool arguments.
+    let message = format!("ACP protocol limit exceeded: {field}={actual} (maximum {maximum})");
+    crate::modules::logger::log_codex_api_warn(&message);
+    ServiceError::new(400, LIMIT_CODE, message)
 }
+
 fn bounded(value: &Value) -> Result<(), ServiceError> {
-    bounded_input(value, MAX_BYTES)
+    bounded_input(value, "tool.bytes", MAX_BYTES)
 }
 
 // Both ACP adapters accept one JSON string around the tool input object.
@@ -79,11 +81,14 @@ fn decode_delegate_input<'a>(params: &'a Value, path: &str) -> Result<Cow<'a, Va
     Ok(Cow::Owned(normalized))
 }
 
-fn bounded_input(value: &Value, bytes: usize) -> Result<(), ServiceError> {
+fn bounded_input(value: &Value, field: &'static str, bytes: usize) -> Result<(), ServiceError> {
     fn walk(v: &Value, depth: usize, nodes: &mut usize) -> Result<(), ServiceError> {
         *nodes += 1;
-        if depth > MAX_DEPTH || *nodes > MAX_NODES {
-            return Err(limit());
+        if depth > MAX_DEPTH {
+            return Err(limit("depth", depth, MAX_DEPTH));
+        }
+        if *nodes > MAX_NODES {
+            return Err(limit("nodes", *nodes, MAX_NODES));
         }
         match v {
             Value::Array(a) => {
@@ -101,8 +106,9 @@ fn bounded_input(value: &Value, bytes: usize) -> Result<(), ServiceError> {
         Ok(())
     }
     walk(value, 0, &mut 0)?;
-    if super::request_metrics::json_bytes(value) > bytes {
-        return Err(limit());
+    let actual = super::request_metrics::json_bytes(value);
+    if actual > bytes {
+        return Err(limit(field, actual, bytes));
     }
     Ok(())
 }
@@ -430,7 +436,7 @@ impl ToolCatalog {
                     only(o, &["type", "syntax", "definition"])?;
                     let grammar = format["definition"].as_str().unwrap_or_default();
                     if grammar.len() > 16_384 {
-                        return Err(limit());
+                        return Err(limit("grammar.bytes", grammar.len(), 16_384));
                     }
                     exec_grammar = name == "exec";
                     if grammar.is_empty() || (exec_grammar && !codex_exec_grammar(grammar)) {
@@ -694,6 +700,9 @@ impl ToolCatalog {
         } else {
             item["arguments"] =
                 json!(serde_json::to_string(&input).map_err(|_| invalid("Invalid function input"))?);
+            // ACP supplies validated JSON, not encrypted tool arguments. Without
+            // this marker Codex wraps the task in an opaque agent_message part.
+            super::agent_communication::declare_plaintext_message(&mut item);
         }
         Ok(item)
     }
@@ -766,16 +775,16 @@ impl Decimal {
             .ok_or_else(|| invalid("Schema bound must be a number"))?
             .to_string();
         if n.len() > 256 {
-            return Err(limit());
+            return Err(limit("number.bytes", n.len(), 256));
         }
         let negative = n.starts_with('-');
         let unsigned = n.trim_start_matches('-');
         let (mantissa, exp) = match unsigned.split_once(['e', 'E']) {
-            Some((m, e)) => (m, e.parse::<i32>().map_err(|_| limit())?),
+            Some((m, e)) => (m, e.parse::<i32>().map_err(|_| limit("number.absolute_exponent", ">2147483647", 4096))?),
             None => (unsigned, 0),
         };
         if !(-4096..=4096).contains(&exp) {
-            return Err(limit());
+            return Err(limit("number.absolute_exponent", exp.unsigned_abs() as usize, 4096));
         }
         let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len());
         let mut digits = mantissa.replace('.', "").trim_start_matches('0').to_owned();
@@ -898,7 +907,7 @@ fn check_schema(root: &Value) -> Result<(), ServiceError> {
 }
 
 fn check_schema_for(root: &Value, tool: Option<&str>) -> Result<(), ServiceError> {
-    bounded(root)?;
+    bounded_input(root, "schema.bytes", MAX_BYTES)?;
     fn check<'a>(
         root: &'a Value,
         value: &'a Value,
@@ -909,8 +918,11 @@ fn check_schema_for(root: &Value, tool: Option<&str>) -> Result<(), ServiceError
         references: &mut BTreeSet<String>,
     ) -> Result<(), ServiceError> {
         *nodes += 1;
-        if depth > MAX_DEPTH || *nodes > MAX_SCHEMA_NODES {
-            return Err(limit());
+        if depth > MAX_DEPTH {
+            return Err(limit("schema.depth", depth, MAX_DEPTH));
+        }
+        if *nodes > MAX_SCHEMA_NODES {
+            return Err(limit("schema.nodes", *nodes, MAX_SCHEMA_NODES));
         }
         if value.is_boolean() {
             return Ok(());
@@ -1071,8 +1083,11 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
         steps: &mut usize,
     ) -> Result<(), ServiceError> {
         *steps += 1;
-        if depth > MAX_DEPTH || *steps > MAX_STEPS {
-            return Err(limit());
+        if depth > MAX_DEPTH {
+            return Err(limit("schema.depth", depth, MAX_DEPTH));
+        }
+        if *steps > MAX_STEPS {
+            return Err(limit("validation.steps", *steps, MAX_STEPS));
         }
         let mismatch = || invalid("Delegate input does not match its declared schema");
         if schema == &Value::Bool(true) {
@@ -1138,7 +1153,7 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
                 for alternative in alternatives {
                     match validate(root, alternative, value, depth + 1, steps) {
                         Ok(()) => matches += 1,
-                        Err(e) if e.code == "workbuddy_delegate_limit" => return Err(e),
+                        Err(e) if e.code == LIMIT_CODE => return Err(e),
                         Err(_) => {}
                     }
                 }
@@ -1153,7 +1168,7 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
         if let Some(negated) = schema.get("not") {
             match validate(root, negated, value, depth + 1, steps) {
                 Ok(()) => return Err(mismatch()),
-                Err(e) if e.code == "workbuddy_delegate_limit" => return Err(e),
+                Err(e) if e.code == LIMIT_CODE => return Err(e),
                 Err(_) => {}
             }
         }
@@ -1201,13 +1216,13 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
             }
             if schema.get("uniqueItems") == Some(&Value::Bool(true)) {
                 if array.len() > 512 {
-                    return Err(limit());
+                    return Err(limit("uniqueItems.length", array.len(), 512));
                 }
                 for i in 0..array.len() {
                     for other in &array[..i] {
                         *steps += 1;
                         if *steps > MAX_STEPS {
-                            return Err(limit());
+                            return Err(limit("validation.steps", *steps, MAX_STEPS));
                         }
                         if same_json(&array[i], other)? {
                             return Err(mismatch());
@@ -1265,12 +1280,13 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
                     if number.exponent < divisor.exponent {
                         return Err(mismatch());
                     }
-                    let denominator = divisor.digits.parse::<u64>().map_err(|_| limit())?;
+                    let denominator = divisor.digits.parse::<u64>()
+                        .map_err(|_| limit("multipleOf.significand", ">18446744073709551615", u64::MAX))?;
                     let mut remainder = 0_u128;
                     for digit in number.digits.bytes() {
                         *steps += 1;
                         if *steps > MAX_STEPS {
-                            return Err(limit());
+                            return Err(limit("validation.steps", *steps, MAX_STEPS));
                         }
                         remainder =
                             (remainder * 10 + u128::from(digit - b'0')) % u128::from(denominator);
@@ -1281,7 +1297,7 @@ fn validate_schema(root: &Value, input: &Value) -> Result<(), ServiceError> {
                         }
                         *steps += 1;
                         if *steps > MAX_STEPS {
-                            return Err(limit());
+                            return Err(limit("validation.steps", *steps, MAX_STEPS));
                         }
                         remainder = remainder * 10 % u128::from(denominator);
                     }
@@ -1391,10 +1407,24 @@ fn automation_heartbeat(item: &Value) -> Option<&str> {
     {
         return None;
     }
-    item["output"].as_str().filter(|s| {
-        let s = s.trim();
-        s.starts_with("<heartbeat>") && s.ends_with("</heartbeat>")
-    })
+    item["output"]
+        .as_str()
+        .filter(|s| super::responses_host_results::is_automation_run_output(s))
+}
+
+// A cross-thread delegation is an incoming message, not a receipt from a
+// tool run by this thread. Keep the original envelope as plain user text.
+fn thread_delegation(item: &Value) -> Option<&str> {
+    if item["type"] != "function_call_output"
+        || !matches!(item["namespace"].as_str(), Some("codex_app" | "codex_tui"))
+        || !matches!(item["name"].as_str(), Some("create_thread" | "send_message_to_thread"))
+        || item.get("call_id").is_some()
+    {
+        return None;
+    }
+    let text = item["output"].as_str()?;
+    let payload = text.trim().strip_prefix("<codex_delegation>")?.strip_suffix("</codex_delegation>")?;
+    (!payload.trim().is_empty()).then_some(text)
 }
 
 fn heartbeat_rules(item: &Value) -> bool {
@@ -1406,15 +1436,36 @@ fn heartbeat_rules(item: &Value) -> bool {
 
 // Codex may send declarations anywhere in the input. They are promoted
 // separately from the unmodified request and never represent a turn or receipt.
-fn additional_tools(item: &Value) -> bool {
+pub(super) fn additional_tools(item: &Value) -> bool {
     item["type"] == "additional_tools" && item["tools"].is_array() && item.get("call_id").is_none()
+}
+
+fn opaque_agent_message(item: &Value) -> bool {
+    item["type"] == "agent_message"
+        && item.get("call_id").is_none()
+        && item["content"].as_array().is_some_and(|parts| {
+            !parts.is_empty()
+                && parts.iter().any(|p| p["type"] == "encrypted_content")
+                && parts.iter().all(|p| {
+                    (p["type"] == "input_text" && p["text"].is_string())
+                        || (p["type"] == "encrypted_content"
+                            && p["encrypted_content"]
+                                .as_str()
+                                .is_some_and(|s| !s.is_empty()))
+                })
+        })
 }
 
 pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
     // Tool schemas are checked individually, independent of the size of
     // the chat history. Retain the transport budget for the whole request.
-    if super::request_metrics::json_bytes(body) > ACP_INPUT_BYTES { return Err(limit()); }
-    if let Some(input) = body.get("input") { bounded_input(input, ACP_INPUT_BYTES)?; }
+    let request_bytes = super::request_metrics::json_bytes(body);
+    if request_bytes > ACP_INPUT_BYTES {
+        return Err(limit("request.bytes", request_bytes, ACP_INPUT_BYTES));
+    }
+    if let Some(input) = body.get("input") {
+        bounded_input(input, "input.bytes", ACP_INPUT_BYTES)?;
+    }
     let input = body
         .get("input")
         .ok_or_else(|| invalid("Responses input is required"))?;
@@ -1428,6 +1479,15 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         .ok_or_else(|| invalid("Responses input must be text or an array"))?;
     let mut normalized = Vec::with_capacity(items.len());
     let antigravity = super::antigravity_acp::is_model(body);
+    let acp = antigravity || super::workbuddy_delegate::is_workbuddy_model(body);
+    let last_turn = items.iter().rposition(|v| {
+        (v.get("type").is_none_or(|t| t == "message")
+            && matches!(v["role"].as_str(), Some("user" | "assistant"))
+            && !switch_notice(v))
+            || (v["type"] == "agent_message" && !opaque_agent_message(v))
+            || (acp && (automation_heartbeat(v).is_some() || thread_delegation(v).is_some()))
+            || v["type"] == "compaction"
+    });
     let mut superseded_rules_end = 0;
     for (index, original) in items.iter().enumerate() {
         if antigravity && additional_tools(original) {
@@ -1436,7 +1496,7 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
         if index < superseded_rules_end && heartbeat_rules(original) {
             continue;
         }
-        if let Some(text) = antigravity.then(|| automation_heartbeat(original)).flatten() {
+        if let Some(text) = acp.then(|| automation_heartbeat(original)).flatten() {
             // After a failed schedule Codex can resend the trigger and its
             // developer instructions immediately before a manual retry. Never
             // submit those as a second active task. Keep unrelated context.
@@ -1444,7 +1504,8 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
                 .take_while(|v| context_message(v) || additional_tools(v))
                 .count();
             if items.get(next).is_some_and(|v| v["role"] == "user"
-                || v["type"] == "agent_message" || automation_heartbeat(v).is_some())
+                || v["type"] == "agent_message" || automation_heartbeat(v).is_some()
+                || thread_delegation(v).is_some())
             {
                 superseded_rules_end = next;
                 continue;
@@ -1453,10 +1514,21 @@ pub(super) fn input_items(body: &Value) -> Result<Vec<Value>, ServiceError> {
                 "content":[{"type":"input_text","text":text}]}));
             continue;
         }
+        if let Some(text) = acp.then(|| thread_delegation(original)).flatten() {
+            normalized.push(json!({"type":"message","role":"user",
+                "content":[{"type":"input_text","text":text}]}));
+            continue;
+        }
         let mut item = original.clone();
         // Codex dispatches subagent tasks and follow-ups as AgentMessage.
         // Retain author/recipient for history identity, never infer a privileged role.
         if item["type"] == "agent_message" {
+            // Earlier non-ACP turns can leave opaque encrypted_content
+            // agent_message items in history. Skip them once superseded by a
+            // later turn instead of blocking replay or forwarding ciphertext.
+            if opaque_agent_message(&item) && last_turn.is_some_and(|last| index < last) {
+                continue;
+            }
             let parts = item["content"].as_array().ok_or_else(|| invalid("Missing agent message content"))?;
             if parts.is_empty() || parts.iter().any(|p| p["type"] != "input_text" || !p["text"].is_string())
                 || item.get("call_id").is_some()
@@ -1484,8 +1556,9 @@ pub(super) fn tool_results(items: &[Value]) -> Result<Vec<(String, Value)>, Serv
     }
     Ok(results)
 }
+#[cfg(test)]
 pub(super) fn user_prompt(items: &[Value]) -> Result<String, ServiceError> {
-    bounded(&Value::Array(items.to_vec()))?;
+    bounded_input(&Value::Array(items.to_vec()), "input.bytes", ACP_INPUT_BYTES)?;
     let mut parts = Vec::new();
     for item in items {
         check_item(item)?;
@@ -1648,9 +1721,9 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
         .map(str::len)
         .sum();
     if image_bytes > MAX_IMAGE_BYTES {
-        return Err(limit());
+        return Err(limit("response.image_bytes", image_bytes, MAX_IMAGE_BYTES));
     }
-    bounded_input(document, MAX_BYTES + image_bytes)?;
+    bounded_input(document, "response.bytes", MAX_BYTES + image_bytes)?;
     let wire_limit = MAX_EVENT_TEXT_BYTES + image_bytes * 2;
     let without = |value: &Value, key: &str| Value::Object(
         value.as_object().unwrap().iter()
@@ -1792,7 +1865,7 @@ pub(super) fn response_events(document: &Value) -> Result<String, ServiceError> 
         serde_json::to_writer(&mut output, &frame).map_err(|_| invalid("Invalid response event"))?;
         output.extend_from_slice(b"\n\n");
         if output.len() > wire_limit {
-            return Err(limit());
+            return Err(limit("events.bytes", output.len(), wire_limit));
         }
     }
     String::from_utf8(output).map_err(|_| invalid("Invalid response event"))
@@ -1803,32 +1876,60 @@ mod client_input_tests {
     use super::*;
 
     #[test]
-    fn antigravity_automation_is_a_user_turn_and_never_a_tool_receipt() {
+    fn acp_limits_distinguish_history_from_tools_and_report_only_measurements() {
+        let history = json!({"model":"antigravity/gemini-4-neon","input":[
+            {"type":"function_call_output","call_id":"c","output":"x".repeat(MAX_BYTES + 1)},
+            {"role":"user","content":"next"}
+        ]});
+        let items = input_items(&history).unwrap();
+        assert_eq!(user_prompt(&items).unwrap(), "next");
+        let payload = json!({"private":"x".repeat(MAX_BYTES + 1)});
+        let err = bounded(&payload).unwrap_err();
+        assert_eq!((err.status, err.code), (400, LIMIT_CODE));
+        assert_eq!(err.message, format!("ACP protocol limit exceeded: tool.bytes={} (maximum {MAX_BYTES})",
+            super::super::request_metrics::json_bytes(&payload)));
+        let nodes = Value::Array(vec![Value::Null; MAX_NODES]);
+        let err = bounded(&nodes).unwrap_err();
+        assert!(err.message.contains("nodes=32769 (maximum 32768)"));
+        let schema = json!({"enum":[1,2,3]});
+        let err = bounded_input(&schema, "schema.bytes", 2).unwrap_err();
+        assert_eq!(err.message, "ACP protocol limit exceeded: schema.bytes=16 (maximum 2)");
+    }
+
+    fn assert_automation_turn(model: &str) {
         let text = "<heartbeat><instructions>probe</instructions></heartbeat>";
         let event = json!({"type":"function_call_output","namespace":"agent","name":"automation_run","output":text});
-        let parse = |event: Value| input_items(&json!({"model":"antigravity/fixture-model","input":[event]}));
+        let parse = |event: Value| input_items(&json!({"model":model,"input":[event]}));
         let items = parse(event.clone()).unwrap();
         assert!(user_delta(&items));
         assert_eq!(user_prompt(&items).unwrap(), text);
         assert!(tool_results(&items).unwrap().is_empty());
-        for (field, value) in [("namespace","other"),("name","another"),("output","plain text")] {
+        for (field, value) in [
+            ("type", "custom_tool_call_output"),
+            ("namespace", "other"),
+            ("name", "another"),
+            ("output", "plain text"),
+            ("output", "<heartbeat>unfinished"),
+            ("call_id", ""),
+        ] {
             let mut invalid = event.clone();
             invalid[field] = json!(value);
             assert!(parse(invalid).is_err());
         }
         let mut receipt = event.clone();
         receipt["call_id"] = json!("call_1");
-        let items = parse(receipt).unwrap();
+        let call = json!({"type":"function_call","namespace":"agent","name":"automation_run",
+            "call_id":"call_1","arguments":"{}"});
+        let items = input_items(&json!({"model":model,"input":[call, receipt]})).unwrap();
+        assert_eq!(items, vec![call, receipt]);
         assert!(!fresh_user_turn(&items));
         assert_eq!(tool_results(&items).unwrap()[0].0, "call_1");
-        assert!(input_items(&json!({"model":"workbuddy/fixture-model","input":[event]})).is_err());
     }
 
-    #[test]
-    fn antigravity_automation_retains_completed_history_without_restarting_it() {
+    fn assert_automation_history(model: &str) {
         let make = |s: &str| json!({"type":"function_call_output","namespace":"agent",
             "name":"automation_run","output":format!("<heartbeat>{s}</heartbeat>")});
-        let items = input_items(&json!({"model":"antigravity/fixture-model","input":[
+        let items = input_items(&json!({"model":model,"input":[
             make("old"),{"role":"assistant","content":"finished"},make("interrupted"),
             {"role":"developer","content":"<heartbeat_instructions>old rules</heartbeat_instructions>"},
             make("new"),{"role":"developer","content":"new rules"}
@@ -1838,6 +1939,89 @@ mod client_input_tests {
         assert_eq!(history.len(),2);
         assert_eq!(user_prompt(turn).unwrap(), "<heartbeat>new</heartbeat>");
         assert_eq!(turn[1]["content"], "new rules");
+    }
+
+    #[test]
+    fn antigravity_automation_preserves_turns_and_receipts() {
+        assert_automation_turn("antigravity/fixture-model");
+        assert_automation_history("antigravity/fixture-model");
+    }
+
+    #[test]
+    fn workbuddy_automation_preserves_turns_and_receipts() {
+        assert_automation_turn("workbuddy/fixture-model");
+        assert_automation_history("workbuddy/fixture-model");
+    }
+
+    #[test]
+    fn automation_without_an_acp_model_still_requires_a_call_id() {
+        let event = json!({"type":"function_call_output","namespace":"agent",
+            "name":"automation_run","output":"<heartbeat>probe</heartbeat>"});
+        assert!(input_items(&json!({"model":"other/fixture-model","input":[event]})).is_err());
+    }
+
+    #[test]
+    fn workbuddy_automation_manual_retry_keeps_unrelated_context() {
+        let context = json!({"role":"developer","content":"environment"});
+        let retry = json!({"role":"user","content":"manual retry"});
+        let items = input_items(&json!({"model":"workbuddy/fixture-model","input":[
+            {"type":"function_call_output","namespace":"agent","name":"automation_run",
+             "output":"<heartbeat>interrupted</heartbeat>"},
+            {"role":"developer","content":"<heartbeat_instructions>old rules</heartbeat_instructions>"},
+            context, retry
+        ]})).unwrap();
+        assert_eq!(items, vec![context, retry]);
+    }
+
+    #[test]
+    fn codex_delegation_preserves_user_history_and_real_tool_receipts() {
+        let text = "<codex_delegation>\n<source_thread_id>thread</source_thread_id>\n<input>hello</input>\n</codex_delegation>";
+        for model in ["antigravity/gemini-4-neon", "workbuddy/fixture-model"] {
+            for (namespace, name) in ["codex_app", "codex_tui"].into_iter().flat_map(|ns| {
+                ["create_thread", "send_message_to_thread"].map(|name| (ns, name))
+            }) {
+                let mut event = json!({"type":"function_call_output","namespace":namespace,
+                    "name":name,"output":text});
+                let items = input_items(&json!({"model":model,"input":[event]})).unwrap();
+                assert!(user_delta(&items));
+                assert_eq!(user_prompt(&items).unwrap(), text);
+                assert!(tool_results(&items).unwrap().is_empty());
+
+                let items = input_items(&json!({"model":model,"input":[event,
+                    {"role":"assistant","content":"done"},{"role":"user","content":"follow up"}]})).unwrap();
+                let (history, turn) = recovery_turn(&items).unwrap();
+                assert_eq!(user_prompt(history).unwrap(), text);
+                assert_eq!(user_prompt(turn).unwrap(), "follow up");
+
+                event["call_id"] = json!("call_1");
+                let call = json!({"type":"function_call","namespace":namespace,"name":name,
+                    "call_id":"call_1","arguments":"{}"});
+                let items = input_items(&json!({"model":model,"input":[call,event]})).unwrap();
+                assert_eq!(items, vec![call, event]);
+            }
+        }
+    }
+
+    #[test]
+    fn codex_delegation_rejects_other_or_malformed_unpaired_outputs() {
+        let text = "<codex_delegation>task</codex_delegation>";
+        let event = json!({"type":"function_call_output","namespace":"codex_app",
+            "name":"create_thread","output":text});
+        assert!(input_items(&json!({"model":"other/model","input":[event]})).is_err());
+        for (field, value) in [
+            ("type", "custom_tool_call_output"),
+            ("namespace", "other"),
+            ("name", "other"),
+            ("output", "plain text"),
+            ("output", "<codex_delegation>unfinished"),
+            ("output", "<codex_delegation> </codex_delegation>"),
+            ("output", "<codex_delegation>task</codex_delegation>extra"),
+            ("call_id", ""),
+        ] {
+            let mut invalid = event.clone();
+            invalid[field] = json!(value);
+            assert!(input_items(&json!({"model":"antigravity/gemini-4-carbon","input":[invalid]})).is_err());
+        }
     }
 
     #[test]
@@ -1851,6 +2035,92 @@ mod client_input_tests {
         assert_eq!(items[0]["role"], "user");
         body["input"][0]["content"][1] = json!({"type":"encrypted_content","encrypted_content":"opaque"});
         assert!(input_items(&body).is_err());
+    }
+
+    #[test]
+    fn historical_encrypted_agent_messages_are_skipped_without_accepting_active_or_invalid_ones() {
+        let opaque = json!({
+            "type": "agent_message",
+            "author": "/root/worker",
+            "recipient": "/root",
+            "content": [
+                {"type": "input_text", "text": "Message Type: MESSAGE\nTask name: /root\nSender: /root/worker\nPayload:\n"},
+                {"type": "encrypted_content", "encrypted_content": "opaque-ciphertext"}
+            ]
+        });
+        let plain = json!({
+            "type": "agent_message",
+            "author": "/root/worker",
+            "recipient": "/root",
+            "content": [
+                {"type": "input_text", "text": "Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/worker\nPayload:\ndone"}
+            ]
+        });
+        let user = json!({"role": "user", "content": [{"type": "input_text", "text": "hi"}]});
+        let assistant = json!({"role": "assistant", "content": [{"type": "output_text", "text": "ok"}]});
+        let developer = json!({"role": "developer", "content": [{"type": "input_text", "text": "env"}]});
+        let switch = json!({"role": "assistant", "phase": "commentary", "id": "msg_cockpit_switch_1", "content": [{"type": "output_text", "text": "[Cockpit] switched"}]});
+        let tools = json!({"type": "additional_tools", "tools": []});
+        let reasoning = json!({"type": "reasoning", "summary": []});
+        let output = json!({"type": "function_call_output", "call_id": "c1", "output": "ok"});
+        let compaction = json!({"type": "compaction", "encrypted_content": "compacted"});
+        let heartbeat = json!({
+            "type": "function_call_output",
+            "namespace": "agent",
+            "name": "automation_run",
+            "output": "<heartbeat><instructions>probe</instructions></heartbeat>"
+        });
+
+        for model in ["antigravity/gemini-helium", "workbuddy/fixture-model"] {
+            let body = json!({"model": model, "input": [opaque, plain, assistant, developer, user]});
+            let items = input_items(&body).unwrap();
+            assert_eq!(items.len(), 4);
+            assert!(items.iter().all(|item| item["type"] != "agent_message"));
+            assert!(!serde_json::to_string(&items).unwrap().contains("opaque-ciphertext"));
+            assert_eq!(items[0]["role"], "user");
+            assert_eq!(items[0]["author"], "/root/worker");
+            assert_eq!(current_user_index(&items), Some(3));
+            let (history, turn) = recovery_turn(&items).unwrap();
+            assert_eq!(history.len(), 2);
+            assert_eq!(turn.len(), 2);
+        }
+
+        assert_eq!(input_items(&json!({"input": [opaque, user]})).unwrap().len(), 1);
+        assert_eq!(input_items(&json!({"input": [opaque, compaction]})).unwrap().len(), 1);
+        assert_eq!(
+            input_items(&json!({"model": "antigravity/gemini-helium", "input": [opaque, heartbeat]}))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(input_items(&json!({"model": "other/model", "input": [opaque, heartbeat]})).is_err());
+
+        for active in [
+            json!({"input": [user, opaque]}),
+            json!({"input": [user, opaque, developer]}),
+            json!({"input": [user, opaque, switch]}),
+            json!({"input": [user, opaque, tools]}),
+            json!({"input": [user, opaque, reasoning]}),
+            json!({"input": [user, opaque, opaque]}),
+            json!({"input": [user, opaque, output]}),
+        ] {
+            assert!(input_items(&active).is_err(), "expected rejection for {active}");
+        }
+
+        let mut with_call_id = opaque.clone();
+        with_call_id["call_id"] = json!("call_1");
+        let mut empty_cipher = opaque.clone();
+        empty_cipher["content"][1]["encrypted_content"] = json!("");
+        let mut non_string_cipher = opaque.clone();
+        non_string_cipher["content"][1]["encrypted_content"] = json!(123);
+        let mut extra_part = opaque.clone();
+        extra_part["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "input_image", "image_url": "https://example.com/a.png"}));
+        for invalid_history in [with_call_id, empty_cipher, non_string_cipher, extra_part] {
+            assert!(input_items(&json!({"input": [invalid_history, user]})).is_err());
+        }
     }
 
     #[test]

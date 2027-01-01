@@ -2322,6 +2322,9 @@ async fn write_local_access_profile_takeover_with_provider_name(
         // 只声明 low/high/max；这里补齐最高档，保证选择器里的档位与 DeepSeek 网关模式一致。
         ensure_profile_max_reasoning_effort(profile_dir)?;
         remember_takeover_ownership(profile_dir)?;
+        if api_key.is_none() {
+            wsl::activate(profile_dir);
+        }
     }
     Ok(())
 }

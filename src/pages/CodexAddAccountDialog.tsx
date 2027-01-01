@@ -1,25 +1,23 @@
-import { RelayRouteSelect } from "../components/apiKeyFun/RelayRouteSelect";
-import { OpenAIUsageKeyField } from "../components/codex/OpenAIUsageSettingsDialog";
-import { isOpenAIOfficialUsageUrl, OPENAI_OFFICIAL_USAGE_BASE_URL } from "../utils/openaiOfficialUsage";
+import { CodexAccountApiKeyForm } from "./CodexAccountApiKeyForm";
+import { useModalFocusTrap } from "../hooks/useModalFocusTrap";
+import { OAuthCopyButton } from "../components/authorization/OAuthCopyButton";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw, Download, X, Globe, KeyRound, Database, Copy, Check, RotateCw, CircleAlert, Info, Star, Eye, EyeOff, FileUp, FileText, ExternalLink, FolderPlus, Monitor, Terminal, ShieldCheck, Search } from "lucide-react";
+import { RefreshCw, Download, X, Globe, KeyRound, Database, Copy, Check, RotateCw, CircleAlert, Info, FileUp, FileText, FolderPlus, Monitor, Terminal, ShieldCheck, ExternalLink } from "lucide-react";
 import { AuthorizationBrowserButton } from "../components/authorization/AuthorizationBrowserButton";
 import { ModalErrorMessage } from "../components/ModalErrorMessage";
 import { AuthorizationLinkField } from "../components/AuthorizationLinkField";
 import { scrollElementIntoView } from "../utils/reducedMotion";
 import { MfaQuickCodeSelect } from "../components/MfaQuickCodeSelect";
-import { SingleSelectDropdown } from "../components/SingleSelectDropdown";
 import { useEscCloseTopmost } from "../hooks/useEscClose";
 import { useModalScrollLock } from "../hooks/useModalScrollLock";
 import "./CodexAccountDialogs.css";
 import { CODEX_TEMP_LOGIN_STEPS } from "../services/codexTempLoginService";
-import { CODEX_API_PROVIDER_CUSTOM_ID, CODEX_API_PROVIDER_PRESETS, COCKPIT_API_PROVIDER_ID, resolveOllamaLocalPlaceholderKey } from "../utils/codexProviderPresets";
+import { resolveOllamaLocalPlaceholderKey } from "../utils/codexProviderPresets";
 import { canUseCodexOAuthAccountProxy } from "../utils/codexAccountProxy";
 import type { CodexAccountsViewProps } from "./CodexAccountsView";
-import { filterCodexSavedProviders } from "./codexAccountsControllerModel";
 
-/** 渲染 CodexAccountsOverviewPanel 的 expr:showAddModal && 业务面板。 */
+/** 各页签共用的添加账号、API Key 预填和重新授权弹框。 */
 export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
   const {
     addMessage,
@@ -27,14 +25,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     addTab,
     apiBaseUrlInput,
     apiKeyInput,
-    apiKeyInputVisible,
-    apiModelCatalogDraft,
-    apiModelCatalogError,
     apiModelCatalogFetching,
-    apiModelCatalogInput,
-    apiModelCatalogSyncAvailable,
-    apiProviderPresetId,
-    apiSyncModelCatalogToCodex,
     closeCodexAddModal,
     CODEX_TOKEN_BATCH_EXAMPLE,
     CODEX_TOKEN_SESSION_EXAMPLE,
@@ -44,14 +35,9 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     deviceAuthInfo,
     deviceAuthStarting,
     deviceCodeCopied,
-    formatCodexManagedApiKeyOptionLabel,
-    handleApiBaseUrlInputChange,
-    handleApiKeyInputChange,
-    handleApiKeyLogin,
     handleCopyDeviceCode,
     handleCopyOauthUrl,
     handleCopyReauthEmail,
-    handleFetchApiModelCatalog,
     handleCloseLocalImportInstancePicker,
     handleImportFromFiles,
     handleImportFromLocal,
@@ -63,16 +49,12 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     handleOauthProxyToggle,
     handleOauthProxyInputChange,
     handleOauthProxyStart,
-    handleOpenProviderLink,
     handlePendingOAuthEmailInputChange,
     handleReleaseOauthPort,
     handleRetryOauthAfterTimeout,
     handleRetryOauthTokenExchange,
     handleSavePendingOAuthAccount,
-    handleSelectApiProviderPreset,
     handleSelectLocalImportInstance,
-    handleSelectManagedProvider,
-    handleSelectManagedProviderApiKey,
     handleStartDeviceAuth,
     handleStartCodexTempLogin,
     handleSubmitOauthCallbackUrl,
@@ -86,11 +68,6 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     localImportBusy,
     localImportError,
     localImportInstances,
-    managedProviderApiKeyId,
-    managedProviderId,
-    managedProviders,
-    managedProvidersLoading,
-    newManagedProviderNameInput,
     oauthCallbackError,
     oauthCallbackInput,
     oauthCallbackSubmitting,
@@ -110,7 +87,6 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     oauthTimeoutInfo,
     oauthUrl,
     oauthUrlCopied,
-    OPENAI_OFFICIAL_PRESET_ID,
     openCodexAddModal,
     openPendingOAuthNoteModal,
     pendingOAuthEmailInput,
@@ -121,19 +97,10 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     reauthTargetEmail,
     renderAccountNoteButton,
     savingPendingOAuthAccount,
-    selectedApiProviderPreset,
-    selectedManagedProvider,
-    selectedSponsorApiProviderTemplate,
-    setApiKeyInputVisible,
-    setApiModelCatalogError,
-    setApiModelCatalogInput,
-    setApiSyncModelCatalogToCodex,
-    setNewManagedProviderNameInput,
     setOauthCallbackInput,
     setTokenInput,
     shouldShowPendingOAuthDraftForm,
     showAddModal,
-    sponsorApiProviderTemplates,
     syncImportedToApiService,
     t,
     tempLoginRecoverable,
@@ -147,15 +114,6 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
   } = props;
   const localPlaceholderKey = resolveOllamaLocalPlaceholderKey(apiBaseUrlInput);
   const hasApiKeyInput = Boolean(apiKeyInput.trim() || localPlaceholderKey);
-  const [usageApiKeyDraft, setUsageApiKeyDraft] = useState('');
-
-  useEffect(() => { setUsageApiKeyDraft(''); }, [showAddModal, apiKeyInput, apiBaseUrlInput]);
-  const [savedProviderSearch, setSavedProviderSearch] = useState("");
-  useEffect(() => {
-    if (!showAddModal) setSavedProviderSearch("");
-  }, [showAddModal]);
-  const visibleManagedProviders = filterCodexSavedProviders(managedProviders, savedProviderSearch);
-  const officialUsage = isOpenAIOfficialUsageUrl(apiBaseUrlInput.trim() || OPENAI_OFFICIAL_USAGE_BASE_URL);
   const addStatusRef = useRef<HTMLDivElement>(null);
   const oauthCallbackInputRef = useRef<HTMLInputElement>(null);
   const addDialogRef = useRef<HTMLDivElement>(null);
@@ -213,43 +171,37 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
       document.getElementById("codex-oauth-proxy-url")?.focus();
     }
   }, [oauthProxyFieldError]);
-  // 选实例弹框叠加在添加账号弹框之上：只让最上层响应 ESC。
-  useEscCloseTopmost(
-    Boolean(localImportInstances),
-    handleCloseLocalImportInstancePicker, instancePickerDialogRef,
-  );
-  useEscCloseTopmost(
-    Boolean(browserLoginModeTarget),
-    () => setBrowserModeDialog(null),
-    browserModeDialogRef,
-  );
-  useModalScrollLock(Boolean(showAddModal));
-  // 官方登录进行中时，ESC 先取消登录再关闭弹框，避免留下无人接管的临时 profile。
-  useEscCloseTopmost(tempLoginRunning, () => {
-    void handleCancelCodexTempLogin();
+  // Keyboard dismissal and the header button must run the same cleanup, including temporary profiles.
+  const closeDialog = () => {
+    if (importing || tempLoginCancelling) return;
+    if (tempLoginRunning) void handleCancelCodexTempLogin();
     closeCodexAddModal();
-  }, addDialogRef);
+  };
+  const pickingInstance = Boolean(showAddModal && localImportInstances);
+  const pickingBrowser = Boolean(showAddModal && browserLoginModeTarget);
+  useModalScrollLock(Boolean(showAddModal));
+  useModalFocusTrap(addDialogRef, Boolean(showAddModal), true, !pickingInstance && !pickingBrowser);
+  useEscCloseTopmost(Boolean(showAddModal) && !pickingInstance && !pickingBrowser, closeDialog, addDialogRef);
+  useModalFocusTrap(instancePickerDialogRef, pickingInstance);
+  useEscCloseTopmost(pickingInstance && !localImportBusy, handleCloseLocalImportInstancePicker, instancePickerDialogRef);
+  useModalFocusTrap(browserModeDialogRef, pickingBrowser);
+  useEscCloseTopmost(pickingBrowser, () => setBrowserModeDialog(null), browserModeDialogRef);
   return showAddModal &&
             createPortal(
               <>
                 <div className="modal-overlay codex-account-dialog-overlay">
                 <div
                   className="modal-content codex-add-modal codex-account-add-modal codex-provider-modal codex-account-dialog"
-                  ref={addDialogRef}
+                  data-method={addTab}
+                  ref={addDialogRef} role="dialog" tabIndex={-1} aria-modal="true"
+                  aria-labelledby="codex-add-account-title"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="modal-header">
-                    <h2>{t("codex.addModal.title", "添加 Codex 账号")}</h2>
+                    <h2 id="codex-add-account-title">{t("codex.addModal.title", "添加 Codex 账号")}</h2>
                     <button
                       className="modal-close"
-                      onClick={
-                        tempLoginRunning
-                          ? () => {
-                              void handleCancelCodexTempLogin();
-                              closeCodexAddModal();
-                            }
-                          : closeCodexAddModal
-                      }
+                      type="button" onClick={closeDialog}
                       disabled={importing || tempLoginCancelling}
                       aria-label={t("common.close", "关闭")}
                     >
@@ -297,7 +249,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                     >
                       <KeyRound size={14} />
                       <span className="modal-tab-label">
-                        {t(officialUsage ? "codex.openaiUsage.callKey" : "codex.addModal.token")}
+                        {t("codex.addModal.token")}
                       </span>
                     </button>
                     <button
@@ -372,7 +324,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                         </div>
                       </div>
                     )}
-                    {addTab !== "oauth" && <MfaQuickCodeSelect />}
+                    {addTab === "tempLogin" && <MfaQuickCodeSelect />}
                     {addTab === "tempLogin" && (
                       <div className="add-section">
                         <p className="section-desc">
@@ -398,6 +350,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                               <li
                                 key={step}
                                 className={`codex-temp-login-step ${state}`}
+                                aria-current={state === 'active' ? 'step' : undefined}
                               >
                                 <span className="codex-temp-login-step-index">
                                   {index + 1}
@@ -810,16 +763,11 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                 <div className="oauth-url-box">
                                   <input
                                     type="text"
+                                    aria-label={t("accounts.oauth.linkLabel")}
                                     value={oauthUrl}
                                     readOnly
                                   />
-                                  <button onClick={handleCopyOauthUrl}>
-                                    {oauthUrlCopied ? (
-                                      <Check size={16} />
-                                    ) : (
-                                      <Copy size={16} />
-                                    )}
-                                  </button>
+                                  <OAuthCopyButton item="link" copied={oauthUrlCopied} onCopy={handleCopyOauthUrl} />
                                 </div>
                               </div>}
                               {isOauthTimeoutState || oauthProxyEnabled ? (
@@ -968,485 +916,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                           ))}
                       </div>
                     )}
-                    {addTab === "apikey" && (
-                      <div className="add-section">
-                        <div className="oauth-link">
-                          <label>
-                            {t(
-                              "codex.modelProviders.selectSavedProvider",
-                              "已保存供应商",
-                            )}
-                          </label>
-                          {managedProvidersLoading ? (
-                            <div className="section-desc">
-                              {t("common.loading", "加载中...")}
-                            </div>
-                          ) : managedProviders.length === 0 ? (
-                            <div className="section-desc">
-                              {t(
-                                "codex.modelProviders.noSavedProviders",
-                                "暂无已保存供应商，可直接填写后自动保存。",
-                              )}
-                            </div>
-                          ) : (
-                            <>
-                              <div className="search-box codex-saved-provider-search">
-                                <Search size={16} className="search-icon" aria-hidden="true" />
-                                <input
-                                  type="text"
-                                  value={savedProviderSearch}
-                                  onChange={(event) => setSavedProviderSearch(event.target.value)}
-                                  placeholder={t("codex.modelProviders.searchSavedProviders")}
-                                  aria-label={t("codex.modelProviders.searchSavedProviders")}
-                                />
-                              </div>
-                              {visibleManagedProviders.length > 0 ? (
-                                <div className="api-provider-chip-list">
-                                  {visibleManagedProviders.map((provider) => (
-                                    <button
-                                      key={provider.id}
-                                      className={`api-provider-chip ${managedProviderId === provider.id ? "active" : ""}`}
-                                      onClick={() => handleSelectManagedProvider(provider.id)}
-                                      type="button"
-                                    >
-                                      <span>{provider.name}</span>
-                                    </button>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="section-desc" role="status">
-                                  {t("codex.modelProviders.noMatchingSavedProviders")}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-                        {selectedManagedProvider &&
-                          selectedManagedProvider.apiKeys.length > 0 && (
-                            <div className="oauth-link">
-                              <label>
-                                {t(
-                                  "codex.modelProviders.selectSavedApiKey",
-                                  "已保存 API Key",
-                                )}
-                              </label>
-                              <SingleSelectDropdown
-                                className="codex-managed-api-key-select"
-                                value={managedProviderApiKeyId}
-                                search={{
-                                  label: t("codex.modelProviders.existingApiKeysSearch"),
-                                  emptyLabel: t("common.shared.noMatch.desc"),
-                                }}
-                                options={[
-                                  {
-                                    value: "",
-                                    label: t(
-                                      "codex.modelProviders.manualApiKeyOption",
-                                      "手动输入新 Key",
-                                    ),
-                                  },
-                                  ...selectedManagedProvider.apiKeys.map(
-                                    (item) => ({
-                                      value: item.id,
-                                      label:
-                                        formatCodexManagedApiKeyOptionLabel(
-                                          item,
-                                          t(
-                                            "codex.modelProviders.unnamedKey",
-                                            "未命名 Key",
-                                          ),
-                                        ),
-                                    }),
-                                  ),
-                                ]}
-                                onChange={handleSelectManagedProviderApiKey}
-                                placeholder={t(
-                                  "codex.modelProviders.selectSavedApiKeyPlaceholder",
-                                  "选择 API Key",
-                                )}
-                                ariaLabel={t(
-                                  "codex.modelProviders.selectSavedApiKey",
-                                  "已保存 API Key",
-                                )}
-                              />
-                              {selectedManagedProvider.apiKeys.length > 1 && (
-                                <p className="api-provider-hint">
-                                  {t(
-                                    "codex.modelProviders.selectSavedApiKeyHint",
-                                    "该供应商有多个 API Key，可在此切换选择。",
-                                  )}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        <div className="oauth-link">
-                          <label>
-                            {t("codex.api.provider.label", "供应商")}
-                          </label>
-                          <div className="api-provider-chip-list">
-                            <button
-                              className={`api-provider-chip ${apiProviderPresetId === CODEX_API_PROVIDER_CUSTOM_ID ? "active" : ""}`}
-                              onClick={() =>
-                                handleSelectApiProviderPreset(
-                                  CODEX_API_PROVIDER_CUSTOM_ID,
-                                )
-                              }
-                              type="button"
-                            >
-                              <span>
-                                {t("codex.api.provider.custom", "自定义")}
-                              </span>
-                            </button>
-                            {sponsorApiProviderTemplates.map((template) => (
-                              <button
-                                key={template.id}
-                                className={`api-provider-chip sponsor ${apiProviderPresetId === template.id ? "active" : ""}`}
-                                onClick={() =>
-                                  handleSelectApiProviderPreset(template.id)
-                                }
-                                type="button"
-                              >
-                                <span>{template.name}</span>
-                                <Star
-                                  size={12}
-                                  className="api-provider-chip-badge"
-                                />
-                              </button>
-                            ))}
-                            {CODEX_API_PROVIDER_PRESETS.map((preset) => (
-                              <button
-                                key={preset.id}
-                                className={`api-provider-chip ${apiProviderPresetId === preset.id ? "active" : ""}`}
-                                onClick={() =>
-                                  handleSelectApiProviderPreset(preset.id)
-                                }
-                                type="button"
-                              >
-                                <span>
-                                  {t(
-                                    `codex.api.providers.${preset.id}.name`,
-                                    preset.name,
-                                  )}
-                                </span>
-                                {preset.isPartner && (
-                                  <Star
-                                    size={12}
-                                    className="api-provider-chip-badge"
-                                  />
-                                )}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        {selectedSponsorApiProviderTemplate && (
-                          <div className="api-provider-hint-block sponsor">
-                            <p className="api-provider-hint">
-                              {t(
-                                "codex.modelProviders.sponsorHint",
-                                "已按专属中转站配置自动填写兼容服务地址。输入 API Key 后，卡片会自动查询余额和用量。",
-                              )}
-                            </p>
-                            <div className="api-provider-links">
-                              {selectedSponsorApiProviderTemplate.website && (
-                                <button
-                                  className="btn btn-secondary"
-                                  onClick={() =>
-                                    void handleOpenProviderLink(
-                                      selectedSponsorApiProviderTemplate.website,
-                                    )
-                                  }
-                                >
-                                  <ExternalLink size={14} />
-                                  {t("codex.api.provider.website", "官网")}
-                                </button>
-                              )}
-                              {selectedSponsorApiProviderTemplate.apiKeyUrl && (
-                                <button
-                                  className="btn btn-secondary"
-                                  onClick={() =>
-                                    void handleOpenProviderLink(
-                                      selectedSponsorApiProviderTemplate.apiKeyUrl,
-                                    )
-                                  }
-                                >
-                                  <KeyRound size={14} />
-                                  {t(
-                                    "codex.api.provider.apiKeyPage",
-                                    "API Key 页面",
-                                  )}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                        {selectedApiProviderPreset &&
-                          selectedApiProviderPreset.baseUrls.length > 1 && (
-                            <div className="oauth-link">
-                              <label>
-                                {t("codex.api.provider.endpoint", "供应商端点")}
-                              </label>
-                              <div className="api-provider-endpoint-list">
-                                {selectedApiProviderPreset.baseUrls.map(
-                                  (baseUrl) => (
-                                    <button
-                                      key={baseUrl}
-                                      className={`api-provider-endpoint-chip ${apiBaseUrlInput === baseUrl ? "active" : ""}`}
-                                      onClick={() =>
-                                        handleApiBaseUrlInputChange(baseUrl)
-                                      }
-                                      type="button"
-                                    >
-                                      {baseUrl}
-                                    </button>
-                                  ),
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        {selectedApiProviderPreset && (
-                          <div className="api-provider-hint-block">
-                            <p className="api-provider-hint">
-                              {t(
-                                "codex.api.provider.hint",
-                                "已自动填写兼容 Base URL，可继续手动调整。",
-                              )}
-                            </p>
-                            <div className="api-provider-links">
-                              {selectedApiProviderPreset.website && (
-                                <button
-                                  className="btn btn-secondary"
-                                  onClick={() =>
-                                    void handleOpenProviderLink(
-                                      selectedApiProviderPreset.website || "",
-                                    )
-                                  }
-                                >
-                                  <ExternalLink size={14} />
-                                  {t("codex.api.provider.website", "官网")}
-                                </button>
-                              )}
-                              {selectedApiProviderPreset.apiKeyUrl && (
-                                <button
-                                  className="btn btn-secondary"
-                                  onClick={() =>
-                                    void handleOpenProviderLink(
-                                      selectedApiProviderPreset.apiKeyUrl || "",
-                                    )
-                                  }
-                                >
-                                  <KeyRound size={14} />
-                                  {selectedApiProviderPreset.id ===
-                                  COCKPIT_API_PROVIDER_ID
-                                    ? t(
-                                        "codex.api.provider.getApiKey",
-                                        "获取秘钥",
-                                      )
-                                    : t(
-                                        "codex.api.provider.apiKeyPage",
-                                        "API Key 页面",
-                                      )}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                        <div className="oauth-link">
-                          <label>{t(officialUsage ? "codex.openaiUsage.callKey" : "codex.addModal.token")}</label>
-                          <div className="oauth-url-box oauth-manual-input codex-secret-input">
-                            <input
-                              type={apiKeyInputVisible ? "text" : "password"}
-                              value={apiKeyInput}
-                              placeholder={localPlaceholderKey}
-                              onChange={(e) =>
-                                handleApiKeyInputChange(e.target.value)
-                              }
-                              autoComplete="off"
-                              spellCheck={false}
-                            />
-                            <button
-                              type="button"
-                              className="codex-secret-toggle-btn"
-                              onClick={() =>
-                                setApiKeyInputVisible((visible) => !visible)
-                              }
-                              title={
-                                apiKeyInputVisible
-                                  ? t("codex.api.hideApiKey", "隐藏 API Key")
-                                  : t("codex.api.showApiKey", "显示 API Key")
-                              }
-                              aria-label={
-                                apiKeyInputVisible
-                                  ? t("codex.api.hideApiKey", "隐藏 API Key")
-                                  : t("codex.api.showApiKey", "显示 API Key")
-                              }
-                            >
-                              {apiKeyInputVisible ? (
-                                <EyeOff size={16} />
-                              ) : (
-                                <Eye size={16} />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="oauth-link">
-                          <label>{t("codex.api.baseUrl", "Base URL")}</label>
-                          <div className="ak-route-field oauth-url-box oauth-manual-input">
-                            <input
-                              type="text"
-                              value={apiBaseUrlInput}
-                              onChange={(e) =>
-                                handleApiBaseUrlInputChange(e.target.value)
-                              }
-                              placeholder={t(
-                                "codex.api.baseUrlPlaceholder",
-                                "不填写则是官方默认",
-                              )}
-                            />
-                            <RelayRouteSelect value={apiBaseUrlInput} partner={apiProviderPresetId === "relay:apikey-fun"} onChange={handleApiBaseUrlInputChange} />
-                          </div>
-                        </div>
-                        {apiProviderPresetId !== COCKPIT_API_PROVIDER_ID && (
-                          <div className="oauth-link">
-                            <label>
-                              {t(
-                                "codex.modelProviders.newProviderName",
-                                "供应商名称（自动保存时使用，可选）",
-                              )}
-                            </label>
-                            <div className="oauth-url-box oauth-manual-input">
-                              <input
-                                type="text"
-                                value={newManagedProviderNameInput}
-                                onChange={(e) =>
-                                  setNewManagedProviderNameInput(e.target.value)
-                                }
-                                placeholder={t(
-                                  "codex.modelProviders.newProviderNamePlaceholder",
-                                  "不填则按域名自动生成",
-                                )}
-                              />
-                            </div>
-                          </div>
-                        )}
-                        {officialUsage && <details className="openai-usage-optional">
-                          <summary>{t('codex.openaiUsage.optional')}</summary>
-                          <OpenAIUsageKeyField value={usageApiKeyDraft} onChange={setUsageApiKeyDraft} disabled={addStatus === 'loading'} t={t} />
-                        </details>}
-                        {apiProviderPresetId !== OPENAI_OFFICIAL_PRESET_ID && (
-                          <>
-                            <div className="api-model-catalog-panel">
-                              <div className="api-model-catalog-header">
-                                <label htmlFor="codex-api-model-catalog-add">
-                                  {t(
-                                    "codex.api.modelCatalog.label",
-                                    "模型列表",
-                                  )}
-                                </label>
-                                <span className="api-model-catalog-count">
-                                  {t("codex.api.modelCatalog.count", {
-                                    defaultValue: "{{count}} 个模型",
-                                    count: apiModelCatalogDraft.length,
-                                  })}
-                                </span>
-                              </div>
-                              <textarea
-                                id="codex-api-model-catalog-add"
-                                className="form-input api-model-catalog-input"
-                                rows={6}
-                                value={apiModelCatalogInput}
-                                onChange={(event) => {
-                                  setApiModelCatalogInput(event.target.value);
-                                  setApiModelCatalogError(null);
-                                }}
-                                placeholder={t(
-                                  "codex.api.modelCatalog.placeholder",
-                                  "每行填写一个模型 ID，也可以使用逗号分隔。",
-                                )}
-                                disabled={addStatus === "loading"}
-                                aria-describedby="codex-api-model-catalog-add-hint"
-                              />
-                              <div className="api-model-catalog-toolbar">
-                                <p
-                                  id="codex-api-model-catalog-add-hint"
-                                  className="api-model-catalog-hint"
-                                >
-                                  {t(
-                                    "codex.api.modelCatalog.editHint",
-                                    "上游结果仅填入当前草稿，可在保存前删除、补充或调整模型。",
-                                  )}
-                                </p>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary api-model-catalog-fetch"
-                                  onClick={() =>
-                                    void handleFetchApiModelCatalog()
-                                  }
-                                  disabled={
-                                    apiModelCatalogFetching ||
-                                    addStatus === "loading" ||
-                                    !hasApiKeyInput
-                                  }
-                                >
-                                  <RefreshCw
-                                    size={14}
-                                    className={
-                                      apiModelCatalogFetching
-                                        ? "loading-spinner"
-                                        : undefined
-                                    }
-                                  />
-                                  {apiModelCatalogFetching
-                                    ? t(
-                                        "codex.api.modelCatalog.fetching",
-                                        "获取中...",
-                                      )
-                                    : t(
-                                        "codex.api.modelCatalog.fetch",
-                                        "从上游获取",
-                                      )}
-                                </button>
-                              </div>
-                              {apiModelCatalogError && (
-                                <div className="add-status error api-model-catalog-error">
-                                  <CircleAlert size={16} />
-                                  <span>{apiModelCatalogError}</span>
-                                </div>
-                              )}
-                            </div>
-                            {apiModelCatalogSyncAvailable && (
-                              <label className="codex-import-api-service-toggle api-model-catalog-sync-toggle">
-                                <span className="codex-import-api-service-toggle-copy">
-                                  <strong>
-                                    {t(
-                                      "codex.api.modelCatalog.syncToggle",
-                                      "同步供应商模型到 Codex",
-                                    )}
-                                  </strong>
-                                  <small>
-                                    {t(
-                                      "codex.api.modelCatalog.syncDescription",
-                                      "在 Cockpit 中用此账号启动 Codex 时应用此模型列表。已有自定义目录时优先使用该目录。",
-                                    )}
-                                  </small>
-                                </span>
-                                <input
-                                  type="checkbox"
-                                  checked={apiSyncModelCatalogToCodex}
-                                  disabled={addStatus === "loading"}
-                                  onChange={(event) => {
-                                    setApiSyncModelCatalogToCodex(
-                                      event.target.checked,
-                                    );
-                                    setApiModelCatalogError(null);
-                                  }}
-                                />
-                                <span className="codex-import-api-service-switch" />
-                              </label>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
+                    {addTab === "apikey" && <CodexAccountApiKeyForm {...props} />}
                     {addTab === "token" && (
                       <div className="add-section">
                         <p className="section-desc">
@@ -1670,7 +1140,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                     </button>
                     <button
                       className="btn btn-primary"
-                      onClick={() => void handleApiKeyLogin(officialUsage ? usageApiKeyDraft : undefined)}
+                      type="submit" form="codex-add-credential"
                       disabled={importing || addStatus === "loading" || apiModelCatalogFetching || !hasApiKeyInput}
                     >
                       {addStatus === "loading" ? <RefreshCw size={16} className="loading-spinner" /> : <KeyRound size={16} />}
@@ -1684,11 +1154,12 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                 <div className="modal-overlay codex-local-import-instance-overlay">
                   <div
                     className="modal codex-local-import-instance-modal"
-                    ref={instancePickerDialogRef}
+                    ref={instancePickerDialogRef} role="dialog" tabIndex={-1} aria-modal="true"
+                    aria-labelledby="codex-import-instance-title"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="modal-header">
-                      <h2>
+                      <h2 id="codex-import-instance-title">
                         {t("codex.import.localInstanceTitle", "选择实例")}
                       </h2>
                       <button
@@ -1768,7 +1239,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                 <div className="modal-overlay codex-browser-login-mode-overlay">
                   <div
                     className="modal codex-browser-login-mode-modal"
-                    ref={browserModeDialogRef}
+                    ref={browserModeDialogRef} tabIndex={-1}
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="codex-browser-login-mode-title"

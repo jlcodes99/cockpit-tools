@@ -10,11 +10,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Archive, ChevronLeft, Download, FolderOpen, RefreshCw, Trash2, X } from 'lucide-react';
+import { Archive, Download, FolderOpen, RefreshCw, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
+import { DialogSectionNav } from './DialogSectionNav';
+import { ModalErrorMessage } from './ModalErrorMessage';
 import { ExportJsonModal } from './ExportJsonModal';
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import { useExportJsonModal } from '../hooks/useExportJsonModal';
@@ -64,6 +66,7 @@ import {
 import { ALL_PLATFORM_IDS, PlatformId } from '../types/platform';
 import { getPlatformLabel } from '../utils/platformMeta';
 import { presentWindowsOperationError } from '../utils/windowsOperationDialog';
+import { Switch } from '../components/ui/Switch';
 
 type TransferFeedbackTone = 'loading' | 'success' | 'error';
 type FeedbackSetter = Dispatch<SetStateAction<TransferFeedback | null>>;
@@ -204,13 +207,7 @@ function backupMigrationPercent(progress: BackupDirectoryMigrationProgress | nul
   )));
 }
 
-interface SettingsAccountTransferSectionProps {
-  directoryEntryOnly?: boolean;
-}
-
-export function SettingsAccountTransferSection({
-  directoryEntryOnly = false,
-}: SettingsAccountTransferSectionProps = {}) {
+export function SettingsAccountTransferSection() {
   const { t } = useTranslation();
   const dialogId = useId();
   const exportOptionsDialogRef = useRef<HTMLDivElement | null>(null);
@@ -219,6 +216,7 @@ export function SettingsAccountTransferSection({
   const migrationConfirmDialogRef = useRef<HTMLDivElement | null>(null);
   const migrationProgressDialogRef = useRef<HTMLDivElement | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileRead = useRef(0);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const progressListRef = useRef<HTMLDivElement | null>(null);
   const backupMigrationIdRef = useRef<string | null>(null);
@@ -290,6 +288,9 @@ export function SettingsAccountTransferSection({
       setSelection: Dispatch<SetStateAction<DataTransferSelection>>,
       key: keyof DataTransferSelection,
     ) => {
+      fileRead.current++;
+      setFeedback(null);
+      setImportProgress(null);
       setSelection({
         ...current,
         [key]: !current[key],
@@ -304,9 +305,14 @@ export function SettingsAccountTransferSection({
   }, []);
 
   const closeExportOptionsModal = useCallback(() => {
-    if (exportModal.preparing) return;
+    exportModal.closeModal();
     setShowExportOptionsModal(false);
-  }, [exportModal.preparing]);
+    setFeedback(null);
+  }, [exportModal.closeModal]);
+
+  useEffect(() => {
+    if (exportModal.showModal) setShowExportOptionsModal(false);
+  }, [exportModal.showModal]);
 
   const handleConfirmExport = useCallback(async () => {
     if (!hasSelection(exportSelection)) {
@@ -317,12 +323,12 @@ export function SettingsAccountTransferSection({
       return;
     }
     setFeedback(null);
-    setShowExportOptionsModal(false);
     await exportModal.startExport(['data'], getDataTransferFileNameBase(exportSelection));
   }, [exportModal, exportSelection, t]);
 
   const closeImportModal = useCallback(() => {
     if (importing) return;
+    fileRead.current++;
     setShowImportModal(false);
     setJsonInput('');
     setImportProgress(null);
@@ -567,6 +573,7 @@ export function SettingsAccountTransferSection({
 
   const handleImportContent = useCallback(
     async (content: string) => {
+      fileRead.current++;
       await executeImportContent(content, importSelection, setFeedback, {
         clearJsonInput: true,
         showProgress: true,
@@ -584,10 +591,21 @@ export function SettingsAccountTransferSection({
       const file = event.target.files?.[0];
       event.target.value = '';
       if (!file) return;
-      const content = await file.text();
-      await handleImportContent(content);
+      // A closed dialog or newer input supersedes a pending file read.
+      const read = ++fileRead.current;
+      setImportProgress(null);
+      setFeedback({ tone: 'loading', text: t('common.loading') });
+      try {
+        const content = await file.text();
+        if (read === fileRead.current && importFileInputRef.current) await handleImportContent(content);
+      } catch (error) {
+        if (read === fileRead.current) setFeedback({
+          tone: 'error',
+          text: t('common.shared.import.failedMsg', { error: normalizeError(error) }),
+        });
+      }
     },
-    [handleImportContent],
+    [handleImportContent, t],
   );
 
   const renderSelectionControls = useCallback(
@@ -1330,12 +1348,14 @@ export function SettingsAccountTransferSection({
     [t],
   );
 
-  const feedbackNode = feedback ? (
-    <div className={`add-feedback ${feedback.tone}`}>{feedback.text}</div>
-  ) : null;
-  const backupFeedbackNode = backupFeedback ? (
-    <div className={`add-feedback ${backupFeedback.tone}`}>{backupFeedback.text}</div>
-  ) : null;
+  const transferNotice = (value: TransferFeedback | null, dialog: boolean) => {
+    if (!value) return null;
+    return dialog && value.tone === 'error'
+      ? <ModalErrorMessage message={value.text} position="bottom" />
+      : <div role={value.tone === 'error' ? 'alert' : 'status'} className={`add-feedback ${value.tone}`}>{value.text}</div>;
+  };
+  const feedbackNode = transferNotice(feedback, showImportModal || showExportOptionsModal);
+  const backupFeedbackNode = transferNotice(backupFeedback, showBackupManagerModal);
   const progressPercent = calcProgressPercent(importProgress);
   const currentPlatformDetail =
     importProgress && importProgress.current_platform
@@ -1369,76 +1389,54 @@ export function SettingsAccountTransferSection({
     target.scrollIntoView({ block: 'nearest' });
   }, [currentImportPlatform, importProgress]);
 
+  const directory = backupSettings?.directory_path ?? recoveredBackupDirectory;
+  const backupActionBusy = backupDirectorySaving || backupRunning || backupSaving ||
+    backupImportingFile !== null || backupDeletingFile !== null;
   return (
     <>
-      <div className="group-title">
-        {directoryEntryOnly
-          ? t('settings.transfer.backup.directoryTitle')
-          : t('settings.general.accountManagement')}
-      </div>
+      <h3 className="group-title"><Archive size={17} aria-hidden />{t('settings.general.accountManagement')}</h3>
       <div className="settings-group">
-        <div className="settings-row settings-row--align-start">
+        <div className="settings-row">
           <div className="row-label">
-            <div className="row-title">
-              {directoryEntryOnly
-                ? t('settings.transfer.backup.directoryTitle')
-                : t('settings.transfer.backup.title')}
+            <div className="row-title" data-workspace-field="settings.transfer.backup.directoryTitle">
+              {t('settings.transfer.backup.directoryTitle')}
             </div>
-            <div className="row-desc">
-              {directoryEntryOnly
-                ? t('settings.transfer.backup.directoryDesc')
-                : t('settings.transfer.backup.desc')}
+            <div className="row-desc">{t('settings.transfer.backup.directoryDesc')}</div>
+            <div className="settings-backup-inline-meta workspace-truncate" dir="auto" title={directory ?? undefined}>
+              {directory ?? (backupLoading ? t('common.loading') : '—')}
             </div>
+          </div>
+          <div className="row-control">
+            <button type="button" className="btn btn-secondary" onClick={() => void handleChangeBackupDirectory()}
+              disabled={backupActionBusy}>
+              {backupDirectorySaving ? <RefreshCw size={16} className="loading-spinner" /> : <FolderOpen size={16} />}
+              {t('settings.transfer.backup.changeDirectory')}
+            </button>
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="row-label">
+            <div className="row-title" data-workspace-field="settings.transfer.backup.title">{t('settings.transfer.backup.title')}</div>
+            <div className="row-desc">{t('settings.transfer.backup.desc')}</div>
             <div className="settings-backup-inline-meta">
-              {directoryEntryOnly
-                ? backupSettings?.directory_path ?? recoveredBackupDirectory ?? (backupLoading ? t('common.loading') : '-')
-                : backupLoading && !backupSettings
-                ? t('common.loading')
-                : `${backupSettings?.enabled
-                    ? t('settings.transfer.backup.statusEnabled')
-                    : t('settings.transfer.backup.statusDisabled')} · ${t(
+              {backupSettings
+                ? `${t(backupSettings.enabled ? 'settings.transfer.backup.statusEnabled' : 'settings.transfer.backup.statusDisabled')} · ${t(
                     'settings.transfer.backup.lastRunLabel',
-                    {
-                      time: formatBackupTime(backupSettings?.last_backup_at),
-                    },
-                  )}`}
+                    { time: formatBackupTime(backupSettings.last_backup_at) },
+                  )}`
+                : backupLoading ? t('common.loading') : '—'}
             </div>
           </div>
           <div className="row-control">
             {backupFeedback?.tone === 'error' && (
-              <button
-                className="btn btn-secondary"
-                onClick={() => void loadAutoBackupState()}
-                disabled={backupLoading || backupDirectorySaving}
-              >
+              <button type="button" className="btn btn-secondary" onClick={() => void loadAutoBackupState()}
+                disabled={backupLoading || backupDirectorySaving}>
                 {t('common.retry')}
               </button>
             )}
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                if (directoryEntryOnly) {
-                  void handleChangeBackupDirectory();
-                } else {
-                  openBackupManagerModal();
-                }
-              }}
-              disabled={
-                backupDirectorySaving ||
-                backupRunning ||
-                backupSaving ||
-                backupImportingFile !== null ||
-                backupDeletingFile !== null
-              }
-            >
-              {backupLoading || backupDirectorySaving ? (
-                <RefreshCw size={16} className="loading-spinner" />
-              ) : (
-                <FolderOpen size={16} />
-              )}
-              {directoryEntryOnly
-                ? t('settings.transfer.backup.changeDirectory')
-                : t('common.open')}
+            <button type="button" className="btn btn-secondary" onClick={openBackupManagerModal} disabled={backupActionBusy}>
+              {backupLoading ? <RefreshCw size={16} className="loading-spinner" /> : <FolderOpen size={16} />}
+              {t('common.open')}
             </button>
           </div>
         </div>
@@ -1447,50 +1445,46 @@ export function SettingsAccountTransferSection({
           <div className="settings-transfer-feedback-wrap">{backupFeedbackNode}</div>
         )}
 
-        {!directoryEntryOnly && (
-          <>
-            <div className="settings-row">
-              <div className="row-label">
-                <div className="row-title">{t('settings.transfer.exportTitle')}</div>
-                <div className="row-desc">{t('settings.transfer.exportDesc')}</div>
-              </div>
-              <div className="row-control">
-                <button
-                  className="btn btn-secondary"
-                  onClick={handleExport}
-                  disabled={exportModal.preparing}
-                >
-                  {exportModal.preparing ? <RefreshCw size={16} className="loading-spinner" /> : <Download size={16} />}
-                  {t('common.shared.export.title')}
-                </button>
-              </div>
-            </div>
+        <div className="settings-row">
+          <div className="row-label">
+            <div className="row-title" data-workspace-field="settings.transfer.exportTitle">{t('settings.transfer.exportTitle')}</div>
+            <div className="row-desc">{t('settings.transfer.exportDesc')}</div>
+          </div>
+          <div className="row-control">
+            <button
+              className="btn btn-secondary"
+              onClick={handleExport}
+              disabled={exportModal.preparing}
+            >
+              {exportModal.preparing ? <RefreshCw size={16} className="loading-spinner" /> : <Download size={16} />}
+              {t('common.shared.export.title')}
+            </button>
+          </div>
+        </div>
 
-            <div className="settings-row">
-              <div className="row-label">
-                <div className="row-title">{t('settings.transfer.importTitle')}</div>
-                <div className="row-desc">{t('settings.transfer.importDesc')}</div>
-              </div>
-              <div className="row-control">
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setFeedback(null);
-                    setShowImportModal(true);
-                  }}
-                  disabled={importing}
-                >
-                  {importing ? <RefreshCw size={16} className="loading-spinner" /> : <FolderOpen size={16} />}
-                  {t('common.shared.import.label')}
-                </button>
-              </div>
-            </div>
+        <div className="settings-row">
+          <div className="row-label">
+            <div className="row-title" data-workspace-field="settings.transfer.importTitle">{t('settings.transfer.importTitle')}</div>
+            <div className="row-desc">{t('settings.transfer.importDesc')}</div>
+          </div>
+          <div className="row-control">
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setFeedback(null);
+                setShowImportModal(true);
+              }}
+              disabled={importing}
+            >
+              {importing ? <RefreshCw size={16} className="loading-spinner" /> : <FolderOpen size={16} />}
+              {t('common.shared.import.label')}
+            </button>
+          </div>
+        </div>
 
 
-            {!showImportModal && !showExportOptionsModal && feedbackNode && (
-              <div className="settings-transfer-feedback-wrap">{feedbackNode}</div>
-            )}
-          </>
+        {!showImportModal && !showExportOptionsModal && !exportModal.showModal && feedbackNode && (
+          <div className="settings-transfer-feedback-wrap">{feedbackNode}</div>
         )}
       </div>
 
@@ -1566,27 +1560,27 @@ export function SettingsAccountTransferSection({
                 <div className="settings-backup-migration-note">
                   {t('settings.transfer.backup.migrationSafetyNote')}
                 </div>
-                <div className="settings-transfer-modal-actions settings-backup-migration-actions">
-                  <button
-                    className="btn btn-secondary"
-                    onClick={closeBackupMigrationConfirm}
-                  >
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => void startBackupDirectoryChange(false)}
-                  >
-                    {t('settings.transfer.backup.switchOnly')}
-                  </button>
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => void startBackupDirectoryChange(true)}
-                    disabled={!!backupMigrationPreview.source_error}
-                  >
-                    {t('settings.transfer.backup.migrateAndSwitch')}
-                  </button>
-                </div>
+              </div>
+              <div className="modal-footer settings-transfer-modal-actions settings-backup-migration-actions">
+                <button
+                  className="btn btn-secondary"
+                  onClick={closeBackupMigrationConfirm}
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => void startBackupDirectoryChange(false)}
+                >
+                  {t('settings.transfer.backup.switchOnly')}
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => void startBackupDirectoryChange(true)}
+                  disabled={!!backupMigrationPreview.source_error}
+                >
+                  {t('settings.transfer.backup.migrateAndSwitch')}
+                </button>
               </div>
             </div>
           </div>,
@@ -1695,44 +1689,43 @@ export function SettingsAccountTransferSection({
                     {t('settings.transfer.backup.migrationProgress.cancelledDesc')}
                   </div>
                 )}
-                <div className="settings-transfer-modal-actions">
-                  {backupDirectorySaving && backupMigrationProgress.cancellable ? (
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => void handleCancelBackupMigration()}
-                      disabled={backupMigrationCanceling}
-                    >
-                      {backupMigrationCanceling && (
-                        <RefreshCw size={14} className="loading-spinner" />
-                      )}
-                      {backupMigrationCanceling
-                        ? t('settings.transfer.backup.migrationProgress.cancelling')
-                        : t('settings.transfer.backup.migrationProgress.cancelAction')}
-                    </button>
-                  ) : backupDirectorySaving ? (
-                    <button className="btn btn-secondary" disabled>
+              </div>
+              <div className="modal-footer settings-transfer-modal-actions">
+                {backupDirectorySaving && backupMigrationProgress.cancellable ? (
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => void handleCancelBackupMigration()}
+                    disabled={backupMigrationCanceling}
+                  >
+                    {backupMigrationCanceling && (
                       <RefreshCw size={14} className="loading-spinner" />
-                      {t('settings.transfer.backup.migrationProgress.finishing')}
-                    </button>
-                  ) : (
-                    <button className="btn btn-primary" onClick={closeBackupMigrationProgress}>
-                      {t('common.close')}
-                    </button>
-                  )}
-                </div>
+                    )}
+                    {backupMigrationCanceling
+                      ? t('settings.transfer.backup.migrationProgress.cancelling')
+                      : t('settings.transfer.backup.migrationProgress.cancelAction')}
+                  </button>
+                ) : backupDirectorySaving ? (
+                  <button className="btn btn-secondary" disabled>
+                    <RefreshCw size={14} className="loading-spinner" />
+                    {t('settings.transfer.backup.migrationProgress.finishing')}
+                  </button>
+                ) : (
+                  <button className="btn btn-primary" onClick={closeBackupMigrationProgress}>
+                    {t('common.close')}
+                  </button>
+                )}
               </div>
             </div>
           </div>,
         )}
 
-      {showExportOptionsModal &&
+      {showExportOptionsModal && !exportModal.showModal &&
         renderToBody(
           <div className="modal-overlay">
             <div className="modal settings-transfer-modal" ref={exportOptionsDialogRef} tabIndex={-1}
               role="dialog" aria-modal="true" aria-labelledby={`${dialogId}-export-options-title`}
               onClick={(event) => event.stopPropagation()}>
               <div className="modal-header">
-                <button className="btn btn-secondary icon-only" onClick={closeExportOptionsModal} title={t('common.back', '返回')} aria-label={t('common.back', '返回')}><ChevronLeft size={14} /></button>
                 <h2 id={`${dialogId}-export-options-title`}>{t('settings.transfer.exportTitle')}</h2>
                 <button
                   className="modal-close"
@@ -1749,30 +1742,29 @@ export function SettingsAccountTransferSection({
                 </p>
 
                 {renderSelectionControls(exportSelection, setExportSelection, exportModal.preparing)}
-
-                <div className="settings-transfer-modal-actions">
-                  <button
-                    className="btn btn-secondary"
-                    onClick={closeExportOptionsModal}
-                    disabled={exportModal.preparing}
-                  >
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => {
-                      void handleConfirmExport();
-                    }}
-                    disabled={exportModal.preparing || !hasSelection(exportSelection)}
-                  >
-                    {exportModal.preparing ? (
-                      <RefreshCw size={16} className="loading-spinner" />
-                    ) : (
-                      <Download size={16} />
-                    )}
-                    {t('settings.transfer.exportConfirm')}
-                  </button>
-                </div>
+                {feedbackNode}
+              </div>
+              <div className="modal-footer settings-transfer-modal-actions">
+                <button
+                  className="btn btn-secondary"
+                  onClick={closeExportOptionsModal}
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    void handleConfirmExport();
+                  }}
+                  disabled={exportModal.preparing || !hasSelection(exportSelection)}
+                >
+                  {exportModal.preparing ? (
+                    <RefreshCw size={16} className="loading-spinner" />
+                  ) : (
+                    <Download size={16} />
+                  )}
+                  {t('settings.transfer.exportConfirm')}
+                </button>
               </div>
             </div>
           </div>,
@@ -1785,7 +1777,6 @@ export function SettingsAccountTransferSection({
               role="dialog" aria-modal="true" aria-labelledby={`${dialogId}-import-title`}
               onClick={(event) => event.stopPropagation()}>
               <div className="modal-header">
-                <button className="btn btn-secondary icon-only" onClick={closeImportModal} title={t('common.back', '返回')} aria-label={t('common.back', '返回')}><ChevronLeft size={14} /></button>
                 <h2 id={`${dialogId}-import-title`}>{t('settings.transfer.importTitle')}</h2>
                 <button className="modal-close" onClick={closeImportModal} aria-label={t('common.close')}>
                   <X />
@@ -1825,32 +1816,24 @@ export function SettingsAccountTransferSection({
                   />
                 </div>
 
-                <div className="settings-transfer-json-title">
+                <label htmlFor={`${dialogId}-json`} className="settings-transfer-json-title">
                   {t('modals.import.orJson')}
-                </div>
+                </label>
                 <textarea
+                  id={`${dialogId}-json`}
                   className="export-json-textarea settings-transfer-json-input"
                   spellCheck={false}
                   value={jsonInput}
-                  onChange={(event) => setJsonInput(event.target.value)}
+                  onChange={(event) => {
+                    fileRead.current++;
+                    setJsonInput(event.target.value);
+                    if (!importing) {
+                      setFeedback(null);
+                      setImportProgress(null);
+                    }
+                  }}
                   placeholder={t('settings.transfer.jsonPlaceholder')}
                 />
-
-                <div className="settings-transfer-modal-actions">
-                  <button className="btn btn-secondary" onClick={closeImportModal} disabled={importing}>
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => {
-                      void handleImportContent(jsonInput);
-                    }}
-                    disabled={importing || !jsonInput.trim() || !hasSelection(importSelection)}
-                  >
-                    {importing ? <RefreshCw size={16} className="loading-spinner" /> : <Download size={16} />}
-                    {t('modals.import.importBtn')}
-                  </button>
-                </div>
 
                 {importProgress && (
                   <div className="settings-transfer-progress-wrap">
@@ -1910,6 +1893,21 @@ export function SettingsAccountTransferSection({
 
                 {feedbackNode}
               </div>
+              <div className="modal-footer settings-transfer-modal-actions">
+                <button className="btn btn-secondary" onClick={closeImportModal} disabled={importing}>
+                  {t('common.cancel')}
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    void handleImportContent(jsonInput);
+                  }}
+                  disabled={importing || !jsonInput.trim() || !hasSelection(importSelection)}
+                >
+                  {importing ? <RefreshCw size={16} className="loading-spinner" /> : <Download size={16} />}
+                  {t('modals.import.importBtn')}
+                </button>
+              </div>
             </div>
           </div>,
         )}
@@ -1918,7 +1916,7 @@ export function SettingsAccountTransferSection({
         renderToBody(
           <div className="modal-overlay">
             <div
-              className="modal settings-transfer-modal settings-backup-modal"
+              className="modal settings-backup-modal"
               ref={backupManagerDialogRef}
               tabIndex={-1}
               role="dialog"
@@ -1927,19 +1925,19 @@ export function SettingsAccountTransferSection({
               onClick={(event) => event.stopPropagation()}
             >
               <div className="modal-header">
-                <button className="btn btn-secondary icon-only" onClick={closeBackupManagerModal} title={t('common.back', '返回')} aria-label={t('common.back', '返回')}><ChevronLeft size={14} /></button>
                 <h2 id={`${dialogId}-backup-title`}>{t('settings.transfer.backup.title')}</h2>
                 <button className="modal-close" onClick={closeBackupManagerModal} aria-label={t('common.close')}>
                   <X />
                 </button>
               </div>
 
+              <DialogSectionNav label={t('settings.transfer.backup.title')} />
               <div className="modal-body settings-transfer-modal-body settings-backup-modal-body">
                 <p className="settings-transfer-modal-desc">
                   {t('settings.transfer.backup.modalDesc')}
                 </p>
 
-                <div className="settings-backup-manager-card">
+                <div className="settings-backup-manager-card" data-dialog-section={t('settings.transfer.backup.autoTitle')}>
                   <div className="settings-backup-manager-head">
                     <div className="settings-backup-manager-copy">
                       <div className="settings-backup-manager-title">
@@ -1950,17 +1948,14 @@ export function SettingsAccountTransferSection({
                       </div>
                     </div>
                     <div className="settings-backup-primary-actions">
-                      <label className="switch" aria-label={t('settings.transfer.backup.autoTitle')}>
-                        <input
-                          type="checkbox"
-                          checked={backupSettings?.enabled ?? true}
-                          onChange={(event) => {
-                            void handleBackupEnabledChange(event.target.checked);
-                          }}
-                          disabled={backupControlsDisabled || !backupSettings}
-                        />
-                        <span className="slider" />
-                      </label>
+                      <Switch
+                        aria-label={t('settings.transfer.backup.autoTitle')}
+                        checked={backupSettings?.enabled ?? true}
+                        onChange={(event) => {
+                          void handleBackupEnabledChange(event.target.checked);
+                        }}
+                        disabled={backupControlsDisabled || !backupSettings}
+                      />
                       <button
                         className="btn btn-secondary"
                         onClick={() => {
@@ -2030,6 +2025,7 @@ export function SettingsAccountTransferSection({
                         min={1}
                         max={365}
                         className="settings-select settings-select--input-mode settings-select--with-unit"
+                        aria-label={t('settings.transfer.backup.retentionTitle')}
                         value={backupRetentionInput}
                         onChange={(event) =>
                           setBackupRetentionInput(event.target.value.replace(/[^\d]/g, ''))
@@ -2052,7 +2048,7 @@ export function SettingsAccountTransferSection({
                   </div>
                 </div>
 
-                <div className="settings-backup-manager-card">
+                <div className="settings-backup-manager-card" data-dialog-section={t('settings.transfer.backup.directoryTitle')}>
                   <div className="settings-backup-manager-head">
                     <div className="settings-backup-manager-copy">
                       <div className="settings-backup-manager-title">
@@ -2085,10 +2081,12 @@ export function SettingsAccountTransferSection({
                       {t('settings.transfer.backup.openFolder')}
                     </button>
                   </div>
-                  <div className="settings-backup-path">{backupSettings?.directory_path ?? recoveredBackupDirectory ?? '-'}</div>
+                  <div className="settings-backup-path" title={backupSettings?.directory_path ?? recoveredBackupDirectory ?? undefined}>
+                    {backupSettings?.directory_path ?? recoveredBackupDirectory ?? '-'}
+                  </div>
                 </div>
 
-                <div className="settings-backup-manager-card">
+                <div className="settings-backup-manager-card" data-dialog-section={t('settings.transfer.backup.usageTitle')}>
                   <div className="settings-backup-manager-head">
                     <div className="settings-backup-manager-copy">
                       <div className="settings-backup-manager-title">
@@ -2157,7 +2155,7 @@ export function SettingsAccountTransferSection({
                   </div>
                 </div>
 
-                <div className="settings-backup-manager-card">
+                <div className="settings-backup-manager-card" data-dialog-section={t('settings.transfer.backup.listTitle')}>
                   <div className="settings-backup-manager-title">
                     {t('settings.transfer.backup.listTitle')}
                   </div>
@@ -2228,7 +2226,7 @@ export function SettingsAccountTransferSection({
                           return (
                             <div key={file.file_name} className="settings-backup-item">
                               <div className="settings-backup-item-head">
-                                <div className="settings-backup-item-name">{file.file_name}</div>
+                                <div className="settings-backup-item-name" title={file.file_name}>{file.file_name}</div>
                                 <div className="settings-backup-item-tags">
                                   <span className="settings-backup-tag">
                                     {getBackupSourceLabel(meta.trigger)}
@@ -2269,6 +2267,7 @@ export function SettingsAccountTransferSection({
                                   </div>
                                   <div className="settings-backup-platform-list">
                                     {platformEntries.map((item) => {
+                                      const platformName = getPlatformLabel(item.platform, t);
                                       const isDownloadingPlatform =
                                         backupDownloadingPlatform === `${file.file_name}:${item.platform}`;
                                       return (
@@ -2287,7 +2286,9 @@ export function SettingsAccountTransferSection({
                                           ) : (
                                             <Download size={13} />
                                           )}
-                                          <span>{getPlatformLabel(item.platform, t)}</span>
+                                          <span className="settings-backup-platform-name" title={platformName}>
+                                            {platformName}
+                                          </span>
                                           <span className="settings-backup-platform-count">
                                             {item.account_count}
                                           </span>
@@ -2394,12 +2395,13 @@ export function SettingsAccountTransferSection({
             savedPath={exportModal.savedPath}
             canOpenSavedDirectory={exportModal.canOpenSavedDirectory}
             pathCopied={exportModal.pathCopied}
-            onClose={exportModal.closeModal}
+            errorMessage={feedback?.tone === 'error' ? feedback.text : null}
+            onClose={closeExportOptionsModal}
             onToggleHidden={exportModal.toggleHidden}
-            onCopyJson={exportModal.copyJson}
-            onSaveJson={exportModal.saveJson}
-            onOpenSavedDirectory={exportModal.openSavedDirectory}
-            onCopySavedPath={exportModal.copySavedPath}
+            onCopyJson={() => { setFeedback(null); return exportModal.copyJson(); }}
+            onSaveJson={() => { setFeedback(null); return exportModal.saveJson(); }}
+            onOpenSavedDirectory={() => { setFeedback(null); return exportModal.openSavedDirectory(); }}
+            onCopySavedPath={() => { setFeedback(null); return exportModal.copySavedPath(); }}
           />,
         )}
     </>

@@ -1,3 +1,7 @@
+#[cfg(any(windows, test))]
+#[path = "modules/codex_cua_proxy.rs"]
+mod codex_cua_proxy;
+
 pub mod error;
 pub mod models;
 pub mod modules;

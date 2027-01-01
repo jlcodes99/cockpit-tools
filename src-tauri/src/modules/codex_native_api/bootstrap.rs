@@ -451,6 +451,13 @@ pub(super) fn pre_execution(event: &Value) -> bool {
         let Some(fields) = value.as_object() else {
             return value.is_null();
         };
+        // Explicit execution can precede any output usage. A later transport
+        // or parameter error cannot make such a request safe to replay.
+        if [value, &value["error"]].iter().any(|record| {
+            record["executed"] == true || record["execution_started"] == true
+        }) {
+            return false;
+        }
         // Codex echoes image/reasoning options and hosted-tool counters before output starts.
         let empty_response = response_envelope
             && value
@@ -471,6 +478,7 @@ pub(super) fn pre_execution(event: &Value) -> bool {
                                     value.as_str(),
                                     Some(
                                         "none"
+                                            | "disabled"
                                             | "minimal"
                                             | "low"
                                             | "medium"
@@ -641,6 +649,33 @@ mod official_handshake_tests {
     }
 
     #[test]
+    fn persistent_mode_disabled_effort_echo_is_configuration_not_execution() {
+        // Codex sends reasoning.effort="disabled" for Persistent mode; an
+        // upstream echo of it in response.created must not be treated as
+        // execution evidence (issue #4040).
+        let mut created = created_with_zero_tool_usage();
+        created["response"]["reasoning"]["effort"] = json!("disabled");
+        assert!(handshake(&created));
+        assert!(pre_execution(&created));
+        // Execution evidence still fails closed with the disabled echo.
+        for (path, value) in [
+            (
+                "/response/output",
+                json!([{"type": "function_call", "arguments": "{}"}]),
+            ),
+            ("/response/usage", json!({"output_tokens": 1})),
+            ("/response/reasoning/effort", json!("generated")),
+        ] {
+            let mut event = created.clone();
+            *event.pointer_mut(path).unwrap() = value;
+            assert!(!handshake(&event), "{path}");
+        }
+        let mut executed = created;
+        executed["response"]["executed"] = json!(true);
+        assert!(!handshake(&executed));
+    }
+
+    #[test]
     fn response_metadata_and_execution_fields_fail_closed() {
         let metadata = json!({"type":"response.metadata","metadata":{"synthetic":true}});
         assert!(handshake(&metadata));
@@ -669,6 +704,22 @@ mod official_handshake_tests {
         assert!(!handshake(
             &json!({"type":"response.unknown_metadata"})
         ));
+    }
+
+    #[test]
+    fn explicit_execution_prevents_replay_even_without_output_tokens() {
+        for envelope in [
+            json!({"executed":true}),
+            json!({"error":{"execution_started":true}}),
+            json!({"response":{"output":[],"executed":true}}),
+            json!({"body":{"error":{"executed":true}}}),
+            json!({"body":{"response":{"error":{"execution_started":true}}}}),
+        ] {
+            assert!(!pre_execution(&envelope));
+            assert!(http_execution_observed(&envelope));
+        }
+        assert!(pre_execution(&json!({"error":{"executed":false}})));
+        assert!(pre_execution(&json!({"tools":[{"parameters":{"properties":{"executed":true}}}]})));
     }
 
     #[test]
@@ -792,6 +843,11 @@ pub(super) async fn probe_provider(
     )
     .await
 }
+
+/// Internal marker on a stream rejection exposed as an HTTP error for routing.
+/// The downstream status alone cannot identify the upstream protocol phase.
+#[derive(Clone, Copy)]
+pub(super) struct StreamRejection;
 
 #[allow(clippy::too_many_arguments)]
 async fn probe_inner(
@@ -1001,6 +1057,7 @@ async fn probe_inner(
     }
     headers.remove(header::CONTENT_LENGTH);
     headers.remove(header::CONTENT_ENCODING);
+    let stream_rejection = source.is_sse && reject.is_some();
     let (status, body) = if let Some((status, error)) = reject {
         headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
         (
@@ -1017,6 +1074,7 @@ async fn probe_inner(
         )
     };
     let mut response = axum::http::Response::new(body);
+    if stream_rejection { response.extensions_mut().insert(StreamRejection); }
     *response.status_mut() = status;
     *response.version_mut() = version;
     *response.headers_mut() = headers;

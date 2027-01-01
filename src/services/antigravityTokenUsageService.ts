@@ -175,10 +175,13 @@ function recordBundleInCache(
   bundle: DashboardBundleResponse,
 ): void {
   const key = buildQueryKey(q, calendarKey);
-  if (queryBundleCache.size > 32) {
-    queryBundleCache.clear();
-  }
+  // Keep the current and preceding full query for back-navigation. Each
+  // response duplicates the workspace, model and time-series aggregates.
+  queryBundleCache.delete(key);
   queryBundleCache.set(key, bundle);
+  if (queryBundleCache.size > 2) {
+    queryBundleCache.delete(queryBundleCache.keys().next().value!);
+  }
   if (q.tzOffsetMinutes == null && isUnfilteredPresetQuery(q)) {
     const preset = normalizeAntigravityUsageRange(q.preset);
     presetSummaryCache.set(preset, { calendarKey, bundle });
@@ -291,12 +294,14 @@ export async function getAntigravityTokenUsageSettings(): Promise<AntigravityTok
 export async function setAntigravityTokenUsageDataDir(
   customDir: string | null,
   query: DashboardQueryRequest = {},
+  retainDeleted?: boolean,
 ): Promise<DashboardBundleResponse> {
   const calendarKey = queryCalendarKey(query);
   const res = await invoke<DashboardBundleResponse>(
     'antigravity_set_token_usage_data_dir',
     {
       customDir,
+      retainDeleted,
       query,
     },
   );

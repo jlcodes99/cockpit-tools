@@ -6,7 +6,7 @@ import { readMissingLaunchPathApp } from '../utils/appLaunchPath';
 import { getMissingAntigravityPathTarget } from '../utils/antigravityRuntimeTarget';
 import { useCodexRelayBalanceDisabled } from '../hooks/useCodexRelayBalanceDisabled';
 import { isCodexNewApiAccount } from '../types/codex';
-import { type CSSProperties, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, Pin, PinOff, RefreshCw, Star, Undo2, X, Minimize2, Maximize2, Blend } from 'lucide-react';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -50,12 +50,9 @@ import type { TraePlatformId } from '../services/traeService';
 import {
   getFloatingCardContext,
   resizeCurrentFloatingCardWindow,
-  hideCurrentFloatingCardWindow,
-  hideFloatingCardWindow,
   saveFloatingCardPosition,
   setCurrentFloatingCardWindowAlwaysOnTop,
   setFloatingCardAlwaysOnTop,
-  setFloatingCardConfirmOnClose,
   showInstanceFloatingCardWindow,
   showMainWindowAndNavigate,
   type FloatingCardInstanceContext,
@@ -108,6 +105,7 @@ import { useMinimaxCodeInstanceStore } from '../stores/useMinimaxCodeInstanceSto
 import { useZcodeInstanceStore } from '../stores/useZcodeInstanceStore';
 import { useT3codeInstanceStore } from '../stores/useT3codeInstanceStore';
 import { ALL_PLATFORM_IDS, isAccountPlatform, isPlatformAvailable, PLATFORM_PAGE_MAP, PlatformId } from '../types/platform';
+import { getTraeAccountPlatformId } from '../types/trae';
 import type { InstanceProfile } from '../types/instance';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue } from '../utils/privacy';
 import { getPlatformLabel, renderPlatformIcon } from '../utils/platformMeta';
@@ -135,9 +133,13 @@ import {
 import { changeLanguage, normalizeLanguage } from '../i18n';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import { useFloatingCardAppearance } from '../hooks/useFloatingCardAppearance';
+import { useFloatingCardClose } from '../hooks/useFloatingCardClose';
+import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
+import { platformPlanBadgeClasses } from '../presentation/platformPlanBadge';
 import { useDurableUiSetting } from '../hooks/useDurableUiSetting';
 import { FLOATING_CARD_PLATFORM_STORAGE_KEY } from '../utils/durableUiSettings';
-import { FLOATING_CARD_WIDTH, floatingCardTargetHeight, measureFloatingCardContentHeight, nextFloatingCardOpacity } from '../utils/floatingCardAppearance';
+import { floatingCardResizeHeight, measureFloatingCardContentHeight, nextFloatingCardOpacity } from '../utils/floatingCardAppearance';
 import {
   ACCOUNTS_CHANGED_EVENT,
   ACTIVE_PLATFORM_FOCUS_EVENT,
@@ -154,6 +156,7 @@ import {
 } from '../utils/accountSyncEvents';
 import { reconcileAntigravityActiveAccount } from '../services/accountService';
 import './FloatingCardWindow.css';
+import '../components/workspace/workspaceFloating.css';
 
 const windowInstance = getCurrentWindow();
 const FLOATING_CARD_WINDOW_LABEL = 'floating-card';
@@ -165,6 +168,7 @@ const FLOATING_CARD_NO_DRAG_SELECTOR =
 type FloatingCardGeneralConfig = {
   language: string;
   theme: string;
+  theme_color?: string;
   reduced_motion_enabled: boolean;
   ui_scale?: number;
   floating_card_always_on_top?: boolean;
@@ -283,6 +287,13 @@ export function FloatingCardWindow() {
   const relayBalanceDisabled = useCodexRelayBalanceDisabled();
   useCodexQuotaSync();
   const { t, i18n } = useTranslation();
+  const badgeStyle = useDurableUiSetting('agtools.codex_plan_badge_style');
+  const [themeColor, setThemeColor] = useState('default');
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.themeColor = themeColor;
+    return () => { delete root.dataset.themeColor; };
+  }, [themeColor]);
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const { accounts: geminiAccounts, currentAccountId: geminiCurrentId, lastSuccessfulUsage: geminiUsage } = useGeminiAccountStore();
   const currentWindowLabel = windowInstance.label;
@@ -349,6 +360,7 @@ export function FloatingCardWindow() {
     accounts: traeAccounts,
     currentAccountId: traeCurrentId,
   } = useTraeAccountStore();
+  const [traeCurrentAccountIds, setTraeCurrentAccountIds] = useState<Partial<Record<TraePlatformId, string | null>>>({});
   const {
     accounts: workbuddyAccounts,
     currentAccountId: workbuddyCurrentId,
@@ -385,11 +397,19 @@ export function FloatingCardWindow() {
   );
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [confirmOnClose, setConfirmOnClose] = useState(true);
-  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
-  const [closeConfirmSkipPrompt, setCloseConfirmSkipPrompt] = useState(false);
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null);
   const [refreshingAccountId, setRefreshingAccountId] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const closeCard = useFloatingCardClose(isPrimaryFloatingCardWindow, confirmOnClose, setConfirmOnClose, setErrorText);
+  const closeDialog = useRef<HTMLDivElement>(null);
+  const closeAlert = useRef<HTMLDivElement>(null);
+  const requestClose = useRef(closeCard.request);
+  requestClose.current = closeCard.request;
+  useModalFocusTrap(closeDialog, closeCard.open);
+  useEscCloseTopmost(closeCard.open, closeCard.dismiss, closeDialog);
+  useEffect(() => {
+    if (closeCard.error) closeAlert.current?.scrollIntoView({ block: 'nearest' });
+  }, [closeCard.error]);
   const [platformLoading, setPlatformLoading] = useState(false);
   const remoteHiddenPlatformSet = useMemo(
     () => new Set(remoteHiddenPlatformIds),
@@ -457,10 +477,18 @@ export function FloatingCardWindow() {
 
     const bindFloatingCardContext = async () => {
       await syncFloatingCardContext();
-      unlistenFocus = await listen(TauriEvent.WINDOW_FOCUS, async () => {
+      if (disposed) return;
+      const stop = await listen(TauriEvent.WINDOW_FOCUS, async () => {
+        if (disposed) return;
         await syncFloatingCardContext();
+        if (disposed) return;
         void triggerFocusReconcile();
       });
+      if (disposed) {
+        stop();
+        return;
+      }
+      unlistenFocus = stop;
     };
 
     void bindFloatingCardContext();
@@ -602,9 +630,18 @@ export function FloatingCardWindow() {
         case 'trae':
         case 'trae_solo':
         case 'trae_cn':
-        case 'trae_solo_cn':
-          await useTraeAccountStore.getState().fetchAccounts();
+        case 'trae_solo_cn': {
+          const [, variantCurrentId] = await Promise.all([
+            useTraeAccountStore.getState().fetchAccounts(),
+            traeService.getTraeCurrentAccountId(platformId).catch(() => null),
+          ]);
+          setTraeCurrentAccountIds((prev) => (
+            prev[platformId] === variantCurrentId
+              ? prev
+              : { ...prev, [platformId]: variantCurrentId }
+          ));
           break;
+        }
         case 'workbuddy_ai':
           await useWorkbuddyAiAccountStore.getState().fetchAccounts();
           break;
@@ -634,9 +671,10 @@ export function FloatingCardWindow() {
     let unlistenActivePlatformFocus: (() => void) | null = null;
 
     const bindAccountSyncListeners = async () => {
-      unlistenAccountsChanged = await listen<AccountSyncEventPayload>(
+      const stopAccountsChanged = await listen<AccountSyncEventPayload>(
         ACCOUNTS_CHANGED_EVENT,
         async (event) => {
+          if (disposed) return;
           const payload = event.payload;
           if (
             !payload ||
@@ -674,10 +712,16 @@ export function FloatingCardWindow() {
           }
         },
       );
+      if (disposed) {
+        stopAccountsChanged();
+        return;
+      }
+      unlistenAccountsChanged = stopAccountsChanged;
 
-      unlistenCurrentAccountChanged = await listen<AccountSyncEventPayload>(
+      const stopCurrentAccountChanged = await listen<AccountSyncEventPayload>(
         CURRENT_ACCOUNT_CHANGED_EVENT,
         async (event) => {
+          if (disposed) return;
           const payload = event.payload;
           if (
             !payload ||
@@ -716,10 +760,16 @@ export function FloatingCardWindow() {
           }));
         },
       );
+      if (disposed) {
+        stopCurrentAccountChanged();
+        return;
+      }
+      unlistenCurrentAccountChanged = stopCurrentAccountChanged;
 
-      unlistenActivePlatformFocus = await listen<ActivePlatformFocusPayload>(
+      const stopActivePlatformFocus = await listen<ActivePlatformFocusPayload>(
         ACTIVE_PLATFORM_FOCUS_EVENT,
         (event) => {
+          if (disposed) return;
           const payload = event.payload;
           if (!payload?.platformId || instanceContext) {
             return;
@@ -733,6 +783,11 @@ export function FloatingCardWindow() {
           setSelectedPlatform(payload.platformId);
         },
       );
+      if (disposed) {
+        stopActivePlatformFocus();
+        return;
+      }
+      unlistenActivePlatformFocus = stopActivePlatformFocus;
     };
 
     void bindAccountSyncListeners();
@@ -803,6 +858,7 @@ export function FloatingCardWindow() {
         cleanupThemeWatcher?.();
         cleanupThemeWatcher = null;
         applyTheme(config.theme);
+        setThemeColor(config.theme_color?.trim() || 'default');
         applyReducedMotion(config.reduced_motion_enabled);
         if (config.theme === 'system') {
           cleanupThemeWatcher = watchSystemTheme();
@@ -821,7 +877,13 @@ export function FloatingCardWindow() {
 
     const bindGeneralConfig = async () => {
       await loadGeneralConfig();
-      unlistenFocus = await listen(TauriEvent.WINDOW_FOCUS, loadGeneralConfig);
+      if (disposed) return;
+      const stop = await listen(TauriEvent.WINDOW_FOCUS, loadGeneralConfig);
+      if (disposed) {
+        stop();
+        return;
+      }
+      unlistenFocus = stop;
     };
 
     void bindGeneralConfig();
@@ -854,53 +916,31 @@ export function FloatingCardWindow() {
   }, [syncPrivacyMode]);
 
   useEffect(() => {
-    let unlistenCloseRequested: (() => void) | null = null;
-    let unlistenLanguageChanged: (() => void) | null = null;
-    let unlistenMoved: (() => void) | null = null;
-
-    const bindWindowEvents = async () => {
-      unlistenCloseRequested = await windowInstance.onCloseRequested((event) => {
+    const listeners = [
+      windowInstance.onCloseRequested((event) => {
         event.preventDefault();
-        setErrorText(null);
-        if (confirmOnClose) {
-          setCloseConfirmSkipPrompt(false);
-          setCloseConfirmOpen(true);
-          return;
-        }
-        void (isPrimaryFloatingCardWindow
-          ? hideFloatingCardWindow()
-          : hideCurrentFloatingCardWindow()).catch((error) => {
-          setErrorText(
-            t('floatingCard.errors.closeFailed', {
-              error: String(error),
-              defaultValue: '关闭失败：{{error}}',
-            }),
-          );
-        });
-      });
-
-      unlistenLanguageChanged = await listen<string>('settings:language_changed', (event) => {
+        void requestClose.current();
+      }),
+      listen<string>('settings:language_changed', (event) => {
         void changeLanguage(normalizeLanguage(event.payload));
-      });
-
-      unlistenMoved = await windowInstance.onMoved(({ payload }) => {
-        if (!isPrimaryFloatingCardWindow) {
-          return;
-        }
+      }),
+      windowInstance.onMoved(({ payload }) => {
+        if (!isPrimaryFloatingCardWindow) return;
         void saveFloatingCardPosition(payload.x, payload.y).catch((error) => {
           console.error('Failed to persist floating card position:', error);
         });
-      });
-    };
-
-    void bindWindowEvents();
-
+      }),
+    ];
+    for (const listener of listeners) {
+      void listener.catch(error => console.warn('Floating card listener failed:', error));
+    }
     return () => {
-      unlistenCloseRequested?.();
-      unlistenLanguageChanged?.();
-      unlistenMoved?.();
+      for (const listener of listeners) {
+        void listener.then(unlisten => unlisten(), () => undefined)
+          .catch(error => console.warn('Floating card listener cleanup failed:', error));
+      }
     };
-  }, [confirmOnClose, isPrimaryFloatingCardWindow, t]);
+  }, [isPrimaryFloatingCardWindow]);
 
   const githubCopilotCurrent = useMemo(
     () => resolveCurrentOrMostRecentAccount(githubCopilotAccounts, githubCopilotCurrentId),
@@ -946,9 +986,25 @@ export function FloatingCardWindow() {
     () => resolveCurrentAccountById(t3codeAccounts, t3codeCurrentId),
     [t3codeAccounts, t3codeCurrentId],
   );
+  const traeVariantAccounts = useMemo(
+    () => (
+      isTraeSuitePlatform(selectedPlatform)
+        ? traeAccounts.filter((account) => getTraeAccountPlatformId(account) === selectedPlatform)
+        : traeAccounts
+    ),
+    [selectedPlatform, traeAccounts],
+  );
   const traeCurrent = useMemo(
-    () => resolveCurrentAccountById(traeAccounts, traeCurrentId),
-    [traeAccounts, traeCurrentId],
+    () => {
+      if (!isTraeSuitePlatform(selectedPlatform)) {
+        return resolveCurrentAccountById(traeAccounts, traeCurrentId);
+      }
+      const variantCurrentId = traeCurrentAccountIds[selectedPlatform] !== undefined
+        ? traeCurrentAccountIds[selectedPlatform] ?? null
+        : (selectedPlatform === 'trae' ? traeCurrentId : null);
+      return resolveCurrentAccountById(traeVariantAccounts, variantCurrentId);
+    },
+    [selectedPlatform, traeAccounts, traeCurrentAccountIds, traeCurrentId, traeVariantAccounts],
   );
   const workbuddyCurrent = useMemo(
     () => resolveCurrentAccountById(workbuddyAccounts, workbuddyCurrentId),
@@ -1041,7 +1097,7 @@ export function FloatingCardWindow() {
       case 'trae_cn':
       case 'trae_solo_cn':
         return {
-          accounts: traeAccounts,
+          accounts: traeVariantAccounts,
           actualCurrentAccount: traeCurrent,
         };
       case 'workbuddy_ai':
@@ -1103,9 +1159,11 @@ export function FloatingCardWindow() {
     kiroAccounts,
     kiroCurrent,
     qoderAccounts,
+    qoderCnAccounts,
+    qoderCnCurrent,
     qoderCurrent,
     selectedPlatform,
-    traeAccounts,
+    traeVariantAccounts,
     traeCurrent,
     windsurfAccounts,
     windsurfCurrent,
@@ -1171,7 +1229,7 @@ export function FloatingCardWindow() {
       case 'trae_solo':
       case 'trae_cn':
       case 'trae_solo_cn':
-        return getRecommendedTraeAccount(traeAccounts, effectiveCurrentId);
+        return getRecommendedTraeAccount(traeVariantAccounts, effectiveCurrentId);
       case 'workbuddy_ai':
         return getRecommendedWorkbuddyAccount(workbuddyAiAccounts, effectiveCurrentId);
       case 'workbuddy':
@@ -1197,8 +1255,9 @@ export function FloatingCardWindow() {
     kiroAccounts,
     minimaxCodeAccounts,
     qoderAccounts,
+    qoderCnAccounts,
     selectedPlatform,
-    traeAccounts,
+    traeVariantAccounts,
     windsurfAccounts,
     workbuddyAiAccounts,
     workbuddyAccounts,
@@ -1255,6 +1314,8 @@ export function FloatingCardWindow() {
         : [];
   const countdownNowMs = useStaticCountdownNow(countdownTargets);
   const presentation = useMemo<UnifiedAccountPresentation | null>(() => {
+    // The shared Codex presenter reads the current setting on projection.
+    void badgeStyle;
     if (!viewedAccount) return null;
     switch (selectedPlatform) {
       case 'antigravity':
@@ -1323,6 +1384,7 @@ export function FloatingCardWindow() {
     kiroAccounts,
     minimaxCodeAccounts,
     qoderAccounts,
+    qoderCnAccounts,
     selectedPlatform,
     t,
     traeAccounts,
@@ -1335,6 +1397,7 @@ export function FloatingCardWindow() {
     zcodeAccounts,
     t3codeAccounts,
     agQuotaResetTick,
+    badgeStyle,
     countdownNowMs,
   ]);
 
@@ -1349,6 +1412,8 @@ export function FloatingCardWindow() {
   const hideRelayBalance = relayBalanceDisabled && selectedPlatform === 'codex' && viewedAccount != null
     && isCodexNewApiAccount(viewedAccount as typeof codexAccounts[number]);
   const quotaItems = hideRelayBalance ? [] : presentation?.quotaItems ?? [];
+  const quotaLabel = (item: typeof quotaItems[number]) =>
+    item.localizedLabel ?? item.label;
   const visibleQuotaItems =
     selectedPlatform === 'antigravity' || selectedPlatform === 'antigravity_ide' || selectedPlatform === 'gemini_desktop'
       || selectedPlatform === 'workbuddy' || selectedPlatform === 'codebuddy_cn' || selectedPlatform === 'cursor'
@@ -1501,7 +1566,7 @@ export function FloatingCardWindow() {
         if (!instanceStore) {
           throw new Error(t('common.shared.instances.unsupported.title', '暂不支持当前系统'));
         }
-        const instances = await instanceStore.refreshInstances();
+        const instances = await instanceStore.refreshInstances({ throwOnError: true });
         const targetInstance = findInstanceById(instances, instanceContext.instanceId);
         const wasRunning = targetInstance?.running === true;
         if (
@@ -1602,6 +1667,13 @@ export function FloatingCardWindow() {
             if (isTraeSuitePlatform(selectedPlatform)) {
               await traeService.injectTraeAccount(viewedAccount.id, selectedPlatform);
               await useTraeAccountStore.getState().fetchAccounts();
+              const variantCurrentId = await traeService
+                .getTraeCurrentAccountId(selectedPlatform)
+                .catch(() => null);
+              setTraeCurrentAccountIds((prev) => ({
+                ...prev,
+                [selectedPlatform]: variantCurrentId,
+              }));
             }
             break;
           case 'workbuddy_ai':
@@ -1690,58 +1762,6 @@ export function FloatingCardWindow() {
     }
   }, [alwaysOnTop, isPrimaryFloatingCardWindow, t]);
 
-  const hideCurrentFloatingCard = useCallback(async (): Promise<boolean> => {
-    try {
-      if (isPrimaryFloatingCardWindow) {
-        await hideFloatingCardWindow();
-      } else {
-        await hideCurrentFloatingCardWindow();
-      }
-      return true;
-    } catch (error) {
-      setErrorText(
-        t('floatingCard.errors.closeFailed', {
-          error: String(error),
-          defaultValue: '关闭失败：{{error}}',
-        }),
-      );
-      return false;
-    }
-  }, [isPrimaryFloatingCardWindow, t]);
-
-  const requestCloseWindow = useCallback(async () => {
-    setErrorText(null);
-    if (confirmOnClose) {
-      setCloseConfirmSkipPrompt(false);
-      setCloseConfirmOpen(true);
-      return;
-    }
-    await hideCurrentFloatingCard();
-  }, [confirmOnClose, hideCurrentFloatingCard]);
-
-  const handleCloseConfirmDismiss = useCallback(() => {
-    setCloseConfirmOpen(false);
-    setCloseConfirmSkipPrompt(false);
-  }, []);
-
-  const handleCloseConfirmAccept = useCallback(async () => {
-    if (isPrimaryFloatingCardWindow && closeConfirmSkipPrompt && confirmOnClose) {
-      try {
-        await setFloatingCardConfirmOnClose(false);
-        setConfirmOnClose(false);
-      } catch (error) {
-        console.error('Failed to persist floating card close confirmation preference:', error);
-      }
-    }
-
-    const hidden = await hideCurrentFloatingCard();
-    if (!hidden) {
-      return;
-    }
-    setCloseConfirmOpen(false);
-    setCloseConfirmSkipPrompt(false);
-  }, [closeConfirmSkipPrompt, confirmOnClose, hideCurrentFloatingCard, isPrimaryFloatingCardWindow]);
-
   const handleWindowDragStart = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     const target = event.target instanceof Element ? event.target : null;
@@ -1763,48 +1783,36 @@ export function FloatingCardWindow() {
       if (frameId !== null) window.cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(() => {
         frameId = null;
-        const targetHeight = floatingCardTargetHeight(
-          appearance.minimal, measureFloatingCardContentHeight(shell), closeConfirmOpen,
+        const targetHeight = floatingCardResizeHeight(
+          appearance.minimal, measureFloatingCardContentHeight(shell), closeCard.open, window,
         );
-        if (Math.abs(targetHeight - window.innerHeight) <= 2
-          && Math.abs(FLOATING_CARD_WIDTH - window.innerWidth) <= 2) return;
+        if (targetHeight === null) return;
 
         void resizeCurrentFloatingCardWindow(targetHeight)
           .catch((error) => console.error('Failed to resize floating card window:', error));
       });
     };
+    // Observe natural sizes, including changes after render (fonts, quota and status rows).
+    // The shell and scroll viewport themselves stay at the previous native window size.
+    const observer = new ResizeObserver(scheduleResize);
+    shell.querySelectorAll('.floating-card-header, .floating-card-scroll > *, .floating-card-footer')
+      .forEach((part) => observer.observe(part, { box: 'border-box' }));
     scheduleResize();
     window.addEventListener('resize', scheduleResize);
 
     return () => {
+      observer.disconnect();
       window.removeEventListener('resize', scheduleResize);
       if (frameId !== null) window.cancelAnimationFrame(frameId);
     };
-  }, [
-    accountIndex,
-    appearance.busy,
-    appearance.minimal,
-    appearance.error,
-    closeConfirmOpen,
-    accounts.length,
-    currentAccount?.id,
-    errorText,
-    isCurrentViewed,
-    platformLoading,
-    presentation,
-    recommendedAccount?.id,
-    refreshingAccountId,
-    selectedPlatform,
-    switchingAccountId,
-    viewedAccount?.id,
-  ]);
+  }, [appearance.busy, appearance.minimal, closeCard.open]);
 
   return (
     <div className={`floating-card-window${appearance.minimal ? ' floating-card-window--minimal' : ''}`}
       style={{ '--floating-card-background-opacity': appearance.backgroundOpacity } as CSSProperties}>
       <div className="floating-card-shell" ref={shellRef} onMouseDown={handleWindowDragStart}>
         <div className="floating-card-header">
-          <div className="floating-card-header-main">
+          <div className="floating-card-header-main" title={floatingCardTitle}>
             <span className="floating-card-platform-icon">{renderPlatformIcon(selectedPlatform, 18)}</span>
             <div className="floating-card-header-title">{floatingCardTitle}</div>
           </div>
@@ -1834,7 +1842,7 @@ export function FloatingCardWindow() {
             <button
               className="floating-card-icon-button"
               type="button"
-              onClick={() => void requestCloseWindow()}
+              onClick={() => void closeCard.request()}
               title={t('floatingCard.actions.close', '关闭')}
               aria-label={t('floatingCard.actions.close', '关闭')}
             >
@@ -1843,12 +1851,13 @@ export function FloatingCardWindow() {
           </div>
         </div>
 
+        <div className="floating-card-scroll">
         {appearance.minimal && <div className="floating-card-minimal-body">
           <div className="floating-card-minimal-quotas" title={presentation ? maskAccountText(presentation.displayName) : platformLabel}>
             {viewedAccount && visibleQuotaItems.length > 0 ? visibleQuotaItems.map((item) => (
               <div className="floating-card-quota-top" key={item.key}>
-                <span className={`floating-card-quota-label${selectedPlatform === 'gemini_desktop' ? ' gemini-desktop-ellipsis' : ''}`} title={item.label}>{item.label}</span>
-                <span className={`floating-card-quota-value floating-card-quota-value--${item.quotaClass || 'high'}`}>{item.valueText || '--'}</span>
+                <span className={`floating-card-quota-label${selectedPlatform === 'gemini_desktop' ? ' gemini-desktop-ellipsis' : ''}`} title={quotaLabel(item)}>{quotaLabel(item)}</span>
+                <span title={item.valueText} className={`floating-card-quota-value floating-card-quota-value--${item.quotaClass || 'high'}`}>{item.valueText || '--'}</span>
               </div>
             )) : <div className="floating-card-empty-text">{t(platformLoading ? 'common.loading' : !viewedAccount ? 'floatingCard.empty.title' : 'common.shared.quota.noData')}</div>}
           </div>
@@ -1917,7 +1926,7 @@ export function FloatingCardWindow() {
 
             {accountStateLabel ? (
               <div className="floating-card-state-strip">
-                <span className="floating-card-state-pill">{accountStateLabel}</span>
+                <span className="floating-card-state-pill" title={accountStateLabel}>{accountStateLabel}</span>
               </div>
             ) : null}
           </div>
@@ -1941,9 +1950,7 @@ export function FloatingCardWindow() {
                     </div>
                   ) : null}
                 </div>
-                <span title={presentation.planTitle ?? presentation.planLabel} className={selectedPlatform === 'gemini_desktop'
-                  ? `tier-badge ${presentation.planClass}`
-                  : `floating-card-plan floating-card-plan--${presentation.planClass || 'unknown'}`}>
+                <span title={presentation.planTitle ?? presentation.planLabel} className={platformPlanBadgeClasses(selectedPlatform, presentation.planClass)}>
                   {presentation.planLabel || '--'}
                 </span>
               </div>
@@ -1954,7 +1961,7 @@ export function FloatingCardWindow() {
                     <span className="floating-card-section-label">
                       {t('floatingCard.status', '状态')}
                     </span>
-                    <span
+                    <span title={presentation.sublineText}
                       className={`floating-card-inline-value floating-card-inline-value--${presentation.sublineClass || 'neutral'}`}
                     >
                       {presentation.sublineText}
@@ -1973,8 +1980,8 @@ export function FloatingCardWindow() {
                     return (
                       <div key={item.key} className="floating-card-quota-row">
                         <div className="floating-card-quota-top">
-                          <span className={`floating-card-quota-label${selectedPlatform === 'gemini_desktop' ? ' gemini-desktop-ellipsis' : ''}`} title={item.label}>{item.label}</span>
-                          <span className={`floating-card-quota-value floating-card-quota-value--${item.quotaClass || 'high'}`}>
+                          <span className={`floating-card-quota-label${selectedPlatform === 'gemini_desktop' ? ' gemini-desktop-ellipsis' : ''}`} title={quotaLabel(item)}>{quotaLabel(item)}</span>
+                          <span title={item.valueText} className={`floating-card-quota-value floating-card-quota-value--${item.quotaClass || 'high'}`}>
                             {item.valueText || '--'}
                           </span>
                         </div>
@@ -2016,6 +2023,7 @@ export function FloatingCardWindow() {
             targetId={instanceContext?.instanceId} />
           {errorText ? <div className="floating-card-error" role="alert">{errorText}</div> : null}
           {appearance.error ? <div className="floating-card-error" role="alert">{t(appearance.error, { defaultValue: appearance.error })}</div> : null}
+        </div>
         </div>
 
         <div className="floating-card-footer">
@@ -2080,42 +2088,56 @@ export function FloatingCardWindow() {
           </div>
         </div>
 
-        {closeConfirmOpen ? (
+        {closeCard.open ? (
           <div className="floating-card-close-confirm-backdrop" data-floating-card-no-drag="true">
-            <div className="floating-card-close-confirm" data-floating-card-no-drag="true" role="dialog" aria-modal="true">
-              <div className="floating-card-close-confirm-title">
-                {t('floatingCard.closeConfirm.title', '关闭悬浮卡片？')}
+            <div
+              className="floating-card-close-confirm"
+              data-floating-card-no-drag="true"
+              ref={closeDialog}
+              role="dialog"
+              aria-labelledby="floating-card-close-heading"
+              aria-modal="true"
+              tabIndex={-1}
+            >
+              <div className="floating-card-close-confirm-title" id="floating-card-close-heading">
+                {t('floatingCard.closeConfirm.title')}
               </div>
               <div className="floating-card-close-confirm-body">
-              <div className="floating-card-close-confirm-message">
-                {t('floatingCard.closeConfirm.message', {
-                  path: closeConfirmPath,
-                  defaultValue: '关闭后可在“{{path}}”中重新打开。',
-                })}
-              </div>
-              <label className="floating-card-close-confirm-checkbox" data-floating-card-no-drag="true">
-                <input
-                  type="checkbox"
-                  checked={closeConfirmSkipPrompt}
-                  onChange={(event) => setCloseConfirmSkipPrompt(event.target.checked)}
-                />
-                <span>{t('floatingCard.closeConfirm.dontAskAgain', '不再提示')}</span>
-              </label>
+                <div className="floating-card-close-confirm-message">
+                  {t('floatingCard.closeConfirm.message', { path: closeConfirmPath })}
+                </div>
+                {closeCard.showPreference && (
+                  <label className="floating-card-close-confirm-checkbox" data-floating-card-no-drag="true">
+                    <input
+                      type="checkbox"
+                      checked={closeCard.skip}
+                      disabled={closeCard.busy}
+                      onChange={(event) => closeCard.changeSkip(event.target.checked)}
+                    />
+                    <span>{t('floatingCard.closeConfirm.dontAskAgain')}</span>
+                  </label>
+                )}
+                {closeCard.error && (
+                  <div className="floating-card-error" role="alert" ref={closeAlert}>{closeCard.error}</div>
+                )}
               </div>
               <div className="floating-card-close-confirm-actions">
                 <button
                   className="floating-card-button floating-card-button--secondary"
                   type="button"
-                  onClick={handleCloseConfirmDismiss}
+                  onClick={closeCard.dismiss}
                 >
                   {t('common.cancel', '取消')}
                 </button>
                 <button
                   className="floating-card-button floating-card-button--primary"
                   type="button"
-                  onClick={() => void handleCloseConfirmAccept()}
+                  disabled={closeCard.busy}
+                  aria-busy={closeCard.busy}
+                  onClick={() => void closeCard.confirm()}
                 >
-                  {t('floatingCard.actions.close', '关闭')}
+                  {closeCard.busy && <RefreshCw size={12} className="floating-card-spin" />}
+                  {t('floatingCard.actions.close')}
                 </button>
               </div>
             </div>

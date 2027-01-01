@@ -9,10 +9,10 @@ pub(super) fn is_host_result(item: &Value) -> bool {
                 true
             }
             // A scheduled turn is injected by the client without a tool call.
-            (Some("agent"), Some("automation_run")) => item["output"].as_str().is_some_and(|s| {
-                let s = s.trim();
-                s.starts_with("<heartbeat>") && s.ends_with("</heartbeat>")
-            }),
+            (Some("agent"), Some("automation_run")) => item["output"]
+                .as_str()
+                .is_some_and(is_automation_run_output),
+            (Some("agent"), Some("orca_mail")) => item["output"].is_string(),
             (Some("agent"), Some(name)) => {
                 // Goal objective snapshots are client host results without a model call.
                 matches!(
@@ -29,6 +29,26 @@ pub(super) fn is_host_result(item: &Value) -> bool {
             }
             _ => false,
         }
+}
+
+pub(super) fn is_automation_run_output(output: &str) -> bool {
+    let trimmed = output.trim();
+    if trimmed.starts_with("<heartbeat>") && trimmed.ends_with("</heartbeat>") {
+        return true;
+    }
+    let mut lines = trimmed.lines();
+    let Some(first) = lines.next() else {
+        return false;
+    };
+    let Some(second) = lines.next() else {
+        return false;
+    };
+    first
+        .strip_prefix("Automation:")
+        .is_some_and(|value| !value.trim().is_empty())
+        && second
+            .strip_prefix("Automation ID:")
+            .is_some_and(|value| !value.trim().is_empty())
 }
 
 fn selected_page_part(name: &str) -> bool {
@@ -76,6 +96,37 @@ mod tests {
     }
 
     #[test]
+    fn orca_mail_is_standalone_only_for_the_exact_envelope() {
+        let mail = json!({
+            "type": "function_call_output",
+            "namespace": "agent",
+            "name": "orca_mail",
+            "output": "Synthetic worker status"
+        });
+        assert!(is_host_result(&mail));
+        assert!(is_standalone(&mail));
+        let mut empty = mail.clone();
+        empty["call_id"] = json!("");
+        assert!(is_standalone(&empty));
+        for id in [Value::Null, json!(0), json!(" "), json!("call_1")] {
+            let mut invalid = mail.clone();
+            invalid["call_id"] = id;
+            assert!(!is_standalone(&invalid));
+        }
+        for (field, value) in [
+            ("namespace", json!("other")),
+            ("name", json!("other_tool")),
+            ("type", json!("function_call")),
+            ("output", json!(null)),
+            ("output", json!([])),
+        ] {
+            let mut invalid = mail.clone();
+            invalid[field] = value;
+            assert!(!is_host_result(&invalid));
+        }
+    }
+
+    #[test]
     fn automation_heartbeat_without_call_id_is_standalone() {
         assert!(is_host_result(&heartbeat()));
         assert!(is_standalone(&heartbeat()));
@@ -99,6 +150,9 @@ mod tests {
             ("output", json!("ordinary automation result")),
             ("output", json!("<heartbeat>incomplete")),
             ("output", json!("<heartbeat>ok</heartbeat>extra")),
+            ("output", json!("Automation:   \nAutomation ID: auto-1")),
+            ("output", json!("Automation: Daily check\nAutomation ID:   ")),
+            ("output", json!("Automation: Daily check\nNot an ID line")),
             ("output", json!([])),
         ] {
             let mut malformed = heartbeat();
@@ -106,5 +160,28 @@ mod tests {
             assert!(!is_host_result(&malformed));
             assert!(!is_standalone(&malformed));
         }
+    }
+
+    #[test]
+    fn automation_header_format_without_call_id_is_standalone() {
+        let scheduled = json!({
+            "type": "function_call_output",
+            "id": "fco_1",
+            "namespace": "agent",
+            "name": "automation_run",
+            "output": "Automation: Daily check\nAutomation ID: 3d7a478a-21cc-4a51-b605-15db9b6f0a17\nAutomation memory: /tmp/memory.md\nLast run: 2026-12-24T06:41:33.063Z (1798094493063)\n\nCheck status."
+        });
+        assert!(is_host_result(&scheduled));
+        assert!(is_standalone(&scheduled));
+
+        let mut crlf = scheduled.clone();
+        crlf["output"] = json!("Automation: Daily check\r\nAutomation ID: auto-1\r\n\r\nRun.");
+        assert!(is_host_result(&crlf));
+        assert!(is_standalone(&crlf));
+
+        let mut with_call_id = scheduled;
+        with_call_id["call_id"] = json!("call_1");
+        assert!(is_host_result(&with_call_id));
+        assert!(!is_standalone(&with_call_id));
     }
 }

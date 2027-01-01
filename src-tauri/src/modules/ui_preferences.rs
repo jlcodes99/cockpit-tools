@@ -38,7 +38,27 @@ fn read_preferences_from_path(path: &PathBuf) -> Result<UiPreferences, String> {
     if raw.trim().is_empty() {
         return Err("界面偏好文件为空，已保留原文件".into());
     }
-    serde_json::from_str(&raw).map_err(|error| format!("界面偏好格式无效: {error}"))
+    // Windows editors can add a single UTF-8 BOM. Leave all other data untouched.
+    serde_json::from_str(raw.strip_prefix('\u{feff}').unwrap_or(&raw))
+        .map_err(|error| format!("界面偏好格式无效: {error}"))
+}
+
+#[test]
+fn windows_bom_preserves_values_and_revisions_without_masking_invalid_preferences() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(UI_PREFERENCES_FILE);
+    let json = r#"{"values":{"sort":"weekly"},"revisions":{"sort":7}}"#;
+    for prefix in ["", "\u{feff}"] {
+        std::fs::write(&path, format!("{prefix}{json}")).unwrap();
+        let prefs = read_preferences_from_path(&path).unwrap();
+        assert_eq!(prefs.values["sort"], "weekly");
+        assert_eq!(prefs.revisions["sort"], 7);
+    }
+    for bad in ["\u{feff}", "\u{feff}{", "\u{feff}\u{feff}{}"] {
+        std::fs::write(&path, bad).unwrap();
+        assert!(read_preferences_from_path(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), bad);
+    }
 }
 
 fn write_preferences_to_path(path: &PathBuf, preferences: &UiPreferences) -> Result<(), String> {

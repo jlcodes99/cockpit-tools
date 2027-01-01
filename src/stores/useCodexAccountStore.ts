@@ -205,12 +205,15 @@ interface CodexAccountState {
     accountName?: string,
     apiModelContextWindows?: Record<string, number>,
     apiAuthScheme?: "x-api-key" | "bearer",
+    apiResponsesTools?: CodexAccount["api_responses_tools"],
+    apiModelAudioSupport?: Record<string, boolean>,
   ) => Promise<CodexAccount>;
   updateApiKeyBoundOAuthAccount: (
     accountId: string,
     boundOauthAccountId: string | null,
   ) => Promise<CodexAccount>;
   updateAccountTags: (accountId: string, tags: string[], options?: { deferRefresh?: boolean }) => Promise<CodexAccount>;
+  updateAccountPinned: (accountId: string, pinned: boolean) => Promise<CodexAccount>;
   updateAccountEgressProxy: (
     accountId: string,
     egressProxyUrl: string | null,
@@ -558,6 +561,8 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     accountName?: string,
     apiModelContextWindows?: Record<string, number>,
     apiAuthScheme?: "x-api-key" | "bearer",
+    apiResponsesTools?: CodexAccount["api_responses_tools"],
+    apiModelAudioSupport?: Record<string, boolean>,
   ) => {
     const account = await codexService.updateCodexApiKeyCredentials(
       accountId,
@@ -576,6 +581,8 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
       accountName,
       apiModelContextWindows,
       apiAuthScheme,
+      apiResponsesTools,
+      apiModelAudioSupport,
     );
     await get().fetchAccounts();
     await get().fetchCurrentAccount();
@@ -595,6 +602,14 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
   updateAccountTags: async (accountId: string, tags: string[], options) => {
     const account = await codexService.updateCodexAccountTags(accountId, tags);
     if (!options?.deferRefresh) await get().fetchAccounts();
+    return account;
+  },
+
+  updateAccountPinned: async (accountId: string, pinned: boolean) => {
+    const account = await codexService.updateCodexAccountPinned(accountId, pinned);
+    // A pin response may predate a concurrent edit or deletion.
+    const latest = get().accounts.find((item) => item.id === accountId);
+    if (latest) get().applyAccountSnapshot({ ...latest, pinned: account.pinned });
     return account;
   },
 

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Activity, CheckCircle2, ChevronDown, CircleAlert, Clock3, Copy, FileJson, Gauge, Info, Link2Off, RefreshCw, Route, X, XCircle } from 'lucide-react';
 import type { CodexLocalAccessRequestDetail, CodexLocalAccessUsageEvent, CodexRequestReasoning, CodexResponsesHistoryRejection } from '../../types/codexLocalAccess';
 import { clearCodexLocalAccessRequestAffinity, getCodexLocalAccessRequestDetail } from '../../services/codexLocalAccessService';
-import { formatRequestDiagnosticError, formatRequestPayloadBody, hasRequestFirstResponse, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestDiagnosticErrorSource, requestDiagnosticPhaseKey, requestedServiceTierLabelKey } from '../../utils/codexRequestDiagnostics';
+import { accountQueueTimeout, formatRequestDiagnosticError, formatRequestPayloadBody, hasRequestFirstResponse, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestDiagnosticErrorSource, requestDiagnosticPhaseKey, requestedServiceTierLabelKey } from '../../utils/codexRequestDiagnostics';
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { useModalScrollLock } from '../../hooks/useModalScrollLock';
@@ -81,11 +81,12 @@ function CodexHistoryRejectionTrace({ rejection, title, hint }: {
   </details>;
 }
 
-export function CodexRequestDetailModal({ event, accounts, accountDisplayNames = new Map(), maskAccountText, onOpenTimeoutSettings, onClose }: {
+export function CodexRequestDetailModal({ event, accounts, accountDisplayNames = new Map(), maskAccountText, onOpenTimeoutSettings, onOpenRouting, onClose }: {
   accounts?: readonly CodexAccount[];
   event: CodexLocalAccessUsageEvent;
   accountDisplayNames?: ReadonlyMap<string, string>;
   maskAccountText: (value?: string | null) => string;
+  onOpenRouting?: () => void;
   onOpenTimeoutSettings?: (field: RequestTimeoutField) => void;
   onClose: () => void;
 }) {
@@ -134,6 +135,7 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
       if (active.current && version.current === currentVersion) { setError(formatRequestDiagnosticError(cause, t)); setErrorScrollKey((value) => value + 1); }
     }
   };
+  const queueTimeout = accountQueueTimeout(event, detail);
   const clientOutcome = detail?.attempts.find(attempt => attempt.clientOutcome)?.clientOutcome;
   const clientReasoning = detail?.attempts.find(attempt => attempt.clientReasoning)?.clientReasoning;
   const hasDisabled = includesDisabled(clientReasoning)
@@ -212,6 +214,18 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
           {!event.success && event.errorMessage && (
             <DiagnosticText label={t('common.diagnosticOriginal')} text={event.errorMessage} />
           )}
+          {queueTimeout && <div className="codex-request-timeout-hint">
+            <p className="codex-request-diagnostics-hint">{t('codex.requestDiagnostics.accountQueueTimeout')}</p>
+            {queueTimeout.seconds != null && <p className="codex-request-diagnostics-hint">
+              {t('codex.apiService.routing.accountConcurrencyWait')} {queueTimeout.seconds}
+              {queueTimeout.limit != null && <> · {t('codex.apiService.routing.accountConcurrencyLimit')} {queueTimeout.limit}
+                {queueTimeout.inherited && <> ({t('codex.switchOrder.global')})</>}
+              </>}
+            </p>}
+            {onOpenRouting && <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenRouting}>
+              {t('codex.apiService.routing.optionsTitle')}
+            </button>}
+          </div>}
           <CodexRequestTimeoutHint event={event} requestBytes={recordedRequestBytes} onOpenSettings={onOpenTimeoutSettings} />
         </div>
         <div className="codex-request-detail-id">

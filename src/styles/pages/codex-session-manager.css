@@ -1190,14 +1190,11 @@
   width: min(560px, calc(100vw - 32px));
 }
 
-.modal.codex-session-import-modal {
-  width: min(820px, calc(100vw - 32px));
-  max-width: 820px;
+.modal.codex-session-import-modal,
+.modal.codex-session-export-modal {
+  width: min(840px, calc(100vw - 32px));
+  max-width: 840px;
   max-height: calc(100vh - 32px);
-}
-
-.codex-session-export-modal {
-  width: min(820px, calc(100vw - 32px));
 }
 
 .codex-session-transfer-modal {
@@ -1287,21 +1284,18 @@
   font-size: 11px;
 }
 
-.codex-session-import-modal .modal-body {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
-  max-height: 68vh;
-  overflow: auto;
-}
-
+.codex-session-import-modal .modal-body,
 .codex-session-export-modal .modal-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-height: 68vh;
+  gap: 12px;
+  min-height: 0;
   overflow: auto;
+}
+
+:is(.codex-session-import-modal, .codex-session-export-modal) .modal-body > * {
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .codex-session-transfer-modal .modal-body {
@@ -1325,16 +1319,32 @@
 }
 
 .codex-session-import-mappings {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
   background: var(--bg-secondary);
 }
 
+.codex-session-import-mappings > summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  list-style: none;
+  padding-block: 10px;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.codex-session-import-mappings > summary::-webkit-details-marker { display: none; }
+.codex-session-import-mappings > summary:hover { color: var(--primary); }
+.codex-session-import-mappings > summary:focus-visible { outline: 2px solid var(--primary); }
+.codex-session-import-mappings > summary > svg { flex-shrink: 0; }
+.codex-session-import-mappings[open] > summary > svg { transform: rotate(90deg); }
+.codex-session-import-mappings > summary > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.codex-session-import-mappings[open] { padding-block-end: 12px; }
+
 .codex-session-import-mappings__intro {
+  margin-bottom: 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1433,34 +1443,39 @@
   background: var(--bg-secondary);
 }
 
-.codex-session-import-modal__summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.codex-session-import-modal__summary span {
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: var(--bg-secondary);
-}
-
+.codex-session-import-modal__summary,
 .codex-session-export-modal__summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12px;
+  gap: 6px 20px;
   color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.codex-session-export-modal__summary span {
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: var(--bg-secondary);
+:is(.codex-session-import-modal__summary, .codex-session-export-modal__summary) > span:first-child {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.codex-session-import-modal__summary .codex-session-import-modal__select-all { margin-inline-start: auto; }
+
+@media (min-width: 641px) {
+  .codex-session-import-modal .codex-session-target-modal__field,
+  .codex-session-export-modal .codex-session-export-filter__field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+  .codex-session-export-modal .codex-session-export-row__content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(84px, 32%);
+    column-gap: 14px;
+    align-items: center;
+  }
+  .codex-session-export-row__content > :nth-child(3) { grid-area: 1 / 2 / span 2; }
 }
 
 .codex-session-export-filter {
@@ -1746,16 +1761,11 @@
   gap: 8px;
 }
 
-.codex-session-import-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
+.codex-session-import-list,
 .codex-session-export-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .codex-session-restore-row {
@@ -1833,9 +1843,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--bg-card);
   transition:
     border-color 0.18s ease,
@@ -1986,25 +1996,6 @@
   margin-top: 10px;
 }
 
-.claude-desktop-runtime-manager__main {
-  display: flex;
-  align-items: flex-start;
-  min-width: 0;
-  gap: 10px;
-}
-
-.claude-desktop-runtime-manager__icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  color: var(--text-secondary);
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
-}
-
 .claude-desktop-runtime-manager__copy {
   min-width: 0;
 }
@@ -2023,22 +2014,10 @@
   line-height: 1.5;
 }
 
-.claude-desktop-runtime-manager__title-row {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 2px;
-}
-
 .claude-desktop-runtime-manager__size {
   color: var(--text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.claude-desktop-runtime-manager__button {
-  flex: 0 0 auto;
 }
 
 .claude-desktop-runtime-manager--confirming {
@@ -2063,13 +2042,8 @@
     flex-direction: column;
   }
 
-  .claude-desktop-runtime-manager__button,
   .claude-desktop-runtime-manager__actions {
     width: 100%;
-  }
-
-  .claude-desktop-runtime-manager__button {
-    justify-content: center;
   }
 
   .claude-desktop-runtime-manager__actions {
@@ -2133,9 +2107,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--bg-card);
   transition:
     border-color 0.18s ease,

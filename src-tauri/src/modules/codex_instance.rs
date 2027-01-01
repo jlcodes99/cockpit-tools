@@ -151,6 +151,49 @@ fn instances_path() -> Result<PathBuf, String> {
     Ok(data_dir.join(CODEX_INSTANCES_FILE))
 }
 
+pub(crate) fn default_uses_api_service() -> Result<bool, String> {
+    default_uses_api_service_at(&instances_path()?)
+}
+
+fn default_uses_api_service_at(path: &Path) -> Result<bool, String> {
+    // Following the local account resolves to an ordinary account or None.
+    // Only an explicit default binding can select the shared API service.
+    let settings = modules::instance_registry::account_bindings(path, false)?.default;
+    Ok(!settings.follow_local_account
+        && settings.bind_account_id.as_deref() == Some(CODEX_API_SERVICE_BIND_ACCOUNT_ID))
+}
+
+#[test]
+fn dashboard_service_binding_follows_only_the_default_instance() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(CODEX_INSTANCES_FILE);
+    let mut store = InstanceStore::new();
+    store.instances.push(serde_json::from_value(serde_json::json!({
+        "id": "child", "name": "other", "userDataDir": "/test/other", "extraArgs": "",
+        "createdAt": 1, "bindAccountId": CODEX_API_SERVICE_BIND_ACCOUNT_ID
+    })).unwrap());
+    fs::write(&path, serde_json::to_vec(&store).unwrap()).unwrap();
+    assert!(!default_uses_api_service_at(&path).unwrap());
+
+    let settings = &mut store.default_settings;
+    set_default_switch_binding(settings, CODEX_API_SERVICE_BIND_ACCOUNT_ID, None, true);
+    fs::write(&path, serde_json::to_vec(&store).unwrap()).unwrap();
+    assert!(default_uses_api_service_at(&path).unwrap());
+
+    // The registry supersedes the old file, including when switching back.
+    for (follow, binding, expected) in [
+        (true, CODEX_API_SERVICE_BIND_ACCOUNT_ID, false),
+        (false, "__provider_gateway__:other", false),
+        (false, CODEX_API_SERVICE_BIND_ACCOUNT_ID, true),
+        (false, "ordinary", false),
+    ] {
+        store.default_settings.follow_local_account = follow;
+        store.default_settings.bind_account_id = Some(binding.into());
+        modules::instance_registry::save(&path, &store, false).unwrap();
+        assert_eq!(default_uses_api_service_at(&path).unwrap(), expected);
+    }
+}
+
 pub fn load_instance_store() -> Result<InstanceStore, String> {
     let _creation_guard = crate::modules::instance_storage_cleanup::protect_instance_creation()?;
     let path = instances_path()?;

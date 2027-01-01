@@ -354,11 +354,22 @@ fn image_followup_preserves_last_context_and_sums_usage() {
 }
 
 /// Return the complete turn for the gateway ledger. The downstream Responses
-/// document carries only a measured inference, never a context gauge.
+/// usage carries only a measured inference. Occupancy lives in metadata.
 pub(super) fn split_response_usage(document: &mut Value) -> Option<Value> {
     let mut usage = document.as_object_mut()?.remove("usage")?;
     let generation = usage.as_object_mut()?.remove("_generation_ms");
     let measured = usage.as_object_mut()?.remove("_last_inference");
+    if let Some(used) = usage["acp"]["context_used"].as_u64().filter(|n| *n > 0) {
+        if document["metadata"].is_null() {
+            document["metadata"] = json!({});
+        }
+        if let Some(metadata) = document["metadata"].as_object_mut() {
+            metadata.insert("cockpit_acp_context_used".into(), Value::String(used.to_string()));
+            if let Some(size) = usage["acp"]["context_window"].as_u64().filter(|n| *n > 0) {
+                metadata.insert("cockpit_acp_context_window".into(), Value::String(size.to_string()));
+            }
+        }
+    }
     // An aggregate exceeding the measured occupancy is not a single inference.
     // Keep it for billing, but do not send it as context if the agent omitted
     // per-step counters. Never synthesize input/output from the occupancy.
@@ -548,6 +559,25 @@ mod tests {
             .unwrap()
             .get("input_tokens")
             .is_none());
+    }
+
+    #[test]
+    fn acp_metadata_survives_missing_inference_without_fabricating_usage() {
+        let ledger = json!({"total_tokens":855000,"input_tokens":850000,"output_tokens":5000,
+            "acp":{"context_used":51138,"context_window":1048576}});
+        let mut doc = json!({"metadata":{"cockpit_switch":"kept"},"usage":ledger});
+        doc["usage"]["_last_inference"] = Value::Null;
+        assert_eq!(split_response_usage(&mut doc), Some(ledger));
+        assert!(doc.get("usage").is_none());
+        assert_eq!(doc["metadata"], json!({"cockpit_switch":"kept",
+            "cockpit_acp_context_used":"51138","cockpit_acp_context_window":"1048576"}));
+
+        let mut doc = json!({"usage":{"acp":{"context_used":12,"context_window":0}}});
+        split_response_usage(&mut doc);
+        assert_eq!(doc["metadata"], json!({"cockpit_acp_context_used":"12"}));
+        let mut doc = json!({"usage":{"acp":{"context_used":0}}});
+        split_response_usage(&mut doc);
+        assert!(doc.get("metadata").is_none());
     }
 
     #[test]

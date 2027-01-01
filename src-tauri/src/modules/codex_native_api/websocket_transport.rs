@@ -20,6 +20,7 @@ pub(super) struct Transport {
     pub stream: BoxStream<'static, Result<UpstreamMessage, ServiceError>>,
     pub http: bool,
     pub local: bool,
+    pub probe_reused: bool,
     pub(super) identity: Option<ConnectionIdentity>,
     pub(super) opening_retries: OpeningRetries,
 }
@@ -90,8 +91,16 @@ pub(super) async fn open_with_retries(
 ) -> Result<Transport, ServiceError> {
     history.begin(prepared);
     if passthrough(state, caller, prepared).await? {
-        match open_response(state, prepared, tracker, policy, deadline, retries).await {
+        match open_response(state, prepared, tracker, policy, deadline, retries, &*history).await {
             Ok((socket, initial, identity, opening_retries)) => {
+                let probe_reused = initial.iter().all(|message| {
+                    matches!(
+                        message,
+                        UpstreamMessage::Text(text)
+                            if serde_json::from_str::<Value>(text.as_str())
+                                .is_ok_and(|event| super::super::bootstrap::handshake(&event))
+                    )
+                });
                 history.begin(prepared);
                 let (sink, source) = socket.split();
                 let source = stream::iter(initial.into_iter().map(Ok))
@@ -113,6 +122,7 @@ pub(super) async fn open_with_retries(
                     stream: source,
                     http: false,
                     local: false,
+                    probe_reused,
                     identity: Some(identity),
                     opening_retries,
                 });
@@ -125,6 +135,10 @@ pub(super) async fn open_with_retries(
             }
             Err(error) if !prepared.continuation_recovered
                 && ((error.status == 426 && error.code == "websocket_upstream_rejected")
+                    || (error.status == 426
+                        && error.code == "websockets_unsupported"
+                        && prepared.rebuild_applied
+                        && prepared.route.wire_api != super::super::contract::WireApi::Responses)
                     || (error.code == "websocket_pool_unavailable"
                         && prepared.source_body.get("previous_response_id").is_none_or(Value::is_null))) => {
                 tracker.attempt_error(&error);
@@ -164,6 +178,7 @@ pub(super) async fn open_http(
             stream: source,
             http: true,
             local: true,
+            probe_reused: false,
             identity: None,
             opening_retries: OpeningRetries::default(),
         });
@@ -229,6 +244,7 @@ pub(super) async fn open_http(
         stream: source,
         http: true,
         local: false,
+        probe_reused: true,
         identity: None,
         opening_retries: OpeningRetries::default(),
     })

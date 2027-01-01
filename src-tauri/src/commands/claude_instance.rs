@@ -298,6 +298,12 @@ pub async fn claude_get_instance_defaults() -> Result<modules::instance::Instanc
 
 #[tauri::command]
 pub async fn claude_list_instances() -> Result<Vec<ClaudeInstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<ClaudeInstanceProfileView> = InstanceList::new();
+    READER.read("claude", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<ClaudeInstanceProfileView>, String> {
     let store = modules::claude_instance::load_instance_store()?;
     let default_settings = store.default_settings.clone();
     let default_dir = default_user_data_dir_for_launch_mode(&default_settings.launch_mode)?;

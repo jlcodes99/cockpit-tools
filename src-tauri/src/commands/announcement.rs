@@ -1,8 +1,8 @@
 use crate::modules::announcement;
 use crate::modules::announcement::AnnouncementState;
 use crate::modules::announcement::SponsorModuleState;
-use crate::modules::sponsor_route_sync::SponsorRouteSyncSummary;
 use crate::modules::announcement::TopRightAdState;
+use crate::modules::sponsor_route_sync::SponsorRouteSyncSummary;
 
 #[tauri::command]
 pub async fn announcement_get_state() -> Result<AnnouncementState, String> {
@@ -15,8 +15,8 @@ pub async fn announcement_mark_as_read(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn announcement_mark_all_as_read() -> Result<(), String> {
-    announcement::mark_all_announcements_as_read().await
+pub async fn announcement_mark_all_as_read(ids: Vec<String>) -> Result<(), String> {
+    announcement::mark_all_announcements_as_read(ids).await
 }
 
 #[tauri::command]

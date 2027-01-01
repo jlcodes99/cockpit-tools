@@ -128,8 +128,8 @@ body.floating-card-overlay-root,
   width: 100%;
   min-height: 24px;
   height: 24px;
-  padding: 0 7px 0 8px;
-  gap: 4px;
+  padding: 0 4px 0 5px;
+  gap: 2px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   background: rgba(11, 16, 23, 0.74);
@@ -221,9 +221,14 @@ body.floating-card-overlay-root,
   cursor: not-allowed;
 }
 
+.floating-card-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .floating-card-body {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: 6px;
   padding: 4px 5px;
@@ -232,7 +237,8 @@ body.floating-card-overlay-root,
 
 .floating-card-hud-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto 68px;
+  flex-shrink: 0;
   min-height: 24px;
   align-items: center;
   gap: 5px;
@@ -247,14 +253,17 @@ body.floating-card-overlay-root,
 .floating-card-pager {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  max-width: 100%;
+  gap: 3px;
   min-width: 0;
   grid-column: 2;
   justify-self: center;
 }
 
 .floating-card-pager-text {
-  min-width: 36px;
+  min-width: 30px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   text-align: center;
   color: #d9e1ea;
   font-size: 10px;
@@ -265,7 +274,7 @@ body.floating-card-overlay-root,
 .floating-card-state-strip {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
+  max-width: 70px;
   grid-column: 3;
   justify-content: flex-end;
   justify-self: end;
@@ -273,10 +282,12 @@ body.floating-card-overlay-root,
 }
 
 .floating-card-state-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 3px 5px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 999px;
   background: rgba(12, 18, 25, calc(0.72 * var(--floating-card-background-opacity, 1)));
@@ -291,7 +302,7 @@ body.floating-card-overlay-root,
 .floating-card-empty-state {
   display: flex;
   min-height: 0;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: 6px;
   padding: 6px;
@@ -563,6 +574,7 @@ body.floating-card-overlay-root,
 }
 
 .floating-card-error {
+  overflow-wrap: anywhere;
   padding: 5px 7px;
   border-radius: 9px;
   border: 1px solid rgba(255, 115, 115, 0.2);
@@ -693,8 +705,7 @@ body.floating-card-overlay-root,
 .floating-card-close-confirm-body { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .floating-card-close-confirm-title, .floating-card-close-confirm-actions { flex-shrink: 0; }
 .floating-card-header { flex-shrink: 0; }
-.floating-card-minimal-body { padding: 8px; min-height: 0; overflow-y: auto; }
-.floating-card-full-body { overflow-y: auto; }
+.floating-card-minimal-body { padding: 8px; }
 .floating-card-minimal-quotas { display: flex; flex-direction: column; gap: 8px; }
 .floating-card-window--minimal .floating-card-full-body,
 .floating-card-window--minimal .floating-card-footer { display: none; }
@@ -728,9 +739,69 @@ body.floating-card-overlay-root,
 
 .floating-card-close-confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 5px;
   -webkit-app-region: no-drag;
+}
+
+/* Zoom reduces the CSS viewport of the fixed-width native card. */
+@media (max-width: 232px) {
+  .floating-card-hud-strip {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 3px;
+  }
+
+  .floating-card-state-strip {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .floating-card-pager {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .floating-card-button {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .floating-card-plan {
+    max-width: 48%;
+  }
+
+  .floating-card-close-confirm-backdrop {
+    padding: 4px;
+  }
+
+  .floating-card-close-confirm {
+    padding: 6px;
+    max-height: calc(100vh - 8px);
+    gap: 5px;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 150px) {
+  .floating-card-header {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+
+  .floating-card-header-actions {
+    gap: 1px;
+  }
+
+  .floating-card-header-main {
+    gap: 0;
+  }
+
+  .floating-card-state-pill {
+    padding-inline: 3px;
+    letter-spacing: normal;
+  }
 }
 
 .floating-card-spin {

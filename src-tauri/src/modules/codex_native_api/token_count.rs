@@ -1,13 +1,7 @@
 //! Local compatibility estimate used by the existing Go host, not an upstream tokenizer.
 use serde_json::Value;
 
-/// `body` is the preprocessed client protocol body, before Responses conversion.
-/// Preserve its byte length for Go's no-text fallback (including whitespace).
-pub(super) fn estimate_raw(body: &[u8]) -> u64 {
-    serde_json::from_slice::<Value>(body).map_or(1, |value| estimate(&value, body.len()))
-}
-
-pub(super) fn estimate(body: &Value, fallback_bytes: usize) -> u64 {
+fn estimate(body: &Value, fallback_bytes: usize) -> u64 {
     let chars = text_chars(body);
     ((if chars == 0 { fallback_bytes } else { chars }) as u64 / 4).max(1)
 }

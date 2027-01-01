@@ -137,6 +137,105 @@ pub(super) async fn wake(
         .map_err(|_| PROCESS_FAILED.to_string())?;
     let start = Instant::now();
     let binary = await_with_cancel(cancel, resolve_binary()).await??;
+    let attempt = || async {
+        let mut failed_stage = None;
+        let result = wake_once(
+            account_id,
+            model,
+            prompt,
+            cancel,
+            &binary,
+            start,
+            &mut failed_stage,
+        )
+        .await;
+        (result, failed_stage)
+    };
+    with_auth_recovery(cancel, attempt, || {
+        account::refresh_account_quota_in_background(account_id.to_owned())
+    })
+    .await
+}
+
+fn needs_login_refresh(error: &str) -> bool {
+    let Some(raw) = error.strip_prefix("AG_WAKEUP_ERROR_JSON:") else {
+        return false;
+    };
+    let Ok(detail) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    let message = detail["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    detail["kind"] == "generic"
+        && detail["errorCode"].as_i64() == Some(-32603)
+        && detail["validationUrl"].is_null()
+        && detail["appealUrl"].is_null()
+        && message.contains("no browser is available here")
+        && message.contains("agy acp --login")
+        && ![
+            "verification",
+            "validation_required",
+            "verify your account",
+            "appeal",
+            "terms of service",
+            "blocked",
+            "disabled",
+            "suspended",
+            "banned",
+        ]
+        .iter()
+        .any(|marker| message.contains(marker))
+}
+
+async fn with_auth_recovery<T, A, R>(
+    cancel: Option<&watch::Receiver<bool>>,
+    mut attempt: impl FnMut() -> A,
+    refresh: impl FnOnce() -> R,
+) -> Result<T, String>
+where
+    A: std::future::Future<Output = (Result<T, String>, Option<&'static str>)>,
+    R: std::future::Future<Output = Result<(), String>>,
+{
+    let (result, stage) = attempt().await;
+    let (Err(error), Some(stage @ ("authenticate" | "session/new"))) = (&result, stage) else {
+        return result;
+    };
+    if !needs_login_refresh(error) {
+        return result;
+    }
+    let refreshed = await_with_cancel(
+        cancel,
+        tokio::time::timeout(Duration::from_secs(45), refresh()),
+    )
+    .await?;
+    if !matches!(refreshed, Ok(Ok(()))) {
+        crate::modules::logger::log_warn(&format!(
+            "[AG Wakeup] stage={stage} login refresh failed, timeout={}",
+            refreshed.is_err()
+        ));
+        return result;
+    }
+    // The first worker and profile have been removed. Reload the account and
+    // recheck its identity in a new profile. A submitted prompt is never retried.
+    let (retry, _) = attempt().await;
+    crate::modules::logger::log_info(&format!(
+        "[AG Wakeup] stage={stage} login refreshed, retry_success={}",
+        retry.is_ok()
+    ));
+    retry
+}
+
+async fn wake_once(
+    account_id: &str,
+    model: &str,
+    prompt: &str,
+    cancel: Option<&watch::Receiver<bool>>,
+    binary: &Path,
+    start: Instant,
+    failed_stage: &mut Option<&'static str>,
+) -> Result<WakeupResponse, String> {
     let account_id = account_id.to_owned();
     let proxy = await_with_cancel(
         cancel,
@@ -147,7 +246,7 @@ pub(super) async fn wake(
     )
     .await?
     .map_err(|_| TIMEOUT.to_string())??;
-    let (temp, email) = await_with_cancel(
+    let (temp, email, mode) = await_with_cancel(
         cancel,
         tokio::task::spawn_blocking(move || {
             let account = account::load_account(&account_id)?;
@@ -170,7 +269,7 @@ pub(super) async fn wake(
                 r#"{"auth":{"type":"oauth-personal"}}"#,
             )
             .map_err(|error| error.to_string())?;
-            Ok::<_, String>((temp, account.email))
+            Ok::<_, String>((temp, account.email, crate::modules::antigravity_unified_oauth::LoginMode::for_token(&account.token)))
         }),
     )
     .await?
@@ -178,9 +277,10 @@ pub(super) async fn wake(
     let profile = temp.path().join("profile");
     let cwd = temp.path().join("workspace");
     let tmp = profile.join("antigravity-acp/tmp");
-    let mut command = antigravity_background::command_with_pid(&binary)
+    let mut command = antigravity_background::command_with_pid(binary)
         .map_err(|_| PROCESS_FAILED.to_string())?;
     configure_acp_command(&mut command);
+    mode.configure(&mut command);
     command
         .arg("--gemini-dir")
         .arg(&profile)
@@ -243,7 +343,8 @@ pub(super) async fn wake(
             }),
             None,
         )
-        .await?;
+        .await
+        .inspect_err(|_| *failed_stage = Some("authenticate"))?;
         let session = request(
             &mut input,
             &mut output,
@@ -254,7 +355,8 @@ pub(super) async fn wake(
             }),
             None,
         )
-        .await?;
+        .await
+        .inspect_err(|_| *failed_stage = Some("session/new"))?;
         let verified_profile = profile.clone();
         let identity = tokio::task::spawn_blocking(move || {
             observed_identity(&verified_profile, None, Some(pid))
@@ -310,8 +412,13 @@ pub(super) async fn wake(
     .await;
     drop(input);
     let _ = child.kill().await;
-    let _ = child.wait().await;
-    let _ = tokio::task::spawn_blocking(move || temp.close()).await;
+    let stopped = child.wait().await.is_ok();
+    drop(output);
+    let removed = tokio::task::spawn_blocking(move || temp.close()).await;
+    if !stopped || !matches!(removed, Ok(Ok(()))) {
+        *failed_stage = None;
+        crate::modules::logger::log_warn("[AG Wakeup] ACP worker or profile cleanup failed");
+    }
     result?.map_err(|_| TIMEOUT.to_string())?
 }
 
@@ -441,9 +548,13 @@ async fn request(
 }
 
 fn account_disabled_reply(text: &str) -> bool {
-    let lower = text.trim_start().to_ascii_lowercase();
-    lower.starts_with("this service has been disabled in this account for violation of terms of service")
-        || lower.starts_with("your account is blocked due to a terms of service violation")
+    // agy can decorate a denial. Keep the match anchored to exclude quoted examples.
+    let lower = text
+        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '⚠' | '\u{fe0f}'))
+        .to_ascii_lowercase();
+    lower.starts_with(
+        "this service has been disabled in this account for violation of terms of service",
+    ) || lower.starts_with("your account is blocked due to a terms of service violation")
 }
 
 fn acp_failure(frame: &Value, fallback: &str) -> String {
@@ -535,6 +646,116 @@ mod tests {
 mod protocol_tests {
     use super::*;
 
+    const NO_BROWSER: &str =
+        "No browser is available here in a remote (SSH) session. Run agy acp --login";
+
+    #[tokio::test]
+    async fn login_recovery_reloads_after_successful_refresh() {
+        let refreshed = std::cell::Cell::new(false);
+        let result = with_auth_recovery(
+            None,
+            || async {
+                if refreshed.get() {
+                    (Ok("reply"), None)
+                } else {
+                    (
+                        Err(acp_error_message(
+                            NO_BROWSER,
+                            Some(&json!(-32603)),
+                            PROCESS_FAILED,
+                        )),
+                        Some("authenticate"),
+                    )
+                }
+            },
+            || async {
+                assert!(!refreshed.replace(true));
+                Ok(())
+            },
+        )
+        .await;
+        assert_eq!(result.unwrap(), "reply");
+    }
+
+    #[tokio::test]
+    async fn only_retry_login_before_prompt_and_only_once() {
+        let error = acp_error_message(NO_BROWSER, Some(&json!(-32603)), PROCESS_FAILED);
+        for stage in [
+            "authenticate",
+            "session/new",
+            "initialize",
+            "session/prompt",
+        ] {
+            let mut attempts = 0;
+            let mut refreshes = 0;
+            let result = with_auth_recovery(
+                None,
+                || {
+                    attempts += 1;
+                    std::future::ready((Err::<(), _>(error.clone()), Some(stage)))
+                },
+                || {
+                    refreshes += 1;
+                    std::future::ready(Ok(()))
+                },
+            )
+            .await;
+            let recoverable = matches!(stage, "authenticate" | "session/new");
+            assert_eq!(attempts, if recoverable { 2 } else { 1 });
+            assert_eq!(refreshes, if recoverable { 1 } else { 0 });
+            assert_eq!(result.unwrap_err(), error);
+        }
+        for text in [
+            "internal error",
+            "No browser is available here",
+            "Account verification required",
+            "Submit Appeal: https://support.google.com/appeal",
+            "Account is blocked",
+        ] {
+            let raw = if text.starts_with("internal") || text.starts_with("No browser") {
+                text.to_owned()
+            } else {
+                format!("{NO_BROWSER}\n{text}")
+            };
+            assert!(!needs_login_refresh(&acp_error_message(
+                &raw,
+                Some(&json!(-32603)),
+                PROCESS_FAILED
+            )));
+        }
+        assert!(!needs_login_refresh(&acp_error_message(
+            NO_BROWSER,
+            Some(&json!(-32000)),
+            PROCESS_FAILED
+        )));
+    }
+
+    #[tokio::test]
+    async fn failed_login_refresh_keeps_original_error_and_cancellation_stops_retry() {
+        let error = acp_error_message(NO_BROWSER, Some(&json!(-32603)), PROCESS_FAILED);
+        let mut attempts = 0;
+        let mut attempt = || {
+            attempts += 1;
+            std::future::ready((Err::<(), _>(error.clone()), Some("session/new")))
+        };
+        let failed = with_auth_recovery(None, &mut attempt, || async {
+            Err("refresh failed".into())
+        })
+        .await;
+        assert_eq!(failed.unwrap_err(), error);
+        let (tx, rx) = watch::channel(false);
+        let cancelled = with_auth_recovery(Some(&rx), &mut attempt, || async {
+            tx.send(true).unwrap();
+            std::future::pending().await
+        })
+        .await;
+        assert_eq!(
+            cancelled.unwrap_err(),
+            super::super::wakeup_cancelled_error()
+        );
+        assert_eq!(attempts, 2);
+    }
+
     #[test]
     fn acp_errors_only_expose_the_official_message_and_labeled_action() {
         let frame = json!({"error": {"code": -32000, "message":
@@ -564,21 +785,54 @@ mod protocol_tests {
 
     #[tokio::test]
     async fn regression_disabled_account_reply_is_not_success() {
-        for (text, denied) in [
-            ("This service has been disabled in this account for violation of Terms of Service.", true),
-            ("Your account is blocked due to a Terms of Service violation.", true),
-            ("We discussed a Terms of Service violation.", false),
+        let disabled =
+            "This service has been disabled in this account for violation of Terms of Service.";
+        let blocked = "Your account is blocked due to a Terms of Service violation.";
+        let warning = format!(
+            "\n⚠ {disabled} Please submit an appeal to continue using this product.\n\n\
+             Submit Appeal: https://antigravity.google.com/appeal\n",
+        );
+        for (text, denied, appeal_url) in [
+            (disabled, true, None),
+            (blocked, true, None),
+            (
+                &warning,
+                true,
+                Some("https://antigravity.google.com/appeal"),
+            ),
+            (&format!("\n⚠\u{fe0f} {blocked}"), true, None),
+            (&format!("\r\n ⚠️\t{blocked}"), true, None),
+            (&format!("For example: ⚠️ {blocked}"), false, None),
+            ("We discussed a Terms of Service violation.", false, None),
+            (&format!("⚠ Example: {blocked}"), false, None),
         ] {
-            let stream = format!("{}\n{}\n",
+            let split = text.char_indices().nth(6).map_or(text.len(), |(at, _)| at);
+            let stream = format!(
+                "{}\n{}\n{}\n",
                 json!({"method":"session/update","params":{"sessionId":"s","update":{
-                    "sessionUpdate":"agent_message_chunk","content":{"text":text}}}}),
-                json!({"id":5,"result":{"stopReason":"end_turn"}}));
+                    "sessionUpdate":"agent_message_chunk","content":{"text":&text[..split]}}}}),
+                json!({"method":"session/update","params":{"sessionId":"s","update":{
+                    "sessionUpdate":"agent_message_chunk","content":{"text":&text[split..]}}}}),
+                json!({"id":5,"result":{"stopReason":"end_turn"}})
+            );
             let mut output = BufReader::new(stream.as_bytes()).lines();
             let mut reply = String::new();
-            let result = request(&mut Vec::new(), &mut output, 5, "session/prompt",
-                json!({}), Some(("s", &mut reply))).await;
+            let result = request(
+                &mut Vec::new(),
+                &mut output,
+                5,
+                "session/prompt",
+                json!({}),
+                Some(("s", &mut reply)),
+            )
+            .await;
             if denied {
-                assert!(result.unwrap_err().contains("tos_violation"));
+                let raw = result.unwrap_err();
+                let detail: Value =
+                    serde_json::from_str(raw.strip_prefix("AG_WAKEUP_ERROR_JSON:").unwrap())
+                        .unwrap();
+                assert_eq!(detail["kind"], "tos_violation");
+                assert_eq!(detail["appealUrl"], json!(appeal_url));
             } else {
                 assert!(result.is_ok());
             }

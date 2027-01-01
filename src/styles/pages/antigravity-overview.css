@@ -129,3 +129,51 @@
     transition: none;
   }
 }
+
+.modal.ag-service-dialog {
+  width: min(480px, 100%);
+  max-height: min(85vh, calc(100vh - 32px));
+}
+
+.ag-service-dialog .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.ag-service-dialog .modal-body > *,
+.ag-service-dialog .modal-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ag-service-dialog .modal-body p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.ag-service-dialog .ag-service-endpoint,
+.ag-service-dialog .modal-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ag-service-dialog .ag-service-endpoint code {
+  flex: 1 1 14ch;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-service-dialog .btn {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

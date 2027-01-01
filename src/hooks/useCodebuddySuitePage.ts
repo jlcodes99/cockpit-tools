@@ -38,6 +38,7 @@ export interface UseCodebuddySuitePageOptions<TAccount extends CodebuddySuiteAcc
   searchQuery: string;
   filterTypes: string[];
   tagFilter: string[];
+  presorted?: boolean;
   sortDirection: 'asc' | 'desc';
   getPlanBadge: (account: TAccount) => { label: string; className: string };
   getSearchText?: (account: TAccount) => string;
@@ -67,6 +68,7 @@ export function useCodebuddySuitePage<TAccount extends CodebuddySuiteAccountBase
     searchQuery,
     filterTypes,
     tagFilter,
+    presorted,
     sortDirection,
     getPlanBadge,
     getSearchText,
@@ -124,6 +126,7 @@ export function useCodebuddySuitePage<TAccount extends CodebuddySuiteAccountBase
         (acc.tags || []).map(normalizeTag).some((tag) => selectedTags.has(tag))
       );
     }
+    if (presorted) return result;
     result.sort((a, b) => {
       const currentFirstDiff = compareCurrentAccountFirst(a.id, b.id, currentAccountId);
       if (currentFirstDiff !== 0) {
@@ -134,7 +137,7 @@ export function useCodebuddySuitePage<TAccount extends CodebuddySuiteAccountBase
       return sortDirection === 'desc' ? diff : -diff;
     });
     return result;
-  }, [accounts, currentAccountId, searchQuery, filterTypes, getSearchText, isAbnormalAccount, getPlanBadge, tagFilter, normalizeTag, sortDirection]);
+  }, [accounts, currentAccountId, searchQuery, filterTypes, getSearchText, isAbnormalAccount, getPlanBadge, tagFilter, normalizeTag, sortDirection, presorted]);
 
   const filteredIds = useMemo(
     () => filteredAccounts.map((account) => account.id),

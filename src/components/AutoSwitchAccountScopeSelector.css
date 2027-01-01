@@ -150,63 +150,38 @@
   padding: 10px 4px;
 }
 
-.settings-account-scope-dialog-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 12000;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: safe center;
-  justify-content: center;
-  overflow-y: auto;
-  padding: 24px;
+.modal-overlay.settings-account-scope-dialog-overlay { z-index: 12000; }
+.modal.settings-account-scope-dialog {
+  width: min(700px, 100%);
+  max-height: calc(100dvh - 32px);
 }
-
-.settings-account-scope-dialog {
-  width: min(680px, calc(100vw - 48px));
-  max-height: calc(100vh - 48px);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-light);
-  border-radius: 14px;
-  box-shadow: var(--shadow-xl);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  overflow: hidden;
+.modal.settings-account-scope-dialog > .modal-body {
+  overflow: auto;
+  min-height: 0;
+  padding: 18px var(--dialog-pad, var(--ws-gutter));
+  overscroll-behavior: contain;
 }
-
-.settings-account-scope-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.settings-account-scope-dialog .settings-account-scope-list {
+  max-height: initial;
+  overflow: visible;
+  gap: 0;
 }
-
-.settings-account-scope-dialog-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-primary);
+.settings-account-scope-dialog .settings-account-scope-item {
+  padding-block: 9px;
+  border: 0;
+  border-bottom: 1px solid var(--ws-edge);
+  border-radius: 0;
 }
-
-.settings-account-scope-dialog-footer {
-  border-top: 1px solid var(--border-light);
-  padding-top: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.settings-account-scope-dialog .settings-account-scope-mode { margin-bottom: 14px; }
+.settings-account-scope-dialog .settings-account-scope-mode .is-active { background: var(--ws-active); color: var(--ws-ink); }
+.settings-account-scope-dialog-footer .settings-account-scope-dialog-summary {
+  margin-inline-end: auto; min-width: 0; overflow-wrap: anywhere; color: var(--ws-quiet);
 }
-
 .settings-account-scope-dialog-all-accounts-hint {
-  border: 1px solid var(--border-light);
-  border-radius: 10px;
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
+  color: var(--ws-quiet);
   font-size: 13px;
   line-height: 1.6;
-  padding: 12px;
+  padding-block: 8px;
 }
 
 @media (max-width: 1024px) {
@@ -235,22 +210,6 @@
 }
 
 @media (max-width: 720px) {
-  .settings-account-scope-dialog-overlay {
-    padding: 12px;
-  }
-
-  .settings-account-scope-dialog {
-    width: 100%;
-    max-height: calc(100vh - 24px);
-    border-radius: 12px;
-    padding: 12px;
-  }
-
-  .settings-account-scope-dialog-footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .settings-account-scope-compact-row {
     align-items: stretch;
     flex-direction: column;

@@ -80,12 +80,8 @@ pub fn ensure_started(app_handle: AppHandle) {
                         run_watch_cycle(&app_handle).await;
                         let outcome = reconcile_antigravity_and_emit(&app_handle).await;
                         if outcome.as_ref().is_ok_and(|value| !value.is_transient_skip()) {
-                            if let Ok(stamp) = tokio::task::spawn_blocking(
-                                antigravity_credential::read_antigravity_watch_stamp,
-                            )
-                            .await
-                            {
-                                last_ag_stamp = Some(stamp);
+                            if let Ok(stamp) = tokio::task::spawn_blocking(enabled_watch_stamp).await {
+                                last_ag_stamp = stamp;
                             }
                         }
                         next_full_scan = tokio::time::Instant::now()
@@ -738,6 +734,10 @@ fn is_antigravity_watch_enabled() -> bool {
         || crate::modules::tray_layout::is_platform_enabled("antigravity_ide")
 }
 
+fn enabled_watch_stamp() -> Option<String> {
+    is_antigravity_watch_enabled().then(antigravity_credential::read_antigravity_watch_stamp)
+}
+
 fn emit_antigravity_sync_events(app_handle: &AppHandle, account_id: Option<&str>, reason: &str) {
     let mut payload = serde_json::json!({
         "platformId": "antigravity",
@@ -779,17 +779,10 @@ async fn poll_antigravity_watch_tick(
     app_handle: &AppHandle,
     last_stamp: Option<String>,
 ) -> Option<String> {
-    let enabled = tokio::task::spawn_blocking(is_antigravity_watch_enabled)
-        .await
-        .unwrap_or(false);
-    if !enabled {
-        return last_stamp;
-    }
-
-    let Ok(stamp) =
-        tokio::task::spawn_blocking(antigravity_credential::read_antigravity_watch_stamp).await
-    else {
-        return last_stamp;
+    let stamp = match tokio::task::spawn_blocking(enabled_watch_stamp).await {
+        Ok(Some(stamp)) => stamp,
+        Ok(None) => return None,
+        Err(_) => return last_stamp,
     };
 
     let is_first = last_stamp.is_none();

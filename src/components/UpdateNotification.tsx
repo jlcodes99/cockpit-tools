@@ -1,9 +1,10 @@
+import { DialogSurface } from './DialogFrame';
+import { ReleaseMarkdown } from './ReleaseMarkdown';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { X, Download, Sparkles, RefreshCw, Check, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useEscClose } from '../hooks/useEscClose';
 import { prependUpdaterReleaseHighlights } from '../utils/updaterReleaseNotes';
 import { debInstallCommand } from '../utils/linuxUpdateProgress';
 import type { UpdateActionState } from '../types/updater';
@@ -138,44 +139,6 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     );
   }, [updateInfo, i18n.language]);
 
-  // 简单的 Markdown 渲染
-  const formattedNotes = useMemo(() => {
-    if (!releaseNotes) return null;
-
-    const lines = releaseNotes.split('\n');
-    const elements: React.ReactNode[] = [];
-    let key = 0;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-
-      if (trimmed.startsWith('### ')) {
-        elements.push(
-          <h4 key={key++} className="release-notes-heading">
-            {trimmed.slice(4)}
-          </h4>
-        );
-      } else if (trimmed.startsWith('## ')) {
-        continue;
-      } else if (trimmed.startsWith('- ')) {
-        const content = trimmed.slice(2);
-        const parts = content.split(/\*\*(.*?)\*\*/g);
-        elements.push(
-          <li key={key++} className="release-notes-item">
-            {parts.map((part, i) =>
-              i % 2 === 1 ? <strong key={i}>{part}</strong> : part
-            )}
-          </li>
-        );
-      }
-    }
-
-    return elements.length > 0 ? (
-      <ul className="release-notes-list">{elements}</ul>
-    ) : null;
-  }, [releaseNotes]);
-
   const versionMatched = updateInfo ? actionVersion === updateInfo.latest_version : false;
   const isDownloading = Boolean(updateInfo) && actionState === 'downloading' && versionMatched;
   const isAuthorizing = actionState === 'authorizing';
@@ -217,8 +180,9 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     }
     onClose();
   };
-  useEscClose(visible, handleClose);
 
+  // Keep the download state mounted, but a hidden notification cannot own focus.
+  if (!visible) return null;
   if (!updateInfo) {
     const waitingMessage = checking
       ? mergedRetryStatus || t('settings.about.checking')
@@ -226,9 +190,9 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
 
     return (
       <div className="modal-overlay update-overlay">
-        <div className="modal update-modal" onClick={(event) => event.stopPropagation()}>
+        <DialogSurface onDismiss={isRestarting || isInstalling ? undefined : handleClose} aria-labelledby="update-ready-title" className="modal update-modal" onClick={(event) => event.stopPropagation()}>
           <div className="modal-header">
-            <h2 className="update-modal-title">
+            <h2 id="update-ready-title" className="update-modal-title">
               <span className="update-icon">
                 <Sparkles size={18} />
               </span>
@@ -258,16 +222,16 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
               {t('common.cancel')}
             </button>
           </div>
-        </div>
+        </DialogSurface>
       </div>
     );
   }
 
   return (
     <div className="modal-overlay update-overlay">
-      <div className="modal update-modal" onClick={(event) => event.stopPropagation()}>
+      <DialogSurface onDismiss={isRestarting || isInstalling ? undefined : handleClose} aria-labelledby="update-available-title" className="modal update-modal" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
-          <h2 className="update-modal-title">
+          <h2 id="update-available-title" className="update-modal-title">
             <span className="update-icon">
               <Sparkles size={18} />
             </span>
@@ -372,11 +336,11 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             </div>
           )}
 
-          {formattedNotes && (
+          {releaseNotes && (
             <div className="release-notes">
               <h3 className="release-notes-title">{t('update_notification.whatsNew', "What's New")}</h3>
               <div className="release-notes-content">
-                {formattedNotes}
+                <ReleaseMarkdown markdown={releaseNotes} />
               </div>
             </div>
           )}
@@ -451,7 +415,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 };

@@ -16,7 +16,15 @@ use crate::models::codex_local_access::CodexLocalAccessServiceTierAdaptation;
 
 #[path = "codex_request_summary_session.rs"]
 mod session_scope;
-pub(crate) use session_scope::repair_batch as repair_session_scope_batch;
+#[path = "codex_request_summary_recovery.rs"]
+mod recovery;
+
+pub(crate) fn repair_session_scope_batch(conn: &Connection) -> Result<bool, String> {
+    if !session_scope::repair_batch(conn)? {
+        return Ok(false);
+    }
+    recovery::repair_batch(conn)
+}
 
 // Match the native protocol's explicit-thread precedence. Session-only image
 // requests use their own session UUID, never the last active conversation.
@@ -72,7 +80,7 @@ pub(crate) fn clear_if_present(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-fn columns(conn: &Connection, table: &str) -> Result<HashSet<String>, String> {
+pub(crate) fn columns(conn: &Connection, table: &str) -> Result<HashSet<String>, String> {
     let mut statement = conn
         .prepare(&format!("PRAGMA table_info({table})"))
         .map_err(|error| error.to_string())?;
@@ -150,6 +158,49 @@ fn authorization_route(value: Option<String>) -> Option<String> {
     value.filter(|value| matches!(value.as_str(), "official" | "local_gateway"))
 }
 
+#[cfg(test)]
+#[test]
+fn summary_distinguishes_rate_recovery_from_preflight_and_final_failure() {
+    let view = |first: u16, second: u16, route: &str, transport: &str, ok: bool| {
+        let raw = json!([
+            {"accountId":"fixture-a","status":first,"transport":transport,"sequence":1},
+            {"accountId":route,"status":second,"transport":"http","sequence":2}
+        ]);
+        quota_route_recovered(ok, &actual_attempts(&raw.to_string()))
+    };
+    assert!(view(429, 200, "fixture-b", "http", true));
+    assert!(!view(429, 200, "fixture-a", "http", true));
+    assert!(!view(429, 200, "fixture-b", "preflight", true));
+    assert!(!view(429, 200, "fixture-b", "http", false));
+    assert!(!view(429, 429, "fixture-b", "http", false));
+    assert!(!view(502, 200, "fixture-b", "http", true));
+}
+
+#[cfg(test)]
+#[test]
+fn summary_usage_status_distinguishes_handoff_unknown_and_measured_zero() {
+    let acp = Some("antigravity-oauth:example");
+    let zero = [Some(0), Some(0), Some(0)];
+    assert_eq!(usage_status(acp, false, None, false, zero), Some("unknown"));
+    assert_eq!(
+        usage_status(acp, true, Some("unknown"), true, zero),
+        Some("turn")
+    );
+    assert_eq!(
+        usage_status(acp, true, Some("unknown"), false, zero),
+        Some("unknown")
+    );
+    assert_eq!(usage_status(acp, true, Some("complete"), false, zero), None);
+    assert_eq!(
+        usage_status(acp, false, None, false, [Some(0), Some(0), Some(1)]),
+        None
+    );
+    assert_eq!(
+        usage_status(Some("standard-oauth"), false, None, false, zero),
+        None
+    );
+}
+
 fn parse_attempts(raw: &str) -> Vec<Attempt> {
     if raw.len() > MAX_ATTEMPTS_BYTES {
         return Vec::new();
@@ -179,6 +230,14 @@ fn actual_attempts(raw: &str) -> Vec<Attempt> {
     attempts
 }
 
+// Only count a real earlier rate-limit response followed by a different,
+// successful route. Never infer recovery from a candidate or a local skip.
+fn quota_route_recovered(success: bool, attempts: &[Attempt]) -> bool {
+    let Some((last, earlier)) = attempts.split_last() else { return false; };
+    success && last.status.is_some_and(|s| (200..300).contains(&s))
+        && earlier.iter().any(|a| a.status == Some(429) && a.account_id != last.account_id)
+}
+
 /// Shared with the API Service reader: explicit final-route evidence only.
 pub(crate) fn service_tier_adaptation(raw: &str) -> Option<CodexLocalAccessServiceTierAdaptation> {
     let attempt = parse_attempts(raw)
@@ -193,6 +252,13 @@ fn numeric(row: &rusqlite::Row<'_>, name: &str, positive: bool) -> rusqlite::Res
     Ok(row
         .get::<_, Option<i64>>(name)?
         .filter(|value| (if positive { 1 } else { 0 }..=MAX_SAFE_INTEGER).contains(value)))
+}
+
+fn optional_numeric(row: &rusqlite::Row<'_>, name: &str) -> rusqlite::Result<Option<i64>> {
+    match numeric(row, name, false) {
+        Err(rusqlite::Error::InvalidColumnName(_)) => Ok(None),
+        result => result,
+    }
 }
 
 fn optional_text(row: &rusqlite::Row<'_>, name: &str) -> rusqlite::Result<Option<String>> {
@@ -224,6 +290,50 @@ pub(crate) fn acp_generation_column(columns: &HashSet<String>) -> &'static str {
     } else {
         "NULL AS acp_generation_ms"
     }
+}
+
+/// Bounded extracts of the recorded usage quality, so the injected dialog can
+/// distinguish a turn-accounted handoff from a measured zero exactly like the
+/// main window's `requestUsageStatus`. The raw breakdown never leaves here.
+pub(crate) fn usage_status_columns(columns: &HashSet<String>) -> &'static str {
+    if columns.contains("token_breakdown_json") {
+        "CASE WHEN length(CAST(l.token_breakdown_json AS BLOB))<=16384 \
+         AND json_valid(l.token_breakdown_json) \
+         AND json_type(l.token_breakdown_json)='object' THEN 1 ELSE 0 END AS usage_breakdown_present,\
+         CASE WHEN length(CAST(l.token_breakdown_json AS BLOB))<=16384 \
+         AND json_valid(l.token_breakdown_json) \
+         AND json_type(l.token_breakdown_json,'$.quality')='text' \
+         THEN json_extract(l.token_breakdown_json,'$.quality') END AS usage_quality,\
+         CASE WHEN length(CAST(l.token_breakdown_json AS BLOB))<=16384 \
+         AND json_valid(l.token_breakdown_json) \
+         AND json_type(l.token_breakdown_json,'$.acp.tool_handoff')='true' \
+         THEN 1 ELSE 0 END AS acp_tool_handoff"
+    } else {
+        "0 AS usage_breakdown_present,NULL AS usage_quality,NULL AS acp_tool_handoff"
+    }
+}
+
+pub(crate) fn usage_status(
+    account: Option<&str>,
+    breakdown_present: bool,
+    quality: Option<&str>,
+    tool_handoff: bool,
+    tokens: [Option<i64>; 3],
+) -> Option<&'static str> {
+    if quality == Some("unknown") {
+        return Some(if tool_handoff { "turn" } else { "unknown" });
+    }
+    // Earlier logs can have no measurement at all. Never infer a measured
+    // zero from an empty ACP handoff, or hide an explicitly recorded zero.
+    if !breakdown_present
+        && tokens == [Some(0), Some(0), Some(0)]
+        && account
+            .and_then(super::codex_local_access::injection_acp_member)
+            .is_some()
+    {
+        return Some("unknown");
+    }
+    None
 }
 
 /// Both historical read-only fallback and write-time summaries use this exact
@@ -262,6 +372,16 @@ pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
         let generation_ms = paired_generation_ms(
             account.as_deref(), numeric(row, "output_generation_ms", true)?, acp_ms,
         );
+        let input_tokens = numeric(row, "input_tokens", false)?;
+        let output_tokens = numeric(row, "output_tokens", false)?;
+        let total_tokens = numeric(row, "total_tokens", false)?;
+        let status = usage_status(
+            account.as_deref(),
+            optional_numeric(row, "usage_breakdown_present")? == Some(1),
+            optional_text(row, "usage_quality")?.as_deref(),
+            optional_numeric(row, "acp_tool_handoff")? == Some(1),
+            [input_tokens, output_tokens, total_tokens],
+        );
         let mut data = json!({
             "id": row.get::<_, i64>("id")?.to_string(),
             "requestId": text(row.get("request_id")?),
@@ -283,14 +403,16 @@ pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
             "httpStatus": http_status,
             "errorCategory": error_category,
             "errorMessage": null,
-            "inputTokens": numeric(row,"input_tokens",false)?,
-            "outputTokens": numeric(row,"output_tokens",false)?,
+            "inputTokens": input_tokens,
+            "outputTokens": output_tokens,
             "cachedTokens": numeric(row,"cached_tokens",false)?,
-            "totalTokens": numeric(row,"total_tokens",false)?,
+            "totalTokens": total_tokens,
+            "usageStatus": status,
             "firstResponseMs": numeric(row,"first_response_ms",false)?,
             "latencyMs": numeric(row,"latency_ms",false)?,
             "outputGenerationMs": generation_ms,
-            "recovered": success && attempts.iter().any(|attempt| attempt
+            "quotaRouteRecovered": quota_route_recovered(success, &attempts),
+            "recovered": quota_route_recovered(success, &attempts) || success && attempts.iter().any(|attempt| attempt
                 .authorization_fallback.as_ref()
                 .is_some_and(AuthorizationFallback::is_recorded_same_account_fallback))
         });
@@ -378,6 +500,7 @@ fn retain_pruned_evidence(conn: &Connection, summary: &mut Summary) -> Result<()
         "authorizationRoute",
         "transport",
         "recovered",
+        "quotaRouteRecovered",
         "serviceTierAdaptation",
     ] {
         summary.data[name] = previous[name].clone();
@@ -425,6 +548,7 @@ fn pending_rows(conn: &Connection, request_id: &str) -> Result<Vec<Summary>, Str
         selected.push(projection(&diagnostics, "d", name, true));
     }
     selected.push(acp_generation_column(&logs).into());
+    selected.push(usage_status_columns(&logs).into());
     let join = if diagnostics.is_empty() {
         selected.push("NULL AS diagnostic_request_id".into());
         selected.push("'[]' AS attempts".into());

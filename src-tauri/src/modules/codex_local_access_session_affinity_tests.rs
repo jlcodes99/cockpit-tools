@@ -578,3 +578,342 @@ async fn late_failure_cannot_release_a_new_binding_to_the_same_account() {
         .await
         .unwrap();
 }
+
+fn equal_plus_pool(
+    quotas: &[(&str, i32, i32)],
+    strategy: CodexLocalAccessRoutingStrategy,
+    max_concurrency: u16,
+) -> (
+    tempfile::TempDir,
+    NativeHostBridge,
+    native_contract::RouteRequest,
+) {
+    let (root, mut host, mut request) = fixture(None);
+    let template = host.account_overrides["pool-a"].clone();
+    host.account_overrides.clear();
+    let mut ids = Vec::with_capacity(quotas.len());
+    for &(id, hourly, weekly) in quotas {
+        let mut account = template.clone();
+        account.id = id.into();
+        account.email = format!("{id}@example.invalid");
+        account.plan_type = Some("plus".into());
+        let quota = account.quota.as_mut().unwrap();
+        quota.hourly_percentage = hourly;
+        quota.weekly_percentage = weekly;
+        quota.hourly_reset_time = Some(chrono::Utc::now().timestamp() + 3600);
+        quota.weekly_reset_time = Some(chrono::Utc::now().timestamp() + 86400);
+        ids.push(id.to_string());
+        host.account_overrides.insert(id.into(), account);
+    }
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_ids = ids;
+    collection.routing_strategy = strategy;
+    collection.session_affinity = true;
+    collection.session_affinity_ttl_ms = 4 * 60 * 60 * 1000;
+    collection.max_account_concurrency = max_concurrency;
+    collection.account_concurrency_wait_ms = 0;
+    host.session_affinity_enabled.store(true, Ordering::Release);
+    request.preferred_account_id = None;
+    request.requires_permit = true;
+    (root, host, request)
+}
+
+#[tokio::test]
+async fn cold_session_balance_uses_equal_ranks_without_moving_parent_or_warm_routes() {
+    let (_root, host, mut request) = equal_plus_pool(
+        &[("a", 98, 98), ("b", 98, 98), ("lower", 80, 80)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst, 1,
+    );
+    let active = native_soft_binding_key(&caller().id, &request.model, "active");
+    host.bindings.lock().await.publish(
+        &host, vec![active], "a", CodexAffinitySource::Assigned, now_ms()
+    );
+    request.session_id = Some("new".into());
+    request.thread_id = Some("new-thread".into());
+    let selected = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(selected.account_id, "b");
+    drop(selected);
+    let warm = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(warm.account_id, "b");
+    assert_eq!(warm.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+    drop(warm);
+    request.session_id = Some("child".into());
+    request.thread_id = Some("child".into());
+    request.parent_thread_id = Some("active".into());
+    let child = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(child.account_id, "a");
+    assert_eq!(child.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    drop(child);
+    request.preferred_account_id = Some("lower".into());
+    let pinned = native_contract::Host::route(&host, &caller(), request).await.unwrap();
+    assert_eq!(pinned.account_id, "lower");
+}
+
+#[tokio::test]
+async fn cold_session_balance_does_not_override_a_higher_quota_or_other_policy() {
+    for (strategy, second) in [
+        (CodexLocalAccessRoutingStrategy::QuotaHighFirst, 97),
+        (CodexLocalAccessRoutingStrategy::PlanHighFirst, 98),
+    ] {
+        let (_root, host, request) = equal_plus_pool(
+            &[("a", 98, 98), ("b", second, second)], strategy, 1,
+        );
+        host.bindings.lock().await.publish(
+            &host, vec!["active".into()], "a", CodexAffinitySource::Assigned, now_ms()
+        );
+        let selected = native_contract::Host::route(&host, &caller(), request).await.unwrap();
+        assert_eq!(selected.account_id, "a");
+    }
+}
+
+#[tokio::test]
+async fn session_load_counts_aliases_once_and_drops_switched_or_expired_groups() {
+    let host = enabled_host();
+    let mut bindings = host.bindings.lock().await;
+    let trace = bindings.publish(
+        &host, vec!["session".into(), "thread".into()], "a",
+        CodexAffinitySource::Assigned, now_ms(),
+    ).unwrap();
+    assert_eq!(bindings.live_sessions["a"], 1);
+    bindings.publish(&host, vec!["thread".into()], "b",
+        CodexAffinitySource::Assigned, now_ms());
+    assert!(!bindings.entries.contains_key("session"));
+    assert!(!bindings.live_sessions.contains_key("a"));
+    assert_eq!(bindings.live_sessions["b"], 1);
+    assert!(bindings.commit_publish_if_current(
+        &host, vec!["session".into()], &[Some(trace.binding)], None,
+        "a", CodexAffinitySource::Assigned, now_ms(),
+    ).is_none());
+    bindings.prune(0, true, 0);
+    assert!(bindings.live_sessions.is_empty() && bindings.by_group.is_empty());
+}
+
+#[tokio::test]
+async fn continuations_do_not_rewind_routing_cursor_for_cold_sessions() {
+    let (_root, host, mut request) = equal_plus_pool(
+        &[("a", 99, 99), ("b", 99, 99), ("c", 99, 99), ("d", 99, 99)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    let ids = host.collection_override.as_ref().unwrap().account_ids.clone();
+    let namespace = native_routing_namespace(&caller(), &request.model, &ids, None);
+
+    request.session_id = Some("s1".into());
+    request.thread_id = Some("s1".into());
+    let s1 = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(s1.account_id, "a");
+    assert_eq!(s1.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("a".into(), 1))
+    );
+    drop(s1);
+
+    let mut short = request.clone();
+    short.session_id = None;
+    short.thread_id = None;
+    short.parent_thread_id = None;
+    short.preferred_account_id = None;
+    let s2 = native_contract::Host::route(&host, &caller(), short.clone())
+        .await
+        .unwrap();
+    assert_eq!(s2.account_id, "b");
+    assert!(s2.session_affinity.is_none());
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(s2);
+
+    let reused = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(reused.account_id, "a");
+    assert_eq!(reused.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(reused);
+
+    let mut pinned_request = request.clone();
+    pinned_request.preferred_account_id = Some("a".into());
+    let pinned = native_contract::Host::route(&host, &caller(), pinned_request)
+        .await
+        .unwrap();
+    assert_eq!(pinned.account_id, "a");
+    assert_eq!(pinned.session_affinity.unwrap().source, CodexAffinitySource::Pinned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(pinned);
+
+    let mut child_request = request;
+    child_request.session_id = Some("c1".into());
+    child_request.thread_id = Some("c1".into());
+    child_request.parent_thread_id = Some("s1".into());
+    let child = native_contract::Host::route(&host, &caller(), child_request)
+        .await
+        .unwrap();
+    assert_eq!(child.account_id, "a");
+    assert_eq!(child.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(child);
+
+    let s3 = native_contract::Host::route(&host, &caller(), short.clone())
+        .await
+        .unwrap();
+    assert_eq!(s3.account_id, "c");
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 3))
+    );
+    drop(s3);
+
+    let s4 = native_contract::Host::route(&host, &caller(), short.clone())
+        .await
+        .unwrap();
+    assert_eq!(s4.account_id, "d");
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("d".into(), 4))
+    );
+    drop(s4);
+
+    // An empty namespace (e.g. after pool membership changed or eviction) is
+    // never populated by pinned requests, and reused requests seed it once
+    // without advancing turns on subsequent continuations.
+    host.routing_cursors.lock().unwrap().clear();
+    let mut pinned_empty = short.clone();
+    pinned_empty.session_id = Some("s1".into());
+    pinned_empty.thread_id = Some("s1".into());
+    pinned_empty.preferred_account_id = Some("a".into());
+    let pinned = native_contract::Host::route(&host, &caller(), pinned_empty.clone())
+        .await
+        .unwrap();
+    assert_eq!(pinned.session_affinity.unwrap().source, CodexAffinitySource::Pinned);
+    assert!(host.routing_cursors.lock().unwrap().get(&namespace).is_none());
+    drop(pinned);
+
+    let mut reused_empty = pinned_empty;
+    reused_empty.preferred_account_id = None;
+    for _ in 0..2 {
+        let reused = native_contract::Host::route(&host, &caller(), reused_empty.clone())
+            .await
+            .unwrap();
+        assert_eq!(reused.account_id, "a");
+        assert_eq!(reused.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+        assert_eq!(
+            host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+            Some(("a".into(), 1))
+        );
+    }
+    let s5 = native_contract::Host::route(&host, &caller(), short)
+        .await
+        .unwrap();
+    assert_eq!(s5.account_id, "b");
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+}
+
+#[tokio::test]
+async fn auto_continuations_preserve_turn_counter_for_cold_sessions() {
+    let (_root, mut host, mut request) = equal_plus_pool(
+        &[("a", 70, 70), ("b", 70, 70), ("c", 70, 70)],
+        CodexLocalAccessRoutingStrategy::Auto,
+        1,
+    );
+    for (id, plan, days_left) in [("a", "plus", 7), ("b", "team", 3), ("c", "plus", 1)] {
+        let account = host.account_overrides.get_mut(id).unwrap();
+        account.plan_type = Some(plan.into());
+        account.subscription_active_until =
+            Some((chrono::Utc::now() + chrono::Duration::days(days_left)).to_rfc3339());
+    }
+    let ids = host.collection_override.as_ref().unwrap().account_ids.clone();
+    let namespace = native_routing_namespace(&caller(), &request.model, &ids, None);
+
+    request.session_id = Some("s1".into());
+    request.thread_id = Some("s1".into());
+    let s1 = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(s1.account_id, "c");
+    assert_eq!(s1.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(s1);
+
+    let reused = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(reused.account_id, "c");
+    assert_eq!(reused.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(reused);
+
+    let mut pinned_request = request.clone();
+    pinned_request.preferred_account_id = Some("c".into());
+    let pinned = native_contract::Host::route(&host, &caller(), pinned_request)
+        .await
+        .unwrap();
+    assert_eq!(pinned.account_id, "c");
+    assert_eq!(pinned.session_affinity.unwrap().source, CodexAffinitySource::Pinned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(pinned);
+
+    let mut child_request = request.clone();
+    child_request.session_id = Some("c1".into());
+    child_request.thread_id = Some("c1".into());
+    child_request.parent_thread_id = Some("s1".into());
+    let child = native_contract::Host::route(&host, &caller(), child_request)
+        .await
+        .unwrap();
+    assert_eq!(child.account_id, "c");
+    assert_eq!(child.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(child);
+
+    request.session_id = Some("s2".into());
+    request.thread_id = Some("s2".into());
+    let s2 = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(s2.account_id, "b");
+    assert_eq!(s2.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(s2);
+
+    request.session_id = Some("s3".into());
+    request.thread_id = Some("s3".into());
+    let s3 = native_contract::Host::route(&host, &caller(), request)
+        .await
+        .unwrap();
+    assert_eq!(s3.account_id, "c");
+    assert_eq!(s3.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 3))
+    );
+}

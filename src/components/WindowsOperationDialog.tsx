@@ -1,8 +1,8 @@
+import { DialogSurface } from './DialogFrame';
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, FolderOpen, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useEscClose } from "../hooks/useEscClose";
 import { useWindowsOperationDialogStore } from "../stores/useWindowsOperationDialogStore";
 import {
   parseWindowsOperationError,
@@ -32,7 +32,6 @@ export function WindowsOperationDialog() {
   const safeClose = useCallback(() => {
     if (!busy) close();
   }, [busy, close]);
-  useEscClose(Boolean(request && !busy), safeClose);
 
   const description = useMemo(() => {
     if (!request) return "";
@@ -116,7 +115,7 @@ export function WindowsOperationDialog() {
 
   return createPortal(
     <div className="modal-overlay windows-operation-overlay">
-      <div
+      <DialogSurface onDismiss={Boolean(busy) ? undefined : safeClose}
         className="modal windows-operation-dialog"
         role="dialog"
         aria-modal="true"
@@ -243,7 +242,7 @@ export function WindowsOperationDialog() {
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body,
   );

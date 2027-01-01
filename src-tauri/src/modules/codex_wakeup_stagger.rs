@@ -195,6 +195,51 @@ impl Anchor {
         Ok(())
     }
 
+    fn observe_early_reset(
+        &mut self,
+        db: &Connection,
+        task: &CodexWakeupTask,
+        q: &CodexQuota,
+        now: i64,
+        manual: bool,
+    ) -> rusqlite::Result<()> {
+        let Some(event) = q.early_primary_reset else {
+            return Ok(());
+        };
+        // The app may have slept past the original deadline.
+        if self.primary == Some(event.previous_reset_at) {
+            self.primary = None;
+        }
+        if event.observed_at <= self.consumed.max(task.created_at)
+            || event.observed_at > now
+            || task.schedule.quota_reset_window.as_deref() == Some("secondary_window")
+        {
+            return Ok(());
+        }
+        // A manual start or the anchor's own preflight can cover this reset.
+        // Only use task-wide history before the first staggered round. Later
+        // last_run_at values can come from followers, not the anchor itself.
+        let covered = manual
+            || db
+                .query_row(
+                    "SELECT i.dispatched_at FROM stagger_rounds r
+                     JOIN stagger_items i ON i.round_id=r.round_id AND i.position=0
+                     WHERE r.task_id=?1 AND r.anchor_account_id=?2
+                     ORDER BY r.anchor_reset_at DESC LIMIT 1",
+                    params![task.id, task.account_ids[0]],
+                    |row| row.get::<_, Option<i64>>(0),
+                )
+                .optional()?
+                .unwrap_or(task.last_run_at)
+                .is_some_and(|sent| sent >= event.observed_at);
+        if covered {
+            self.consumed = event.observed_at;
+        } else {
+            self.primary = Some(event.observed_at);
+        }
+        Ok(())
+    }
+
     // Keep an elapsed reset through quota refresh, delay and blocking windows.
     // Of multiple overdue observations only the newest may open a round.
     fn observe(&mut self, task: &CodexWakeupTask, q: &CodexQuota, now: i64) -> Option<(i64, i64)> {
@@ -206,7 +251,7 @@ impl Anchor {
         for (saved, observed, enabled) in [
             (
                 &mut self.primary,
-                q.hourly_reset_time,
+                q.scheduled_primary_reset(),
                 window != Some("secondary_window") && q.hourly_window_present != Some(false),
             ),
             (
@@ -258,6 +303,9 @@ pub(in crate::modules) fn next_run_at(task: &CodexWakeupTask, now: i64) -> Optio
     let quota = codex_account::load_account(&task.account_ids[0])?.quota?;
     let db = super::run_store().ok()?.open().ok()?;
     let mut anchor = Anchor::read(&db, task).ok()?;
+    anchor
+        .observe_early_reset(&db, task, &quota, now, false)
+        .ok()?;
     let (_, planned) = anchor.observe(task, &quota, now)?;
     Some(effective_due(
         planned,
@@ -420,6 +468,7 @@ fn advance_anchor(
 ) -> rusqlite::Result<()> {
     let mut anchor = Anchor::read(db, task)?;
     let before = anchor.clone();
+    anchor.observe_early_reset(db, task, q, now, false)?;
     if let Some((reset, planned)) = anchor.observe(task, q, now).filter(|(_, due)| *due <= now) {
         let seconds = interval(task);
         let first = effective_due(planned, last_dispatch(db, task)?, seconds);
@@ -606,6 +655,7 @@ fn start_manual_round_in(
     if let Some(q) = quota {
         let mut anchor = Anchor::read(db, task)?;
         let before = anchor.clone();
+        anchor.observe_early_reset(db, task, q, now, true)?;
         if let Some((reset, _)) = anchor.observe(task, q, now).filter(|(_, due)| *due <= now) {
             anchor.consumed = anchor.consumed.max(reset);
             anchor.observe(task, q, now);
@@ -1048,6 +1098,95 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn delayed_early_reset_survives_restart_and_keeps_the_next_real_reset() {
+        let (_dir, store) = store();
+        let mut t = task();
+        t.schedule.quota_reset_delay_minutes = Some(1);
+        let mut q = quota(18100);
+        q.early_primary_reset = Some(crate::models::codex::CodexEarlyPrimaryReset {
+            observed_at: 100,
+            previous_reset_at: 200,
+        });
+        let db = store.open().unwrap();
+        advance_anchor(&db, &t, &quota(200), 90).unwrap();
+        advance_anchor(&db, &t, &q, 159).unwrap();
+        assert!(claim(&db, &t, 159).is_none());
+        drop(db);
+        let db = store.open().unwrap();
+        advance_anchor(&db, &t, &q, 160).unwrap();
+        assert_eq!(send(&db, &t, 160, true), "z");
+        let first = progress(&db, &t).unwrap().unwrap();
+        q.hourly_reset_time = Some(200);
+        advance_anchor(&db, &t, &q, 260).unwrap();
+        assert_eq!(progress(&db, &t).unwrap().unwrap(), first);
+        assert_eq!(send(&db, &t, 760, true), "b");
+        advance_anchor(&db, &t, &quota(18100), 18160).unwrap();
+        assert_eq!(send(&db, &t, 18160, true), "z");
+        assert_eq!(progress(&db, &t).unwrap().unwrap().anchor_reset_at, 18100);
+    }
+
+    #[test]
+    fn early_reset_during_a_follower_run_opens_a_round_but_anchor_preflight_does_not() {
+        let (_dir, store) = store();
+        let db = store.open().unwrap();
+        let mut t = task();
+        advance_anchor(&db, &t, &quota(100), 100).unwrap();
+        let mut q = quota(18120);
+        q.early_primary_reset = Some(crate::models::codex::CodexEarlyPrimaryReset {
+            observed_at: 120,
+            previous_reset_at: 10000,
+        });
+        // The anchor refreshed its own quota before sending at 130.
+        assert_eq!(send(&db, &t, 130, true), "z");
+        t.last_run_at = Some(140);
+        advance_anchor(&db, &t, &q, 150).unwrap();
+        assert_eq!(send(&db, &t, 730, true), "b");
+
+        // The next early reset belongs to the anchor, not the follower whose
+        // completion updated the task-wide last_run_at at 750.
+        q.early_primary_reset = Some(crate::models::codex::CodexEarlyPrimaryReset {
+            observed_at: 740,
+            previous_reset_at: 18120,
+        });
+        q.hourly_reset_time = Some(18740);
+        t.last_run_at = Some(750);
+        advance_anchor(&db, &t, &q, 760).unwrap();
+        let pending = progress(&db, &t).unwrap().unwrap();
+        assert_eq!(pending.anchor_reset_at, 740);
+        assert_eq!(pending.next_due_at, Some(1330));
+        assert!(claim(&db, &t, 1329).is_none());
+        assert_eq!(send(&db, &t, 1330, true), "z");
+    }
+
+    #[test]
+    fn manual_round_during_early_reset_delay_does_not_restart_at_either_deadline() {
+        let (_dir, store) = store();
+        let mut t = task();
+        t.schedule.quota_reset_delay_minutes = Some(5);
+        let mut q = quota(18100);
+        q.early_primary_reset = Some(crate::models::codex::CodexEarlyPrimaryReset {
+            observed_at: 100,
+            previous_reset_at: 300,
+        });
+        let db = store.open().unwrap();
+        advance_anchor(&db, &t, &quota(300), 90).unwrap();
+        advance_anchor(&db, &t, &q, 100).unwrap();
+        assert!(claim(&db, &t, 100).is_none());
+        let manual = start_manual_round_in(&db, &t, Some(&q), 150).unwrap();
+        dispatched(&db, &manual.id, 150).unwrap();
+        finish(&db, &manual.id, true).unwrap();
+        t.last_run_at = Some(150);
+        let round = progress(&db, &t).unwrap().unwrap();
+        drop(db);
+        let db = store.open().unwrap();
+        for at in [400, 600] {
+            advance_anchor(&db, &t, &q, at).unwrap();
+            assert_eq!(progress(&db, &t).unwrap(), Some(round.clone()));
+        }
+        assert_eq!(send(&db, &t, 750, true), "b");
     }
 
     #[test]

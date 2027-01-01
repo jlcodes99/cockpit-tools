@@ -65,7 +65,7 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   antigravity: 'Antigravity',
   claude: 'Claude',
   grok: 'Grok Build',
-  cursor: 'Cursor',
+  cursor: 'Grok Build',
   opencode: 'OpenCode',
   pi: 'Pi',
   muse: 'Muse',
@@ -289,10 +289,10 @@ export function T3codeUsageSection({
 
   const colorForProvider = useCallback(
     (provider: string) => {
-      const idx = aggregated.providers.findIndex((item) => item.provider === provider);
+      const idx = aggregated.availableProviders.findIndex(item => item === provider);
       return SERIES_COLORS[(idx >= 0 ? idx : 0) % SERIES_COLORS.length];
     },
-    [aggregated.providers],
+    [aggregated.availableProviders],
   );
 
   const formatMetric = useCallback(
@@ -318,14 +318,14 @@ export function T3codeUsageSection({
       aggregated.providers.map((row, index) => ({
         id: row.provider,
         label: providerDisplayName(row.provider),
-        color: SERIES_COLORS[index % SERIES_COLORS.length],
+        color: colorForProvider(row.provider),
         values:
           (metric === 'cost'
             ? aggregated.seriesByProvider[row.provider]?.cost
             : aggregated.seriesByProvider[row.provider]?.tokens) ?? [],
         strokeWidth: index === 0 ? 1.9 : 1.5,
       })),
-    [aggregated.providers, aggregated.seriesByProvider, metric],
+    [aggregated.providers, aggregated.seriesByProvider, colorForProvider, metric],
   );
 
   const totalItems = useMemo(
@@ -719,40 +719,43 @@ export function T3codeUsageSection({
                         ? `${formatSessionUsageTokensShort(row.totalTokens, lang, 2)} ${t('t3code.usageStats.metric.tokens', 'Tokens')}`
                         : formatEditorialUsd(row.costUsd, lang);
                     return (
-                      <li
-                        key={row.provider}
-                        className="usage-editorial-hero__row is-clickable"
-                        onClick={() =>
-                          setProviderFilter((prev) =>
-                            prev === row.provider ? 'all' : row.provider,
-                          )
-                        }
-                      >
-                        <div className="usage-editorial-hero__row-top">
-                          <span className="usage-editorial-hero__row-name">
-                            <span
-                              className="usage-editorial-hero__row-dot"
-                              style={{ backgroundColor: colorForProvider(row.provider) }}
-                            />
-                            <span className="usage-editorial-hero__row-label">
-                              {providerDisplayName(row.provider)}
+                      <li key={row.provider}>
+                        <button
+                          type="button"
+                          aria-pressed={aggregated.activeProviderFilter === row.provider}
+                          className="usage-editorial-hero__row is-clickable"
+                          onClick={() =>
+                            setProviderFilter((prev) =>
+                              prev === row.provider ? 'all' : row.provider,
+                            )
+                          }
+                        >
+                          <span className="usage-editorial-hero__row-top">
+                            <span className="usage-editorial-hero__row-name">
+                              <span
+                                className="usage-editorial-hero__row-dot"
+                                style={{ backgroundColor: colorForProvider(row.provider) }}
+                              />
+                              <span className="usage-editorial-hero__row-label" title={providerDisplayName(row.provider)}>
+                                {providerDisplayName(row.provider)}
+                              </span>
+                              <span className="usage-editorial-hero__row-count">
+                                {t('t3code.usageStats.sessionsCount', {
+                                  count: row.sessions,
+                                  defaultValue: '{{count}} 个会话',
+                                })}
+                              </span>
                             </span>
-                            <span className="usage-editorial-hero__row-count">
-                              {t('t3code.usageStats.sessionsCount', {
-                                count: row.sessions,
-                                defaultValue: '{{count}} 个会话',
-                              })}
-                            </span>
+                            <span className="usage-editorial-hero__row-val">{primaryVal}</span>
                           </span>
-                          <span className="usage-editorial-hero__row-val">{primaryVal}</span>
-                        </div>
-                        <span className="usage-editorial-hero__row-meta">
-                          {t('t3code.usageStats.shareLine', {
-                            share: formatEditorialPercent(share),
-                            secondary: secondaryVal,
-                            defaultValue: '占 {{share}} · {{secondary}}',
-                          })}
-                        </span>
+                          <span className="usage-editorial-hero__row-meta">
+                            {t('t3code.usageStats.shareLine', {
+                              share: formatEditorialPercent(share),
+                              secondary: secondaryVal,
+                              defaultValue: '占 {{share}} · {{secondary}}',
+                            })}
+                          </span>
+                        </button>
                       </li>
                     );
                   })}

@@ -59,6 +59,7 @@ export interface CodexWakeupTask {
   enabled: boolean;
   account_ids: string[];
   use_api_service_pool?: boolean;
+  session_ids?: string[];
   prompt?: string;
   model?: string;
   model_display_name?: string;

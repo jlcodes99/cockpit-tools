@@ -18,6 +18,11 @@ use crate::models::workbuddy::WorkbuddyAccount;
 use crate::modules::codebuddy_session_transfer::PrepareBackup;
 use crate::modules::{codebuddy_session_transfer, logger, workbuddy_account, workbuddy_instance};
 
+#[path = "workbuddy_switch_journal.rs"]
+pub(super) mod journal;
+#[path = "workbuddy_session_rollback.rs"]
+mod rollback;
+
 static WORKBUDDY_TRANSFER_LOCK: Mutex<()> = Mutex::new(());
 static WORKBUDDY_AI_TRANSFER_LOCK: Mutex<()> = Mutex::new(());
 
@@ -40,6 +45,10 @@ struct WorkbuddyAccountScope<'a> {
     enterprise_id: Option<&'a str>,
 }
 
+pub(crate) fn schedule_recovery() -> Result<(), String> {
+    journal::schedule_recovery()
+}
+
 /// Official WorkBuddy AI (international) config root (`~/.workbuddy-ai`).
 pub fn get_default_workbuddy_ai_config_dir() -> Result<PathBuf, String> {
     let home = dirs::home_dir().ok_or("无法获取用户主目录")?;
@@ -53,10 +62,10 @@ pub fn prepare_account_switch(
     runtime_dir: &Path,
     target: &WorkbuddyAccount,
 ) -> Result<WorkbuddySessionTransferReport, String> {
-    let mut report = WorkbuddySessionTransferReport::default();
     let (config_dir, _) =
         workbuddy_instance::resolve_workbuddy_runtime_dirs(&runtime_dir.to_string_lossy())?;
     let auth_file = workbuddy_account::workbuddy_auth_file(Some(&config_dir))?;
+    journal::Journal::recover_login(&auth_file)?;
     let share = crate::modules::config::get_user_config().workbuddy_share_sessions_on_switch;
     let live = match workbuddy_account::import_payload_from_auth_file(&auth_file, true) {
         Ok(session) => session,
@@ -78,7 +87,7 @@ pub fn prepare_account_switch(
             .ok_or("目标 WorkBuddy 账号缺少 UID，无法共享本地会话")?;
 
         let current = match live {
-            Some(payload) => Some(payload),
+            Some(payload) => Some(workbuddy_account::SwitchIdentity::from(payload)),
             None => {
                 // 客户端因 401 掉线后会留下 .logged-out 标记，常规读取入口因此
                 // 返回 None。此时旧认证文件里仍有上一账号的 uid，必须取出来做
@@ -111,24 +120,45 @@ pub fn prepare_account_switch(
                 .filter(|value| !value.is_empty())
                 .ok_or("当前 WorkBuddy 账号缺少 UID，无法共享本地会话")?;
             if source_uid != target_uid {
-                report = transfer_local_sessions_with_namespace(
+                let _guard = WORKBUDDY_TRANSFER_LOCK
+                    .try_lock()
+                    .map_err(|_| "WorkBuddy 本地会话合并正在进行，请稍后重试".to_string())?;
+                let prepared = workbuddy_account::prepare_switch_login(target, &auth_file)?;
+                let journal = journal::Journal::start(&auth_file, source_uid, target_uid)?;
+                let result = transfer_local_sessions_with_namespace(
                     runtime_dir,
                     WorkbuddyAccountScope { uid: source_uid, enterprise_id: current.enterprise_id.as_deref() },
                     WorkbuddyAccountScope { uid: target_uid, enterprise_id: target.enterprise_id.as_deref() },
                     "workbuddy",
-                )?;
+                    Some(&journal),
+                ).and_then(|report| {
+                    workbuddy_account::commit_switch_login(target, &auth_file, prepared, &journal)
+                        .map_err(|e| with_backup_dir(e, report.backup_dir.as_deref()))?;
+                    Ok(report)
+                });
+                return finish_transfer(journal, result);
             }
         }
     }
-
-    // Session migration may overlap a credential refresh. Re-read only the
-    // bound account, and never substitute another user or enterprise.
-    let latest = workbuddy_account::load_account(&target.id).ok_or("账号不存在")?;
-    if latest.uid != target.uid || latest.enterprise_id != target.enterprise_id {
-        return Err("WORKBUDDY_REAUTH_ACCOUNT_MISMATCH".into());
-    }
+    let latest = workbuddy_account::switch_target(target)?;
     workbuddy_account::write_account_to_auth_file(&latest, &auth_file)?;
-    Ok(report)
+    Ok(WorkbuddySessionTransferReport::default())
+}
+
+fn finish_transfer(
+    journal: journal::Journal,
+    result: Result<WorkbuddySessionTransferReport, String>,
+) -> Result<WorkbuddySessionTransferReport, String> {
+    match (journal.finish(result.is_ok()), result) {
+        (Ok(()), result) => result,
+        (Err(recovery), Err(error)) => Err(format!("{error} · {recovery}")),
+        (Err(cleanup), Ok(report)) => {
+            logger::log_warn(&format!(
+                "[WorkBuddy Session Transfer] 登录成功，暂存记录待清理: {cleanup}"
+            ));
+            Ok(report)
+        }
+    }
 }
 
 /// 在写入目标 WorkBuddy AI（国际版）账号认证前合并来源账号的本地会话。
@@ -167,6 +197,7 @@ pub fn prepare_ai_account_switch_with_enabled(
             enterprise_id: target.enterprise_id.as_deref(),
         },
         "workbuddy_ai",
+        None,
     )
 }
 
@@ -175,6 +206,7 @@ fn transfer_local_sessions_with_namespace(
     source: WorkbuddyAccountScope<'_>,
     target: WorkbuddyAccountScope<'_>,
     backup_namespace: &str,
+    journal: Option<&journal::Journal>,
 ) -> Result<WorkbuddySessionTransferReport, String> {
     let (source_uid, target_uid) = (source.uid, target.uid);
     validate_uid(source_uid)?;
@@ -184,14 +216,15 @@ fn transfer_local_sessions_with_namespace(
     }
 
     let international = backup_namespace == "workbuddy_ai";
-    let transfer_lock = if international {
-        &WORKBUDDY_AI_TRANSFER_LOCK
+    let _guard = if international {
+        Some(
+            WORKBUDDY_AI_TRANSFER_LOCK
+                .try_lock()
+                .map_err(|_| "WorkBuddy 本地会话合并正在进行，请稍后重试".to_string())?,
+        )
     } else {
-        &WORKBUDDY_TRANSFER_LOCK
+        None
     };
-    let _guard = transfer_lock
-        .try_lock()
-        .map_err(|_| "WorkBuddy 本地会话合并正在进行，请稍后重试".to_string())?;
 
     let runtime_dir_string = runtime_dir.to_string_lossy().to_string();
     let (config_dir, electron_data_dir) =
@@ -213,6 +246,7 @@ fn transfer_local_sessions_with_namespace(
         if !international {
             for (label, extension_data_dir) in select_extension_data_roots(source_uid)? {
                 let file_report = codebuddy_session_transfer::sync_history_between_accounts(
+                    journal,
                     &extension_data_dir,
                     source_uid,
                     target_uid,
@@ -229,7 +263,7 @@ fn transfer_local_sessions_with_namespace(
             &config_dir.join("workbuddy.db"),
             source_uid,
             target_uid,
-            &|| Ok(prepare_backup()?.join("database")),
+            DatabaseWrite::Live(&|| Ok(prepare_backup()?.join("database")), journal),
         )?;
         for legacy_db in [
             electron_data_dir.join("codebuddy-sessions.vscdb"),
@@ -242,12 +276,14 @@ fn transfer_local_sessions_with_namespace(
                 &legacy_db,
                 source_uid,
                 target_uid,
-                &|| Ok(prepare_backup()?.join("legacy-database")),
+                DatabaseWrite::Live(&|| Ok(prepare_backup()?.join("legacy-database")), journal),
             )?;
             break;
         }
 
-        match transfer_local_pins(&config_dir, source, target, &|| Ok(prepare_backup()?.join("pins"))) {
+        match transfer_local_pins(journal, &config_dir, source, target, &|| {
+            Ok(prepare_backup()?.join("pins"))
+        }) {
             Ok(added) => report.added_pins = added,
             Err(error) => logger::log_warn(&format!(
                 "[WorkBuddy Session Transfer] 置顶任务同步失败: {error}"
@@ -347,6 +383,7 @@ fn pinned_id(item: &Value) -> Option<&str> {
 }
 
 fn transfer_local_pins(
+    journal: Option<&journal::Journal>,
     config_dir: &Path,
     source: WorkbuddyAccountScope<'_>,
     target: WorkbuddyAccountScope<'_>,
@@ -431,11 +468,15 @@ fn transfer_local_pins(
         }
     }
     let content = serde_json::to_string_pretty(&namespace).map_err(|error| error.to_string())?;
-    crate::modules::atomic_write::write_secret_string_atomic(&target_path, &content)?;
+    if let Some(journal) = journal {
+        journal.write_text(&target_path, &content)?;
+    } else {
+        crate::modules::atomic_write::write_secret_string_atomic(&target_path, &content)?;
+    }
     Ok(added)
 }
 
-fn validate_uid(uid: &str) -> Result<(), String> {
+pub(super) fn validate_uid(uid: &str) -> Result<(), String> {
     let trimmed = uid.trim();
     if trimmed.is_empty() || trimmed != uid {
         return Err("WorkBuddy UID 为空或包含首尾空白".to_string());
@@ -552,11 +593,16 @@ fn matching_local_spaces(
     Ok(true)
 }
 
+enum DatabaseWrite<'a> {
+    Live(&'a PrepareBackup<'a>, Option<&'a journal::Journal>),
+    RecoveryCopy,
+}
+
 fn remap_workbuddy_database_user_id(
     db_path: &Path,
     source_uid: &str,
     target_uid: &str,
-    prepare_backup: &PrepareBackup<'_>,
+    write: DatabaseWrite<'_>,
 ) -> Result<usize, String> {
     if !db_path.is_file() {
         return Ok(0);
@@ -615,7 +661,7 @@ fn remap_workbuddy_database_user_id(
     let (changed, space_changed) = remap_with_sqlite_snapshot(
         &mut connection,
         db_path,
-        &prepare_backup()?,
+        write,
         data_version,
         |transaction| {
             let space_changed = if has_spaces {
@@ -660,7 +706,7 @@ fn remap_legacy_database_user_id(
     db_path: &Path,
     source_uid: &str,
     target_uid: &str,
-    prepare_backup: &PrepareBackup<'_>,
+    write: DatabaseWrite<'_>,
 ) -> Result<usize, String> {
     let mut connection = open_session_database(db_path)?;
     let data_version = sqlite_data_version(&connection)?;
@@ -680,7 +726,7 @@ fn remap_legacy_database_user_id(
     remap_with_sqlite_snapshot(
         &mut connection,
         db_path,
-        &prepare_backup()?,
+        write,
         data_version,
         |transaction| {
             transaction.execute(
@@ -712,18 +758,26 @@ fn sqlite_data_version(connection: &Connection) -> Result<i64, String> {
 fn remap_with_sqlite_snapshot<T>(
     connection: &mut Connection,
     db_path: &Path,
-    backup_dir: &Path,
+    write: DatabaseWrite<'_>,
     data_version: i64,
     update: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> Result<T, String> {
     let file_name = db_path
         .file_name()
         .ok_or("无法解析 WorkBuddy 数据库文件名")?;
+    let DatabaseWrite::Live(prepare_backup, journal) = write else {
+        // Recovery computes the exact projected rows on a disposable copy.
+        let transaction = connection.transaction().map_err(|e| e.to_string())?;
+        let result = update(&transaction).map_err(|e| e.to_string())?;
+        transaction.commit().map_err(|e| e.to_string())?;
+        return Ok(result);
+    };
+    let backup_dir = prepare_backup()?;
     if let Some(parent) = backup_dir.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| format!("创建 WorkBuddy 会话备份目录失败: {error}"))?;
     }
-    fs::create_dir(backup_dir).map_err(|error| {
+    fs::create_dir(&backup_dir).map_err(|error| {
         format!(
             "创建 WorkBuddy 会话数据库备份目录失败({}): {error}",
             backup_dir.display()
@@ -746,13 +800,18 @@ fn remap_with_sqlite_snapshot<T>(
         }
         let changed = update(&transaction)
             .map_err(|error| format!("更新 WorkBuddy 会话数据库失败: {error}"))?;
+        // Do not undo someone else's change if the version check or update
+        // failed. Persist the small intent after updating but before commit.
+        if let Some(journal) = journal {
+            journal.database(db_path, &snapshot)?;
+        }
         transaction
             .commit()
             .map_err(|error| format!("提交 WorkBuddy 会话数据库事务失败: {error}"))?;
         Ok(changed)
     })();
-    if result.is_err() {
-        if let Err(error) = fs::remove_dir_all(backup_dir) {
+    if result.is_err() && journal.is_none() {
+        if let Err(error) = fs::remove_dir_all(&backup_dir) {
             logger::log_warn(&format!(
                 "[WorkBuddy Session Transfer] 清理未使用的会话快照失败({}): {error}",
                 backup_dir.display()
@@ -889,7 +948,7 @@ mod tests {
                  ('old','b','untouched','local',-1),('foreign','c','s2','local',-1);",
         ).unwrap();
         let transfer = |from, to, backup: &str| remap_workbuddy_database_user_id(
-            &db, from, to, &|| Ok(dir.path().join(backup)),
+            &db, from, to, DatabaseWrite::Live(&|| Ok(dir.path().join(backup)), None),
         ).unwrap();
         let owner = |id: &str| conn.query_row(
             "SELECT user_id || ':' || COALESCE(space_id,'-') FROM sessions WHERE id=?1",
@@ -932,7 +991,7 @@ mod tests {
                 ('other', 'someone', NULL, 'local');",
         ).unwrap();
         let unavailable = || Err("backup unavailable".to_string());
-        let transfer = || remap_workbuddy_database_user_id(&db, "old", "new", &unavailable);
+        let transfer = || remap_workbuddy_database_user_id(&db, "old", "new", DatabaseWrite::Live(&unavailable, None));
         assert_eq!(transfer().unwrap(), 0);
         conn.execute("INSERT INTO sessions VALUES ('active', 'old', -1, 'local')", []).unwrap();
         assert_eq!(transfer().unwrap_err(), "backup unavailable");
@@ -944,7 +1003,7 @@ mod tests {
         };
         assert_eq!(owner(&conn), "old");
         let backup = temp.path().join("backup");
-        let changed = remap_workbuddy_database_user_id(&db, "old", "new", &|| Ok(backup.clone())).unwrap();
+        let changed = remap_workbuddy_database_user_id(&db, "old", "new", DatabaseWrite::Live(&|| Ok(backup.clone()), None)).unwrap();
         assert_eq!(changed, 1);
         assert_eq!(owner(&conn), "new");
         assert_eq!(owner(&Connection::open(backup.join("workbuddy.db")).unwrap()), "old");
@@ -961,11 +1020,11 @@ mod tests {
                INSERT INTO ItemTable VALUES ('session:other', '{"userId":"other"}');"#,
         ).unwrap();
         let unavailable = || Err("backup unavailable".to_string());
-        let transfer = || remap_legacy_database_user_id(&db, "old", "new", &unavailable);
+        let transfer = || remap_legacy_database_user_id(&db, "old", "new", DatabaseWrite::Live(&unavailable, None));
         assert_eq!(transfer().unwrap(), 0);
         let source = WorkbuddyAccountScope { uid: "old", enterprise_id: None };
         let target = WorkbuddyAccountScope { uid: "new", enterprise_id: None };
-        assert_eq!(transfer_local_pins(temp.path(), source, target, &unavailable).unwrap(), 0);
+        assert_eq!(transfer_local_pins(None, temp.path(), source, target, &unavailable).unwrap(), 0);
         conn.execute(
             r#"INSERT INTO ItemTable VALUES ('session:active', '{"userId":"old"}')"#,
             [],

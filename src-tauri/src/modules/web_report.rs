@@ -67,6 +67,7 @@ struct ServiceRefreshPolicy {
 }
 
 struct ReportServer {
+    address: Ipv4Addr,
     preferred_port: u16,
     actual_port: u16,
     listener_task: tokio::task::JoinHandle<()>,
@@ -370,24 +371,35 @@ fn format_data_collected_at_human(meta: &ReportMeta) -> String {
 pub async fn apply_server_config() -> Result<(), String> {
     let _apply = REPORT_SERVER_APPLY.lock().await;
     let cfg = super::config::get_user_config();
-    if cfg.report_enabled && cfg.report_token.trim().is_empty() {
+    if cfg.report_enabled && !super::config::valid_report_token(&cfg.report_token) {
         configure_listener(report_server_state(), None).await?;
         return Err(crate::modules::i18n::translate(
             &cfg.language, "settings.network.reportTokenRequired", &[],
         ));
     }
-    configure_listener(report_server_state(), cfg.report_enabled.then_some(cfg.report_port)).await
+    configure_listener(report_server_state(), cfg.report_enabled.then_some((cfg.report_port, cfg.report_allow_lan))).await
 }
 
 async fn configure_listener(
     state: &RwLock<Option<ReportServer>>,
-    preferred_port: Option<u16>,
+    endpoint: Option<(u16, bool)>,
 ) -> Result<(), String> {
-    let Some(preferred_port) = preferred_port else {
+    let Some((preferred_port, allow_lan)) = endpoint else {
         let previous = state.write().unwrap_or_else(|err| err.into_inner()).take();
         stop_listener(previous).await;
         return Ok(());
     };
+    let address = if allow_lan { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
+    // Rebind even on the same port. A wildcard listener must not survive a scope change.
+    let previous = {
+        let mut guard = state.write().unwrap_or_else(|err| err.into_inner());
+        if guard.as_ref().is_some_and(|server| server.address != address) {
+            guard.take()
+        } else {
+            None
+        }
+    };
+    stop_listener(previous).await;
     let active_port = {
         let guard = state.read().unwrap_or_else(|err| err.into_inner());
         match guard.as_ref().filter(|server| !server.listener_task.is_finished()) {
@@ -410,7 +422,7 @@ async fn configure_listener(
                 return Ok(());
             }
         }
-        let listener = match TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await {
+        let listener = match TcpListener::bind((address, port)).await {
             Ok(listener) => listener,
             Err(error) => {
                 bind_error = Some(error);
@@ -428,6 +440,7 @@ async fn configure_listener(
             }
         });
         let previous = state.write().unwrap_or_else(|err| err.into_inner()).replace(ReportServer {
+            address,
             preferred_port,
             actual_port,
             listener_task,
@@ -484,7 +497,9 @@ async fn handle_connection(mut stream: TcpStream, port: u16) -> Result<(), Strin
         .map(|(_, value)| value.into_owned())
         .unwrap_or_default();
     let config = super::config::get_user_config();
-    if !report_token_matches(config.report_enabled, &config.report_token, &request_token) {
+    if (!config.report_allow_lan && !stream.peer_addr().map_err(|e| e.to_string())?.ip().is_loopback())
+        || !report_token_matches(config.report_enabled, &config.report_token, &request_token)
+    {
         write_response(
             &mut stream,
             "401 Unauthorized",
@@ -544,7 +559,7 @@ async fn handle_connection(mut stream: TcpStream, port: u16) -> Result<(), Strin
 
 fn report_token_matches(enabled: bool, configured_token: &str, request_token: &str) -> bool {
     let configured_token = configured_token.trim();
-    enabled && !configured_token.is_empty() && request_token == configured_token
+    enabled && super::config::valid_report_token(configured_token) && request_token == configured_token
 }
 
 async fn write_response(
@@ -2572,4 +2587,45 @@ fn yaml_quote(value: &str) -> String {
             .replace('"', "\\\"")
             .replace('\n', "\\n")
     )
+}
+
+#[cfg(test)]
+mod report_access_tests {
+    use super::*;
+    use crate::modules::config::{replace_legacy_report_token, UserConfig};
+
+    #[test]
+    fn report_defaults_are_private_and_only_legacy_tokens_rotate() {
+        let mut config = UserConfig::default();
+        assert!(!config.report_allow_lan && !config.report_enabled);
+        assert_ne!(config.report_token, UserConfig::default().report_token);
+        config.report_token = " change-this-token ".into();
+        assert!(!report_token_matches(true, &config.report_token, "change-this-token"));
+        assert!(replace_legacy_report_token(&mut config));
+        let rotated = config.report_token.clone();
+        assert!(!replace_legacy_report_token(&mut config));
+        assert!(report_token_matches(true, &config.report_token, &rotated));
+        assert!(!report_token_matches(false, &config.report_token, &rotated));
+        config.report_token = "chosen".into();
+        assert!(!replace_legacy_report_token(&mut config));
+        assert_eq!(config.report_token, "chosen");
+    }
+
+    #[tokio::test]
+    async fn scope_change_rebinds_the_same_port() {
+        let state = RwLock::new(None);
+        let mut port = 0;
+        for lan in [false, true, false] {
+            configure_listener(&state, Some((port, lan))).await.unwrap();
+            let guard = state.read().unwrap();
+            let server = guard.as_ref().unwrap();
+            if port != 0 {
+                assert_eq!(server.actual_port, port);
+            }
+            port = server.actual_port;
+            assert_eq!(server.address.is_loopback(), !lan);
+        }
+        configure_listener(&state, None).await.unwrap();
+        assert!(state.read().unwrap().is_none());
+    }
 }

@@ -89,7 +89,12 @@ export async function getT3codeUsageSummary(
 ): Promise<T3CodeUsageResponse> {
   const response = await invoke<T3CodeUsageResponse>('get_t3code_usage_summary', { query });
   if (response.summary) {
-    memoryCache.set(cacheKey(query.instanceId, query.rangeDays), response);
+    // Keep enough snapshots for the four range switches, independent of
+    // how many profiles were opened. Older queries can use the disk cache.
+    const key = cacheKey(query.instanceId, query.rangeDays);
+    memoryCache.delete(key);
+    memoryCache.set(key, response);
+    if (memoryCache.size > 4) memoryCache.delete(memoryCache.keys().next().value!);
   }
   return response;
 }

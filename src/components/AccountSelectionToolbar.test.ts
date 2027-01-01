@@ -6,6 +6,7 @@ import { loadHookModule } from '../../tests/helpers/reactHookHarness';
 interface CheckboxProps {
   type: string;
   checked: boolean;
+  'aria-label'?: string;
   ref?: (input: { indeterminate: boolean }) => void;
 }
 
@@ -43,8 +44,17 @@ test('the select-all checkbox reflects only the selection within its scope', () 
       onClearSelection() {},
     }));
     assert.ok(checkbox);
+    assert.equal(checkbox['aria-label'], 'common.selectPage');
     checkbox.ref?.(input);
     assert.equal(checkbox.checked, props.allSelected);
     assert.equal(input.indeterminate, mixed);
   }
+
+  const acrossPages = findCheckbox(exports.AccountSelectionToolbar({
+    ...cases[1],
+    filteredCount: 105,
+    onToggleSelectAll() {},
+    onClearSelection() {},
+  }));
+  assert.equal(acrossPages?.['aria-label'], 'messages.selectAllFilteredAccounts');
 });

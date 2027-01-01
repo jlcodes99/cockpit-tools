@@ -1,3 +1,6 @@
+import { DialogFrame, DialogSurface } from './DialogFrame';
+import { useDialogFieldValidation } from '../hooks/useDialogFieldValidation';
+import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { containsWithScrollbar } from '../utils/scrollbarContainment';
 import { hydrateDurableUiSettings } from '../utils/durableUiSettings';
 import {
@@ -9,7 +12,7 @@ import {
   useState,
 } from 'react';
 import { arrayMove } from '@dnd-kit/sortable';
-import { SortableLayoutDropTarget, SortableLayoutItem, SortableLayoutList } from './SortableLayoutList';
+import { SortableLayoutItem, SortableLayoutList } from './SortableLayoutList';
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import { useTranslation } from 'react-i18next';
 import {
@@ -28,14 +31,9 @@ import {
 import apiKeyFunIcon from '../assets/icons/apikey-fun.png';
 import { isMenuVisiblePlatform, isTrayPlatform, MENU_VISIBLE_PLATFORM_IDS, PlatformId } from '../types/platform';
 import { useSponsorStore } from '../stores/useSponsorStore';
-import { useRemoteConfigStore } from '../stores/useRemoteConfigStore';
-import { useSideNavLayoutStore } from '../stores/useSideNavLayoutStore';
-import {
-  CLASSIC_SIDEBAR_PLATFORM_LIMIT,
-  moveClassicPlatformEntry,
-  resolveClassicPlatformSections,
-  type ClassicPlatformSections,
-} from '../utils/sideNavPlatformEntries';
+import { useSideNavEntries } from './layout/useSideNavEntries';
+import { saveDurableUiSetting, WORKSPACE_PINS_KEY } from '../utils/durableUiSettings';
+import { moveLayoutPins, setWorkspacePins } from './workspace/workspaceNavigation';
 import {
   API_RELAY_LAYOUT_ENTRY_ID,
   ApiRelayLayoutEntryId,
@@ -54,7 +52,6 @@ import {
   usePlatformLayoutStore,
 } from '../stores/usePlatformLayoutStore';
 import { getPlatformLabel, renderPlatformIcon } from '../utils/platformMeta';
-import { useEscClose } from '../hooks/useEscClose';
 import { scrollElementIntoView } from '../utils/reducedMotion';
 import {
   getPlatformLayoutPersistenceError,
@@ -73,8 +70,6 @@ interface PlatformLayoutModalProps {
 }
 
 type LayoutEntryId = PlatformLayoutEntryId | ApiRelayLayoutEntryId;
-const SIDEBAR_DROP_TARGET = 'classic-platform-layout:sidebar';
-const SIDEBAR_END_DROP_TARGET = 'classic-platform-layout:sidebar-end';
 
 interface LayoutEntryItem {
   id: LayoutEntryId;
@@ -209,6 +204,10 @@ function IconSelector({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  useEscCloseTopmost(open, () => {
+    setOpen(false);
+    rootRef.current?.querySelector('button')?.focus();
+  }, rootRef);
 
   const selectedCustom = useMemo(
     () => customIcons.find((item) => item.dataUrl === iconCustomDataUrl),
@@ -240,6 +239,7 @@ function IconSelector({
       <button
         type="button"
         className="platform-layout-icon-select-trigger"
+        aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
         <span className="platform-layout-icon-select-trigger-icon">
@@ -254,7 +254,7 @@ function IconSelector({
             renderPlatformIcon(iconPlatformId, 16)
           )}
         </span>
-        <span className="platform-layout-icon-select-trigger-label">{currentLabel}</span>
+        <span className="platform-layout-icon-select-trigger-label" title={currentLabel}>{currentLabel}</span>
         <ChevronDown size={14} />
       </button>
 
@@ -377,16 +377,10 @@ export function PlatformLayoutModal({
   onClose,
 }: PlatformLayoutModalProps) {
   const { t } = useTranslation();
-  const isClassicSidebar = useSideNavLayoutStore((state) => state.mode === 'classic');
-  const savedClassicSections = useSideNavLayoutStore((state) => state.classicPlatformSections);
-  const setClassicPlatformSections = useSideNavLayoutStore((state) => state.setClassicPlatformSections);
-  const remoteHiddenPlatforms = useRemoteConfigStore((state) => state.hiddenPlatformIds);
   const [sorting, setSorting] = useState(false);
-  useEscClose(open && !sorting, onClose);
   const {
     orderedEntryIds,
     hiddenEntryIds,
-    sidebarEntryIds,
     trayPlatformIds,
     platformGroups,
     apiRelaySidebarVisible,
@@ -397,7 +391,6 @@ export function PlatformLayoutModal({
     setLayoutEntryOrder,
     setHiddenEntry,
     setDisabledPlatform,
-    setSidebarEntry,
     setTrayPlatform,
     setApiRelaySidebarVisible,
     setApiRelayDashboardVisible,
@@ -406,13 +399,14 @@ export function PlatformLayoutModal({
     resetPlatformLayout,
   } = usePlatformLayoutStore();
   const apiRelayEntryEnabled = useSponsorStore((state) => Boolean(state.state.sponsorModule));
+  const { pins } = useSideNavEntries(apiRelayEntryEnabled);
 
   const [customIcons, setCustomIcons] = useState<PlatformLayoutCustomIcon[]>(() => loadCustomIcons());
   const [customIconStorageFailed, setCustomIconStorageFailed] = useState(false);
   const [persistenceError, setPersistenceError] = useState(getPlatformLayoutPersistenceError);
-  const [classicSaveError, setClassicSaveError] = useState('');
-  const classicSaveSequence = useRef(0);
-  const classicSaveErrorRef = useRef<HTMLDivElement>(null);
+  const [pinSaveError, setPinSaveError] = useState('');
+  const pinSaveSequence = useRef(0);
+  const pinSaveErrorRef = useRef<HTMLDivElement>(null);
   const [retryingPersistence, setRetryingPersistence] = useState(false);
   const persistenceErrorRef = useRef<HTMLDivElement>(null);
 
@@ -430,10 +424,10 @@ export function PlatformLayoutModal({
   }, [open, persistenceError]);
 
   useEffect(() => {
-    if (open && classicSaveError) {
-      scrollElementIntoView(classicSaveErrorRef.current, { block: 'nearest' });
+    if (open && pinSaveError) {
+      scrollElementIntoView(pinSaveErrorRef.current, { block: 'nearest' });
     }
-  }, [open, classicSaveError]);
+  }, [open, pinSaveError]);
 
   const retryPersistence = async () => {
     setPersistenceError(null);
@@ -458,7 +452,7 @@ export function PlatformLayoutModal({
   const [groupDraftIconKind, setGroupDraftIconKind] = useState<PlatformGroupIconKind>('platform');
   const [groupDraftIconPlatformId, setGroupDraftIconPlatformId] = useState<PlatformId>('codebuddy');
   const [groupDraftIconCustomDataUrl, setGroupDraftIconCustomDataUrl] = useState('');
-  const [groupDraftError, setGroupDraftError] = useState('');
+  const groupValidation = useDialogFieldValidation<'name' | 'icon' | 'children'>(groupDraftName, groupEditorOpen);
   const [handledRequestedEditGroupId, setHandledRequestedEditGroupId] = useState<string | null>(null);
 
   const [childEditorOpen, setChildEditorOpen] = useState(false);
@@ -469,7 +463,7 @@ export function PlatformLayoutModal({
   const [childDraftIconPlatformId, setChildDraftIconPlatformId] = useState<PlatformId>('codebuddy');
   const [childDraftIconCustomDataUrl, setChildDraftIconCustomDataUrl] = useState('');
   const [childDraftSetDefault, setChildDraftSetDefault] = useState(false);
-  const [childDraftError, setChildDraftError] = useState('');
+  const childValidation = useDialogFieldValidation<'name' | 'icon'>(childDraftName, childEditorOpen);
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'reset' }
     | { kind: 'deleteGroup'; groupId: string; groupName: string }
@@ -477,7 +471,6 @@ export function PlatformLayoutModal({
   >(null);
 
   const hiddenSet = useMemo(() => new Set(hiddenEntryIds), [hiddenEntryIds]);
-  const sidebarSet = useMemo(() => new Set(sidebarEntryIds), [sidebarEntryIds]);
   const traySet = useMemo(() => new Set(trayPlatformIds), [trayPlatformIds]);
 
   const entries = useMemo<LayoutEntryItem[]>(() => {
@@ -532,7 +525,8 @@ export function PlatformLayoutModal({
     }
 
     if (apiRelayEntryEnabled) {
-      const insertIndex = Math.max(0, Math.min(apiRelayEntryOrder, result.length));
+      const preceding = new Set(orderedEntryIds.slice(0, apiRelayEntryOrder));
+      const insertIndex = result.filter(entry => entry.id !== API_RELAY_LAYOUT_ENTRY_ID && preceding.has(entry.id)).length;
       result.splice(insertIndex, 0, {
         id: API_RELAY_LAYOUT_ENTRY_ID,
         type: 'api-relay',
@@ -564,50 +558,6 @@ export function PlatformLayoutModal({
     result.splice(insertIndex, 0, API_RELAY_LAYOUT_ENTRY_ID);
     return result;
   }, [apiRelayEntryEnabled, apiRelayEntryOrder, orderedEntryIds]);
-
-  const classicEntries = useMemo(() => {
-    if (!isClassicSidebar) return [];
-    const remoteHidden = new Set(remoteHiddenPlatforms);
-    return entries.flatMap((entry): LayoutEntryItem[] => {
-      if (entry.type === 'api-relay') return [];
-      const visiblePlatforms = entry.platformIds.filter((id) => !remoteHidden.has(id));
-      if (visiblePlatforms.length === 0) return [];
-      if (!entry.group) return [entry];
-      const group = entry.group;
-      const shortcuts = visiblePlatforms.map((platformId): LayoutEntryItem => ({
-        id: makePlatformEntryId(platformId),
-        type: 'shortcut',
-        label: resolveGroupChildName(group, platformId, getPlatformLabel(platformId, t)),
-        hidden: entry.hidden,
-        group,
-        defaultPlatformId: platformId,
-        platformIds: [platformId],
-      }));
-      return [entry, ...shortcuts];
-    });
-  }, [entries, isClassicSidebar, remoteHiddenPlatforms, t]);
-  const classicEntriesById = useMemo(
-    () => new Map<string, LayoutEntryItem>(classicEntries.map((entry) => [entry.id, entry])),
-    [classicEntries],
-  );
-  const classicSections = useMemo(
-    () => resolveClassicPlatformSections([...classicEntriesById.keys()], sidebarSet, savedClassicSections),
-    [classicEntriesById, sidebarSet, savedClassicSections],
-  );
-  const classicSidebarSet = new Set(classicSections.sidebar);
-  const classicSidebarFull = classicSections.sidebar.length >= CLASSIC_SIDEBAR_PLATFORM_LIMIT;
-  const classicSidebarTitle = t('platformLayout.sidebarSelected', {
-    count: classicSections.sidebar.length,
-    max: CLASSIC_SIDEBAR_PLATFORM_LIMIT,
-  });
-  const sidebarEndLabel = t('platformLayout.classicSidebarDrop');
-  const rows = isClassicSidebar ? [
-    ...entries.filter((entry) => entry.type === 'api-relay'),
-    SIDEBAR_DROP_TARGET,
-    ...classicSections.sidebar.map((id) => classicEntriesById.get(id)!),
-    ...(!classicSidebarFull ? [SIDEBAR_END_DROP_TARGET] : []),
-    ...classicSections.more.map((id) => classicEntriesById.get(id)!),
-  ] : entries;
 
   const allGroupIds = useMemo(
     () => entries.filter((entry) => entry.type === 'group' && !!entry.group).map((entry) => entry.id),
@@ -696,8 +646,6 @@ export function PlatformLayoutModal({
       setChildEditorPlatformId(null);
       setAddingChildGroupId(null);
       setPendingAddChildIds([]);
-      setGroupDraftError('');
-      setChildDraftError('');
       setSorting(false);
       setHandledRequestedEditGroupId(null);
     }
@@ -808,33 +756,25 @@ export function PlatformLayoutModal({
     );
   };
 
-  const saveClassicSections = (next: ClassicPlatformSections | null) => {
-    const sequence = ++classicSaveSequence.current;
-    setClassicSaveError('');
-    void setClassicPlatformSections(next).catch((error) => {
-      if (classicSaveSequence.current === sequence) {
-        setClassicSaveError(t('settings.network.saveFailed', { error: String(error) }));
+  const savePins = (next: string[]) => {
+    if (next.length === pins.length && next.every((id, index) => id === pins[index])) return;
+    const sequence = ++pinSaveSequence.current;
+    setPinSaveError('');
+    void saveDurableUiSetting(WORKSPACE_PINS_KEY, JSON.stringify(next), true).catch((error) => {
+      if (pinSaveSequence.current === sequence) {
+        setPinSaveError(t('settings.network.saveFailed', { error: String(error) }));
       }
     });
   };
 
   const reorderEntries = (activeId: string, overId: string) => {
-    if (isClassicSidebar) {
-      if (!classicEntriesById.has(activeId)) return;
-      const inSidebar = overId === SIDEBAR_DROP_TARGET || overId === SIDEBAR_END_DROP_TARGET
-        || classicSidebarSet.has(overId);
-      const section = inSidebar ? 'sidebar' : 'more';
-      const index = overId === SIDEBAR_END_DROP_TARGET ? classicSections.sidebar.length
-        : overId === SIDEBAR_DROP_TARGET ? 0 : classicSections[section].indexOf(overId);
-      if (index >= 0) {
-        const insertionIndex = !inSidebar && classicSidebarSet.has(activeId) ? index + 1 : index;
-        saveClassicSections(moveClassicPlatformEntry(classicSections, activeId, section, insertionIndex));
-      }
-      return;
-    }
     const from = layoutEntryOrderIds.findIndex((id) => id === activeId);
     const to = layoutEntryOrderIds.findIndex((id) => id === overId);
-    if (from >= 0 && to >= 0) commitLayoutEntryOrder(arrayMove(layoutEntryOrderIds, from, to));
+    if (from < 0 || to < 0 || from === to) return;
+    const blocks = layoutEntryOrderIds.map(id => id === API_RELAY_LAYOUT_ENTRY_ID
+      ? ['api-relay'] : resolveEntryPlatformIds(id, platformGroups));
+    savePins(moveLayoutPins(pins, blocks, from, to));
+    commitLayoutEntryOrder(arrayMove(layoutEntryOrderIds, from, to));
   };
 
   const toggleGroupExpanded = (groupId: string) => {
@@ -851,52 +791,29 @@ export function PlatformLayoutModal({
     setExpandedGroupIds(allGroupIds);
   };
 
-  const sidebarCandidates = entries.flatMap((entry) => [
-    entry.id,
-    ...(entry.group ? entry.platformIds.map(makePlatformEntryId) : []),
-  ]);
-  const isSidebarEntrySelected = (id: LayoutEntryItem['id']) =>
-    id === API_RELAY_LAYOUT_ENTRY_ID
-      ? apiRelaySidebarVisible
-      : (isClassicSidebar ? classicSidebarSet : sidebarSet).has(id);
-
+  const pinned = new Set(pins);
+  const platformIdsFor = (id: LayoutEntryId) => {
+    const platform = parsePlatformEntryId(id);
+    return platform ? [platform] : entries.find(entry => entry.id === id)?.platformIds ?? [];
+  };
+  const isSidebarEntrySelected = (id: LayoutEntryId) => {
+    if (id === API_RELAY_LAYOUT_ENTRY_ID) return apiRelaySidebarVisible;
+    const ids = platformIdsFor(id);
+    return ids.length > 0 && ids.every(platform => pinned.has(platform));
+  };
   const isDashboardEntryVisible = (entry: LayoutEntryItem) =>
     entry.type === 'api-relay' ? apiRelayDashboardVisible : !entry.hidden;
-
-  const sidebarSelectedCount = sidebarCandidates.filter(isSidebarEntrySelected).length;
-  const sidebarBulkEnabled = entries.length > 0
-    && entries.every(({ id }) => isSidebarEntrySelected(id));
-
+  const sidebarCandidates = entries.flatMap(entry => entry.platformIds);
+  const sidebarSelectedCount = sidebarCandidates.filter(id => pinned.has(id)).length
+    + Number(apiRelayEntryEnabled && apiRelaySidebarVisible);
+  const sidebarBulkEnabled = entries.length > 0 && entries.every(entry => isSidebarEntrySelected(entry.id));
   const setSidebarSelection = (id: LayoutEntryId, enabled: boolean) => {
-    if (id === API_RELAY_LAYOUT_ENTRY_ID) {
-      setApiRelaySidebarVisible(enabled);
-    } else if (isClassicSidebar) {
-      if (!classicEntriesById.has(id) || (enabled && classicSidebarFull)) return;
-      const section = enabled ? 'sidebar' : 'more';
-      saveClassicSections(moveClassicPlatformEntry(classicSections, id, section, enabled ? classicSections.sidebar.length : 0));
-    } else {
-      setSidebarEntry(id, enabled);
-    }
+    if (id === API_RELAY_LAYOUT_ENTRY_ID) setApiRelaySidebarVisible(enabled);
+    else savePins(setWorkspacePins(pins, platformIdsFor(id), enabled));
   };
-  const isSidebarToggleDisabled = (id: LayoutEntryId) =>
-    isClassicSidebar && id !== API_RELAY_LAYOUT_ENTRY_ID
-    && (!classicEntriesById.has(id) || (classicSidebarFull && !classicSidebarSet.has(id)));
-  const classicSidebarHint = t('platformLayout.tipWithSidebarShortcuts');
-
   const handleBulkSidebar = (enabled: boolean) => {
-    if (enabled) {
-      entries.filter(({ id }) => !isSidebarEntrySelected(id))
-        .forEach((entry) => setSidebarSelection(entry.id, true));
-      return;
-    }
-
-    sidebarCandidates.filter(isSidebarEntrySelected).forEach((id) => {
-      if (id === API_RELAY_LAYOUT_ENTRY_ID) {
-        setApiRelaySidebarVisible(false);
-      } else {
-        setSidebarEntry(id, false);
-      }
-    });
+    savePins(setWorkspacePins(pins, sidebarCandidates, enabled));
+    if (apiRelayEntryEnabled) setApiRelaySidebarVisible(enabled);
   };
 
   const handleBulkDashboard = (enabled: boolean) => {
@@ -950,7 +867,6 @@ export function PlatformLayoutModal({
     setGroupDraftIconKind('platform');
     setGroupDraftIconPlatformId(firstPlatform);
     setGroupDraftIconCustomDataUrl('');
-    setGroupDraftError('');
     setGroupEditorOpen(true);
   };
 
@@ -962,7 +878,6 @@ export function PlatformLayoutModal({
     setGroupDraftIconKind(group.iconKind);
     setGroupDraftIconPlatformId(group.iconPlatformId ?? group.defaultPlatformId);
     setGroupDraftIconCustomDataUrl(group.iconCustomDataUrl ?? '');
-    setGroupDraftError('');
     setGroupEditorOpen(true);
   };
 
@@ -984,7 +899,6 @@ export function PlatformLayoutModal({
   const closeGroupEditor = () => {
     setGroupEditorOpen(false);
     setEditingGroupId(null);
-    setGroupDraftError('');
   };
 
   const openEditChildEditor = (group: PlatformLayoutGroup, platformId: PlatformId) => {
@@ -999,7 +913,6 @@ export function PlatformLayoutModal({
     setChildDraftIconPlatformId(childIcon.iconPlatformId);
     setChildDraftIconCustomDataUrl(childIcon.iconCustomDataUrl ?? '');
     setChildDraftSetDefault(group.defaultPlatformId === platformId);
-    setChildDraftError('');
     setChildEditorOpen(true);
 
     if (childConfig?.iconKind === 'custom' && childConfig.iconCustomDataUrl) {
@@ -1011,7 +924,6 @@ export function PlatformLayoutModal({
     setChildEditorOpen(false);
     setChildEditorGroupId(null);
     setChildEditorPlatformId(null);
-    setChildDraftError('');
   };
 
   const handleGroupDraftPlatformsToggle = (platformId: PlatformId, checked: boolean) => {
@@ -1024,15 +936,15 @@ export function PlatformLayoutModal({
   const handleSaveGroup = () => {
     const name = groupDraftName.trim();
     if (!name) {
-      setGroupDraftError(t('platformLayout.groupNameRequired', '请输入分组名称'));
+      groupValidation.report('name', t('platformLayout.groupNameRequired'));
       return;
     }
     if (groupDraftPlatformIds.length === 0 || !groupDraftDefaultPlatformId) {
-      setGroupDraftError(t('platformLayout.groupChildrenRequired', '至少选择一个子平台'));
+      groupValidation.report('children', t('platformLayout.groupChildrenRequired'));
       return;
     }
     if (groupDraftIconKind === 'custom' && !groupDraftIconCustomDataUrl.trim()) {
-      setGroupDraftError(t('platformLayout.groupCustomIconRequired', '请上传自定义图标'));
+      groupValidation.report('icon', t('platformLayout.groupCustomIconRequired'));
       return;
     }
 
@@ -1078,7 +990,8 @@ export function PlatformLayoutModal({
     if (!confirmAction) return;
     if (confirmAction.kind === 'reset') {
       resetPlatformLayout();
-      if (savedClassicSections) saveClassicSections(null);
+      // Reset produces the same group defaults used on a clean installation.
+      savePins(usePlatformLayoutStore.getState().sidebarPlatformIds);
     } else if (confirmAction.kind === 'deleteGroup') {
       removePlatformGroup(confirmAction.groupId);
       closeGroupEditor();
@@ -1097,11 +1010,11 @@ export function PlatformLayoutModal({
 
     const name = childDraftName.trim();
     if (!name) {
-      setChildDraftError(t('platformLayout.groupNameRequired', '请输入分组名称'));
+      childValidation.report('name', t('platformLayout.groupNameRequired'));
       return;
     }
     if (childDraftIconKind === 'custom' && !childDraftIconCustomDataUrl.trim()) {
-      setChildDraftError(t('platformLayout.groupCustomIconRequired', '请上传自定义图标'));
+      childValidation.report('icon', t('platformLayout.groupCustomIconRequired'));
       return;
     }
 
@@ -1217,10 +1130,11 @@ export function PlatformLayoutModal({
   if (!open) return null;
 
   return (
+    <>
     <div className="modal-overlay">
-      <div className="modal modal-lg" onClick={(event) => event.stopPropagation()}>
+      <DialogSurface onDismiss={sorting ? undefined : onClose} aria-labelledby="platform-layout-title" className="modal modal-lg" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
-          <h2>{t('platformLayout.title', '平台布局')}</h2>
+          <h2 id="platform-layout-title">{t('platformLayout.title', '平台布局')}</h2>
           <button className="modal-close" onClick={onClose} aria-label={t('common.close', '关闭')}>
             <X />
           </button>
@@ -1236,9 +1150,9 @@ export function PlatformLayoutModal({
             </div>
           )}
           <div className="platform-layout-summary">
-            {!isClassicSidebar && <span>
+            <span>
               {t('platformLayout.sidebarSelectedUnlimited', { count: sidebarSelectedCount })}
-            </span>}
+            </span>
             <div className="platform-layout-summary-actions">
               <button className="btn btn-secondary" onClick={openCreateGroupEditor}>
                 <Plus size={14} />
@@ -1250,14 +1164,9 @@ export function PlatformLayoutModal({
             </div>
           </div>
 
-          <div className="platform-layout-tip">
-            {isClassicSidebar
-              ? classicSidebarHint
-              : t('platformLayout.tipWithGroupsUnlimited')}
-          </div>
-
-          {classicSaveError && (
-            <div ref={classicSaveErrorRef} className="platform-layout-group-error" role="alert">{classicSaveError}</div>
+          <div className="workspace-layout-note">{t('workspaceUi.layoutHint')}</div>
+          {pinSaveError && (
+            <div ref={pinSaveErrorRef} className="platform-layout-group-error" role="alert">{pinSaveError}</div>
           )}
 
           {customIconStorageFailed && (
@@ -1291,14 +1200,12 @@ export function PlatformLayoutModal({
               </div>
               <div className="platform-layout-bulk-cell">
                 <label className="platform-layout-bulk-toggle">
-                  {!isClassicSidebar && (
                     <input
                       type="checkbox"
                       checked={sidebarBulkEnabled}
                       onChange={() => handleBulkSidebar(!sidebarBulkEnabled)}
                     />
-                  )}
-                  <span>{t('platformLayout.sidebarToggle', '侧边栏')}</span>
+                  <span>{t('workspaceUi.pinned')}</span>
                 </label>
               </div>
               <div className="platform-layout-bulk-cell">
@@ -1308,7 +1215,7 @@ export function PlatformLayoutModal({
                     checked={dashboardBulkEnabled}
                     onChange={() => handleBulkDashboard(!dashboardBulkEnabled)}
                   />
-                  <span>{t('platformLayout.dashboardToggle', '仪表盘')}</span>
+                  <span>{t('workspaceUi.home', '工作台')}</span>
                 </label>
               </div>
               <div className="platform-layout-bulk-cell">
@@ -1326,61 +1233,12 @@ export function PlatformLayoutModal({
           </div>
 
           <SortableLayoutList
-            items={isClassicSidebar ? [...classicSections.sidebar, ...classicSections.more] : entries.map(({ id }) => id)}
-            dropTargets={isClassicSidebar ? {
-              [SIDEBAR_DROP_TARGET]: classicSidebarTitle,
-              ...(!classicSidebarFull ? { [SIDEBAR_END_DROP_TARGET]: sidebarEndLabel } : {}),
-            } : undefined}
+            items={entries.map(({ id }) => id)}
             className="platform-layout-list"
             onSortingChange={setSorting}
             onReorder={reorderEntries}
           >
-            {rows.map((entry) => {
-              if (typeof entry === 'string') {
-                if (entry === SIDEBAR_END_DROP_TARGET) {
-                  return (
-                    <SortableLayoutDropTarget key={entry} id={entry} className="platform-layout-sidebar-slot">
-                      {sidebarEndLabel}
-                    </SortableLayoutDropTarget>
-                  );
-                }
-                return (
-                  <SortableLayoutDropTarget key={entry} id={entry} className="platform-layout-section-title">
-                    <h3>{classicSidebarTitle}</h3>
-                  </SortableLayoutDropTarget>
-                );
-              }
-              if (entry.type === 'shortcut' && entry.group && entry.defaultPlatformId) {
-                const icon = resolveGroupChildIcon(entry.group, entry.defaultPlatformId);
-                const disabled = isSidebarToggleDisabled(entry.id);
-                return (
-                  <SortableLayoutItem key={entry.id} id={entry.id} className="platform-layout-entry">
-                    {(handle) => (
-                      <div className="platform-layout-row is-platform-shortcut">
-                        <div className="platform-layout-main">
-                          <button type="button" className="platform-layout-drag-trigger" {...handle}
-                            aria-label={t('platformLayout.dragHandleLabel')}>
-                            <GripVertical size={14} className="drag-handle" />
-                          </button>
-                          <div className="platform-layout-icon">
-                            {icon.iconKind === 'custom' && icon.iconCustomDataUrl
-                              ? <img src={icon.iconCustomDataUrl} alt="" className="platform-layout-group-icon" width={18} height={18} />
-                              : renderPlatformIcon(icon.iconPlatformId, 18)}
-                          </div>
-                          <span className="platform-layout-name" title={`${entry.group!.name} · ${entry.label}`}>{entry.label}</span>
-                        </div>
-                        <div className="platform-layout-shortcut-controls">
-                          <label className="platform-layout-toggle" title={disabled ? classicSidebarHint : undefined}>
-                            <input type="checkbox" checked={isSidebarEntrySelected(entry.id)} disabled={disabled}
-                              onChange={(event) => setSidebarSelection(entry.id, event.target.checked)} />
-                            <span>{t('platformLayout.sidebarToggle')}</span>
-                          </label>
-                        </div>
-                      </div>
-                    )}
-                  </SortableLayoutItem>
-                );
-              }
+            {entries.map((entry) => {
               const isApiRelayEntry = entry.type === 'api-relay';
               const selected = isSidebarEntrySelected(entry.id);
               const isGroup = entry.type === 'group' && !!entry.group;
@@ -1408,7 +1266,6 @@ export function PlatformLayoutModal({
                 <SortableLayoutItem
                   key={entry.id}
                   id={entry.id}
-                  disabled={isClassicSidebar && isApiRelayEntry}
                   className={`platform-layout-entry ${entry.type === 'group' ? 'is-group-entry' : ''}`}
                 >
                   {(handle) => <>
@@ -1425,7 +1282,6 @@ export function PlatformLayoutModal({
                         type="button"
                         className="platform-layout-drag-trigger"
                         {...handle}
-                        disabled={isClassicSidebar && isApiRelayEntry}
                         onClick={(event) => event.stopPropagation()}
                         aria-label={t('platformLayout.dragHandleLabel', '拖拽排序')}
                       >
@@ -1436,6 +1292,7 @@ export function PlatformLayoutModal({
                         <button
                           type="button"
                           className="platform-layout-expand-trigger"
+                          aria-expanded={groupExpanded}
                           onClick={(event) => {
                             event.stopPropagation();
                             toggleGroupExpanded(groupId);
@@ -1447,17 +1304,6 @@ export function PlatformLayoutModal({
                           }
                         >
                           {groupExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        </button>
-                      )}
-
-                      {isApiRelayEntry && (
-                        <button
-                          type="button"
-                          className="platform-layout-expand-trigger"
-                          disabled
-                          aria-label={t('platformLayout.expandChildren', '展开子级')}
-                        >
-                          <ChevronRight size={14} />
                         </button>
                       )}
 
@@ -1477,6 +1323,7 @@ export function PlatformLayoutModal({
                       </div>
                       <span
                         className="platform-layout-name"
+                        title={entry.label}
                         onDoubleClick={(event) => {
                           event.stopPropagation();
                           if (entry.group) {
@@ -1535,14 +1382,13 @@ export function PlatformLayoutModal({
                         </label>
                       )}
 
-                      <label className="platform-layout-toggle" title={isSidebarToggleDisabled(entry.id) ? classicSidebarHint : undefined}>
+                      <label className="platform-layout-toggle">
                         <input
                           type="checkbox"
                           checked={selected}
-                          disabled={isSidebarToggleDisabled(entry.id)}
                           onChange={(event) => setSidebarSelection(entry.id, event.target.checked)}
                         />
-                        <span>{t('platformLayout.sidebarToggle', '侧边栏显示')}</span>
+                        <span>{t('workspaceUi.pinned')}</span>
                       </label>
 
                       <label className="platform-layout-toggle">
@@ -1557,7 +1403,7 @@ export function PlatformLayoutModal({
                             setHiddenEntry(entry.id as PlatformLayoutEntryId, !event.target.checked);
                           }}
                         />
-                        <span>{t('platformLayout.dashboardToggle', '仪表盘显示')}</span>
+                        <span>{t('workspaceUi.home', '工作台')}</span>
                       </label>
 
                       <label
@@ -1585,16 +1431,6 @@ export function PlatformLayoutModal({
                           type="button"
                           className="action-btn"
                           onClick={() => openEditGroupEditor(entry.group!)}
-                          title={t('platformLayout.editGroup', '编辑')}
-                          aria-label={t('platformLayout.editGroup', '编辑')}
-                        >
-                          <Pencil size={13} />
-                        </button>
-                      ) : isApiRelayEntry ? (
-                        <button
-                          type="button"
-                          className="action-btn"
-                          disabled
                           title={t('platformLayout.editGroup', '编辑')}
                           aria-label={t('platformLayout.editGroup', '编辑')}
                         >
@@ -1675,7 +1511,10 @@ export function PlatformLayoutModal({
                           const group = entry.group!;
                           const from = group.platformIds.findIndex((id) => id === activeId);
                           const to = group.platformIds.findIndex((id) => id === overId);
-                          if (from >= 0 && to >= 0) reorderGroupPlatforms(group.id, from, to);
+                          if (from >= 0 && to >= 0 && from !== to) {
+                            savePins(moveLayoutPins(pins, group.platformIds.map(id => [id]), from, to));
+                            reorderGroupPlatforms(group.id, from, to);
+                          }
                         }}
                       >
                       {entry.platformIds.map((platformId) => {
@@ -1719,6 +1558,7 @@ export function PlatformLayoutModal({
                               </div>
                               <span
                                 className="platform-layout-child-name"
+                                title={childName}
                                 onDoubleClick={() => openEditChildEditor(entry.group!, platformId)}
                               >
                                 {childName}
@@ -1739,14 +1579,13 @@ export function PlatformLayoutModal({
                                 />
                                 <span>{t('platformLayout.enabledToggle', '启用')}</span>
                               </label>
-                              <label className="platform-layout-toggle" title={isSidebarToggleDisabled(childEntryId) ? classicSidebarHint : undefined}>
+                              <label className="platform-layout-toggle">
                                 <input
                                   type="checkbox"
                                   checked={childSidebarSelected}
-                                  disabled={isSidebarToggleDisabled(childEntryId)}
                                   onChange={(event) => setSidebarSelection(childEntryId, event.target.checked)}
                                 />
-                                <span>{t('platformLayout.sidebarToggle', '侧边栏显示')}</span>
+                                <span>{t('workspaceUi.pinned')}</span>
                               </label>
                               <label className="platform-layout-toggle">
                                 <input
@@ -1805,257 +1644,232 @@ export function PlatformLayoutModal({
             })}
           </SortableLayoutList>
         </div>
-
-        {groupEditorOpen && (
-          <div className="platform-layout-group-editor-overlay">
-            <div className="platform-layout-group-editor-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="platform-layout-group-editor-header">
-                <span>
-                  {editingGroupId
-                    ? t('platformLayout.editGroup', '编辑分组')
-                    : t('platformLayout.addGroup', '新建分组')}
-                </span>
-                <button
-                  type="button"
-                  className="platform-layout-group-editor-close"
-                  onClick={closeGroupEditor}
-                  aria-label={t('common.close', '关闭')}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="platform-layout-group-editor-grid">
-                <label className="platform-layout-group-field">
-                  <span>{t('platformLayout.groupName', '分组名称')}</span>
-                  <input
-                    type="text"
-                    value={groupDraftName}
-                    onChange={(event) => setGroupDraftName(event.target.value)}
-                    placeholder={t('platformLayout.groupNamePlaceholder', '例如：CodeBuddy 套件')}
-                  />
-                </label>
-
-                <div className="platform-layout-group-field">
-                  <span>{t('platformLayout.groupIcon', '分组图标')}</span>
-                  <IconSelector
-                    customIcons={customIcons}
-                    iconKind={groupDraftIconKind}
-                    iconPlatformId={groupDraftIconPlatformId}
-                    iconCustomDataUrl={groupDraftIconCustomDataUrl}
-                    onSelectPlatform={(platformId) => {
-                      setGroupDraftIconKind('platform');
-                      setGroupDraftIconPlatformId(platformId);
-                      setGroupDraftIconCustomDataUrl('');
-                    }}
-                    onSelectCustom={(dataUrl) => {
-                      setGroupDraftIconKind('custom');
-                      setGroupDraftIconCustomDataUrl(dataUrl);
-                    }}
-                    onUploadCustom={(dataUrl, fileName) => {
-                      upsertCustomIcon(dataUrl, fileName);
-                    }}
-                    onDeleteCustom={removeCustomIcon}
-                  />
-                </div>
-
-                <div className="platform-layout-group-field full-width">
-                  <span>{t('platformLayout.groupChildren', '子级平台')}</span>
-                  <div className="platform-layout-group-children-picker">
-                    {MENU_VISIBLE_PLATFORM_IDS.map((platformId) => {
-                      const checked = groupDraftPlatformIds.includes(platformId);
-                      return (
-                        <label
-                          key={`group-draft-${platformId}`}
-                          className="platform-layout-child-picker-item"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(event) =>
-                              handleGroupDraftPlatformsToggle(platformId, event.target.checked)
-                            }
-                          />
-                          <span className="platform-layout-child-picker-icon">
-                            {renderPlatformIcon(platformId, 14)}
-                          </span>
-                          <span>{getPlatformLabel(platformId, t)}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="platform-layout-group-field">
-                  <span>{t('platformLayout.groupDefault', '默认平台')}</span>
-                  <SingleSelectDropdown
-                    value={groupDraftDefaultPlatformId}
-                    options={groupDraftPlatformIds.map((platformId) => ({
-                      value: platformId,
-                      label: getPlatformLabel(platformId, t),
-                    }))}
-                    onChange={(nextValue) => setGroupDraftDefaultPlatformId(nextValue as PlatformId)}
-                    disabled={groupDraftPlatformIds.length === 0}
-                    ariaLabel={t('platformLayout.groupDefault', '默认平台')}
-                    menuMaxHeight={240}
-                  />
-                </div>
-              </div>
-
-              {groupDraftError && <div className="platform-layout-group-error">{groupDraftError}</div>}
-
-              <div className="platform-layout-group-editor-actions">
-                {editingGroupId && (
-                  <button type="button" className="btn btn-danger" onClick={handleDeleteGroup}>
-                    <Trash2 size={14} />
-                    <span>{t('platformLayout.deleteGroup', '删除分组')}</span>
-                  </button>
-                )}
-                <div className="platform-layout-group-editor-actions-right">
-                  <button type="button" className="btn btn-secondary" onClick={closeGroupEditor}>
-                    {t('common.cancel', '取消')}
-                  </button>
-                  <button type="button" className="btn btn-primary" onClick={handleSaveGroup}>
-                    {t('common.save', '保存')}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {childEditorOpen && childEditorGroupId && childEditorPlatformId && (
-          <div className="platform-layout-group-editor-overlay">
-            <div className="platform-layout-group-editor-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="platform-layout-group-editor-header">
-                <span>{t('platformLayout.editChildPlatform', '编辑子级平台')}</span>
-                <button
-                  type="button"
-                  className="platform-layout-group-editor-close"
-                  onClick={closeChildEditor}
-                  aria-label={t('common.close', '关闭')}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="platform-layout-group-editor-grid">
-                <label className="platform-layout-group-field">
-                  <span>{t('platformLayout.groupName', '分组名称')}</span>
-                  <input
-                    type="text"
-                    value={childDraftName}
-                    onChange={(event) => setChildDraftName(event.target.value)}
-                  />
-                </label>
-
-                <div className="platform-layout-group-field">
-                  <span>{t('platformLayout.groupIcon', '分组图标')}</span>
-                  <IconSelector
-                    customIcons={customIcons}
-                    iconKind={childDraftIconKind}
-                    iconPlatformId={childDraftIconPlatformId}
-                    iconCustomDataUrl={childDraftIconCustomDataUrl}
-                    onSelectPlatform={(platformId) => {
-                      setChildDraftIconKind('platform');
-                      setChildDraftIconPlatformId(platformId);
-                      setChildDraftIconCustomDataUrl('');
-                    }}
-                    onSelectCustom={(dataUrl) => {
-                      setChildDraftIconKind('custom');
-                      setChildDraftIconCustomDataUrl(dataUrl);
-                    }}
-                    onUploadCustom={(dataUrl, fileName) => {
-                      upsertCustomIcon(dataUrl, fileName);
-                    }}
-                    onDeleteCustom={removeCustomIcon}
-                  />
-                </div>
-
-                <label className="platform-layout-group-field full-width">
-                  <span>{t('platformLayout.groupDefault', '默认平台')}</span>
-                  <label className="platform-layout-toggle">
-                    <input
-                      type="checkbox"
-                      checked={childDraftSetDefault}
-                      onChange={(event) => setChildDraftSetDefault(event.target.checked)}
-                    />
-                    <span>{t('platformLayout.setAsDefaultInGroup', '设为分组内默认平台')}</span>
-                  </label>
-                </label>
-              </div>
-
-              {childDraftError && <div className="platform-layout-group-error">{childDraftError}</div>}
-
-              <div className="platform-layout-group-editor-actions">
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={handleRemoveChildFromGroup}
-                  disabled={(platformGroups.find((item) => item.id === childEditorGroupId)?.platformIds.length ?? 0) <= 1}
-                  title={
-                    (platformGroups.find((item) => item.id === childEditorGroupId)?.platformIds.length ?? 0) <= 1
-                      ? t('platformLayout.groupChildrenRequired', '至少选择一个子平台')
-                      : t('platformLayout.removeFromGroup', '移出分组')
-                  }
-                >
-                  <Trash2 size={14} />
-                  <span>{t('platformLayout.removeFromGroup', '移出分组')}</span>
-                </button>
-                <div className="platform-layout-group-editor-actions-right">
-                  <button type="button" className="btn btn-secondary" onClick={closeChildEditor}>
-                    {t('common.cancel', '取消')}
-                  </button>
-                  <button type="button" className="btn btn-primary" onClick={handleSaveChild}>
-                    {t('common.save', '保存')}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {confirmAction && (
-          <div className="platform-layout-group-editor-overlay">
-            <div className="platform-layout-group-editor-modal platform-layout-confirm-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="platform-layout-group-editor-header">
-                <span>
-                  {confirmAction.kind === 'reset'
-                    ? t('platformLayout.reset', '恢复默认')
-                    : t('platformLayout.deleteGroup', '删除分组')}
-                </span>
-                <button
-                  type="button"
-                  className="platform-layout-group-editor-close"
-                  onClick={() => setConfirmAction(null)}
-                  aria-label={t('common.close', '关闭')}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <p className="platform-layout-confirm-desc">
-                {confirmAction.kind === 'reset'
-                  ? t('platformLayout.confirmResetDesc', '恢复默认将清空自定义分组与排序设置，确定继续吗？')
-                  : t('platformLayout.confirmDeleteGroupDesc', '确定删除分组「{{name}}」？组内平台将恢复为独立显示。', {
-                      name: confirmAction.groupName,
-                    })}
-              </p>
-              <div className="platform-layout-group-editor-actions">
-                <div className="platform-layout-group-editor-actions-right">
-                  <button type="button" className="btn btn-secondary" onClick={() => setConfirmAction(null)}>
-                    {t('common.cancel', '取消')}
-                  </button>
-                  <button type="button" className="btn btn-danger" onClick={handleConfirmAction}>
-                    {confirmAction.kind === 'reset'
-                      ? t('platformLayout.reset', '恢复默认')
-                      : t('platformLayout.deleteGroup', '删除分组')}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      </DialogSurface>
     </div>
+
+    {groupEditorOpen && (
+      <div className="modal-overlay platform-layout-group-editor-overlay">
+        <DialogFrame className="modal platform-layout-group-editor-modal"
+          title={editingGroupId ? t('platformLayout.editGroup') : t('platformLayout.addGroup')}
+          onClose={closeGroupEditor}>
+          <div className="modal-body platform-layout-group-editor-grid" ref={groupValidation.dialog}
+            onChangeCapture={groupValidation.clear}>
+            <label className="platform-layout-group-field" data-dialog-field="name">
+              <span>{t('platformLayout.groupName', '分组名称')}</span>
+              <input
+                type="text"
+                aria-invalid={groupValidation.invalid('name')}
+                aria-describedby={groupValidation.description('name')}
+                value={groupDraftName}
+                onChange={(event) => setGroupDraftName(event.target.value)}
+                placeholder={t('platformLayout.groupNamePlaceholder', '例如：CodeBuddy 套件')}
+              />
+              {groupValidation.message('name')}
+            </label>
+
+            <div className="platform-layout-group-field" data-dialog-field="icon">
+              <span>{t('platformLayout.groupIcon', '分组图标')}</span>
+              {groupValidation.message('icon')}
+              <IconSelector
+                customIcons={customIcons}
+                iconKind={groupDraftIconKind}
+                iconPlatformId={groupDraftIconPlatformId}
+                iconCustomDataUrl={groupDraftIconCustomDataUrl}
+                onSelectPlatform={(platformId) => {
+                  groupValidation.clear();
+                  setGroupDraftIconKind('platform');
+                  setGroupDraftIconPlatformId(platformId);
+                  setGroupDraftIconCustomDataUrl('');
+                }}
+                onSelectCustom={(dataUrl) => {
+                  groupValidation.clear();
+                  setGroupDraftIconKind('custom');
+                  setGroupDraftIconCustomDataUrl(dataUrl);
+                }}
+                onUploadCustom={(dataUrl, fileName) => {
+                  upsertCustomIcon(dataUrl, fileName);
+                }}
+                onDeleteCustom={removeCustomIcon}
+              />
+            </div>
+
+            <div className="platform-layout-group-field full-width" data-dialog-field="children">
+              <span>{t('platformLayout.groupChildren', '子级平台')}</span>
+              {groupValidation.message('children')}
+              <div className="platform-layout-group-children-picker">
+                {MENU_VISIBLE_PLATFORM_IDS.map((platformId) => {
+                  const checked = groupDraftPlatformIds.includes(platformId);
+                  return (
+                    <label
+                      key={`group-draft-${platformId}`}
+                      className="platform-layout-child-picker-item"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) =>
+                          handleGroupDraftPlatformsToggle(platformId, event.target.checked)
+                        }
+                      />
+                      <span className="platform-layout-child-picker-icon">
+                        {renderPlatformIcon(platformId, 14)}
+                      </span>
+                      <span title={getPlatformLabel(platformId, t)}>{getPlatformLabel(platformId, t)}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="platform-layout-group-field">
+              <span>{t('platformLayout.groupDefault', '默认平台')}</span>
+              <SingleSelectDropdown
+                value={groupDraftDefaultPlatformId}
+                options={groupDraftPlatformIds.map((platformId) => ({
+                  value: platformId,
+                  label: getPlatformLabel(platformId, t),
+                }))}
+                onChange={(nextValue) => setGroupDraftDefaultPlatformId(nextValue as PlatformId)}
+                disabled={groupDraftPlatformIds.length === 0}
+                ariaLabel={t('platformLayout.groupDefault', '默认平台')}
+                menuMaxHeight={240}
+              />
+            </div>
+          </div>
+
+          <div className="modal-footer platform-layout-group-editor-actions">
+            {editingGroupId && (
+              <button type="button" className="btn btn-danger" onClick={handleDeleteGroup}>
+                <Trash2 size={14} />
+                <span>{t('platformLayout.deleteGroup', '删除分组')}</span>
+              </button>
+            )}
+            <div className="platform-layout-group-editor-actions-right">
+              <button type="button" className="btn btn-secondary" onClick={closeGroupEditor}>
+                {t('common.cancel', '取消')}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleSaveGroup}>
+                {t('common.save', '保存')}
+              </button>
+            </div>
+          </div>
+        </DialogFrame>
+      </div>
+    )}
+
+    {childEditorOpen && childEditorGroupId && childEditorPlatformId && (
+      <div className="modal-overlay platform-layout-group-editor-overlay">
+        <DialogFrame className="modal platform-layout-group-editor-modal"
+          title={t('platformLayout.editChildPlatform')}
+          onClose={closeChildEditor}>
+          <div className="modal-body platform-layout-group-editor-grid" ref={childValidation.dialog}
+            onChangeCapture={childValidation.clear}>
+            <label className="platform-layout-group-field" data-dialog-field="name">
+              <span>{t('platformLayout.groupName', '分组名称')}</span>
+              <input
+                type="text"
+                aria-invalid={childValidation.invalid('name')}
+                aria-describedby={childValidation.description('name')}
+                value={childDraftName}
+                onChange={(event) => setChildDraftName(event.target.value)}
+              />
+              {childValidation.message('name')}
+            </label>
+
+            <div className="platform-layout-group-field" data-dialog-field="icon">
+              <span>{t('platformLayout.groupIcon', '分组图标')}</span>
+              {childValidation.message('icon')}
+              <IconSelector
+                customIcons={customIcons}
+                iconKind={childDraftIconKind}
+                iconPlatformId={childDraftIconPlatformId}
+                iconCustomDataUrl={childDraftIconCustomDataUrl}
+                onSelectPlatform={(platformId) => {
+                  childValidation.clear();
+                  setChildDraftIconKind('platform');
+                  setChildDraftIconPlatformId(platformId);
+                  setChildDraftIconCustomDataUrl('');
+                }}
+                onSelectCustom={(dataUrl) => {
+                  childValidation.clear();
+                  setChildDraftIconKind('custom');
+                  setChildDraftIconCustomDataUrl(dataUrl);
+                }}
+                onUploadCustom={(dataUrl, fileName) => {
+                  upsertCustomIcon(dataUrl, fileName);
+                }}
+                onDeleteCustom={removeCustomIcon}
+              />
+            </div>
+
+            <div className="platform-layout-group-field full-width">
+              <span>{t('platformLayout.groupDefault', '默认平台')}</span>
+              <label className="platform-layout-toggle">
+                <input
+                  type="checkbox"
+                  checked={childDraftSetDefault}
+                  onChange={(event) => setChildDraftSetDefault(event.target.checked)}
+                />
+                <span>{t('platformLayout.setAsDefaultInGroup', '设为分组内默认平台')}</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="modal-footer platform-layout-group-editor-actions">
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={handleRemoveChildFromGroup}
+              disabled={(platformGroups.find((item) => item.id === childEditorGroupId)?.platformIds.length ?? 0) <= 1}
+              title={
+                (platformGroups.find((item) => item.id === childEditorGroupId)?.platformIds.length ?? 0) <= 1
+                  ? t('platformLayout.groupChildrenRequired', '至少选择一个子平台')
+                  : t('platformLayout.removeFromGroup', '移出分组')
+              }
+            >
+              <Trash2 size={14} />
+              <span>{t('platformLayout.removeFromGroup', '移出分组')}</span>
+            </button>
+            <div className="platform-layout-group-editor-actions-right">
+              <button type="button" className="btn btn-secondary" onClick={closeChildEditor}>
+                {t('common.cancel', '取消')}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleSaveChild}>
+                {t('common.save', '保存')}
+              </button>
+            </div>
+          </div>
+        </DialogFrame>
+      </div>
+    )}
+
+    {confirmAction && (
+      <div className="modal-overlay platform-layout-group-editor-overlay">
+        <DialogFrame className="modal platform-layout-confirm-modal"
+          title={confirmAction.kind === 'reset' ? t('platformLayout.reset') : t('platformLayout.deleteGroup')}
+          onClose={() => setConfirmAction(null)}>
+          <p className="modal-body platform-layout-confirm-desc">
+            {confirmAction.kind === 'reset'
+              ? t('platformLayout.confirmResetDesc', '恢复默认将清空自定义分组与排序设置，确定继续吗？')
+              : t('platformLayout.confirmDeleteGroupDesc', '确定删除分组「{{name}}」？组内平台将恢复为独立显示。', {
+                  name: confirmAction.groupName,
+                })}
+          </p>
+          <div className="modal-footer platform-layout-group-editor-actions">
+            <div className="platform-layout-group-editor-actions-right">
+              <button type="button" className="btn btn-secondary" onClick={() => setConfirmAction(null)}>
+                {t('common.cancel', '取消')}
+              </button>
+              <button type="button" className="btn btn-danger" onClick={handleConfirmAction}>
+                {confirmAction.kind === 'reset'
+                  ? t('platformLayout.reset', '恢复默认')
+                  : t('platformLayout.deleteGroup', '删除分组')}
+              </button>
+            </div>
+          </div>
+        </DialogFrame>
+      </div>
+    )}
+    </>
   );
 }

@@ -41,6 +41,26 @@ pub(super) fn empty_completion(event: &Value) -> bool {
 pub(super) const CODE: &str = "empty_response_output";
 pub(super) const MESSAGE: &str = "Upstream completed without a visible answer or tool call";
 
+// Called only after empty_completion confirms a completed upstream response.
+// Copy counters explicitly so private provider extensions never enter errors.
+pub(super) fn empty_output_error(event: &Value) -> Value {
+    let mut error = json!({"code":CODE,"message":MESSAGE,"status":502,
+        "upstream_status":"completed"});
+    if let Some(kind @ ("response.completed" | "response.done")) = event["type"].as_str() {
+        error["upstream_event"] = json!(kind);
+    }
+    let usage = &event.get("response").unwrap_or(event)["usage"];
+    for key in ["input_tokens", "output_tokens", "total_tokens"] {
+        if let Some(count) = usage[key].as_u64() {
+            error["upstream_usage"][key] = json!(count);
+        }
+    }
+    if let Some(count) = usage["output_tokens_details"]["reasoning_tokens"].as_u64() {
+        error["upstream_usage"]["output_tokens_details"]["reasoning_tokens"] = json!(count);
+    }
+    error
+}
+
 impl ResponseObservation {
     // Run after the pre-output retry decision. Reasoning may have incurred
     // usage, so never turn this failure into an automatic replay.
@@ -68,6 +88,7 @@ impl ResponseObservation {
                 "response.function_call_arguments.delta" | "response.custom_tool_call_input.delta",
             ) => true,
             Some("response.completed" | "response.done") if empty_completion(event) => {
+                let error = empty_output_error(event);
                 event["type"] = json!("response.failed");
                 let response = if event["response"].is_object() {
                     &mut event["response"]
@@ -75,7 +96,7 @@ impl ResponseObservation {
                     event
                 };
                 response["status"] = json!("failed");
-                response["error"] = json!({"code":CODE,"message":MESSAGE,"status":502});
+                response["error"] = error;
                 return true;
             }
             _ => false,
@@ -94,6 +115,23 @@ mod tests {
     }
 
     #[test]
+    fn empty_output_diagnostics_only_copy_known_counts_and_terminal_fields() {
+        let event = json!({"type":"response.done","response":{"status":"completed",
+            "usage":{"input_tokens":0,"output_tokens":271,"total_tokens":"private",
+                "output_tokens_details":{"reasoning_tokens":265,"extra":"private"},
+                "provider_data":"private"}}});
+        let error = empty_output_error(&event);
+        assert_eq!(error["upstream_event"], "response.done");
+        assert_eq!(error["upstream_status"], "completed");
+        assert_eq!(error["upstream_usage"], json!({"input_tokens":0,"output_tokens":271,
+            "output_tokens_details":{"reasoning_tokens":265}}));
+        let bare = empty_output_error(&event["response"]);
+        assert_eq!(bare["upstream_usage"], error["upstream_usage"]);
+        assert!(bare.get("upstream_event").is_none());
+        assert!(empty_output_error(&json!({"status":"completed"})).get("upstream_usage").is_none());
+    }
+
+    #[test]
     fn reasoning_only_reports_failure_with_actual_usage() {
         let mut event = end(json!([{"type":"reasoning","summary":[{"text":"summary"}]},
             {"type":"message","content":[{"type":"output_text","text":" "}]}]));
@@ -104,6 +142,8 @@ mod tests {
         assert_eq!(observed.usage.unwrap()["output_tokens"], 14);
         assert_eq!(observed.http_status, Some(502));
         assert_eq!(event["response"]["error"]["code"], CODE);
+        assert_eq!(event["response"]["error"]["upstream_event"], "response.completed");
+        assert_eq!(event["response"]["error"]["upstream_usage"]["output_tokens"], 14);
     }
 
     #[test]

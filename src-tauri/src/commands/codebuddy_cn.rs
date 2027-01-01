@@ -16,13 +16,17 @@ pub async fn list_codebuddy_cn_accounts() -> Result<Vec<CodebuddyAccount>, Strin
 }
 
 #[tauri::command]
-pub fn delete_codebuddy_cn_account(account_id: String) -> Result<(), String> {
-    codebuddy_cn_account::remove_account(&account_id)
+pub async fn delete_codebuddy_cn_account(account_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || codebuddy_cn_account::remove_account(&account_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub fn delete_codebuddy_cn_accounts(account_ids: Vec<String>) -> Result<(), String> {
-    codebuddy_cn_account::remove_accounts(&account_ids)
+pub async fn delete_codebuddy_cn_accounts(account_ids: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || codebuddy_cn_account::remove_accounts(&account_ids))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -109,8 +113,16 @@ pub async fn import_codebuddy_cn_from_local(
 }
 
 #[tauri::command]
-pub fn export_codebuddy_cn_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    codebuddy_cn_account::export_accounts(&account_ids)
+pub async fn export_codebuddy_cn_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        codebuddy_cn_account::export_accounts(&account_ids)?
+            .response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -197,6 +209,7 @@ pub async fn codebuddy_cn_oauth_login_start() -> Result<CodebuddyOAuthStartRespo
 pub async fn codebuddy_cn_oauth_login_complete(
     app: AppHandle,
     login_id: String,
+    reauth_account_id: Option<String>,
 ) -> Result<CodebuddyAccount, String> {
     logger::log_info(&format!(
         "CodeBuddy CN OAuth complete 命令触发: login_id={}",
@@ -205,8 +218,11 @@ pub async fn codebuddy_cn_oauth_login_complete(
 
     let result: Result<CodebuddyAccount, String> = async {
         let payload = codebuddy_cn_oauth::complete_login(&login_id).await?;
-        let account = codebuddy_cn_account::upsert_account(payload)?;
-        Ok(account)
+        tokio::task::spawn_blocking(move || {
+            codebuddy_cn_account::upsert_account_with_target(payload, reauth_account_id.as_deref())
+        })
+        .await
+        .map_err(|error| error.to_string())?
     }
     .await;
 

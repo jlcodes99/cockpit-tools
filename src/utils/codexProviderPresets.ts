@@ -293,7 +293,14 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
   },
   {
     id: "volcengine_agentplan",
-    name: "火山Agentplan",
+    name: "火山 Agent Plan",
+    baseUrls: ["https://ark.cn-beijing.volces.com/api/plan/v3"],
+    modelCatalog: defaultModels["https://ark.cn-beijing.volces.com/api/plan/v3"],
+    website: "https://ark.volcengine.com/region:cn-beijing/subscription/agent-plan",
+  },
+  {
+    id: "volcengine_codingplan",
+    name: "火山 Coding Plan",
     baseUrls: ["https://ark.cn-beijing.volces.com/api/coding/v3"],
     modelCatalog: defaultModels["https://ark.cn-beijing.volces.com/api/coding/v3"],
     website: "https://www.volcengine.com/product/ark",
@@ -455,6 +462,7 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     baseUrls: ["https://aigrow.gg/v1"],
     modelCatalog: [
       "gpt-6.2-sol",
+      "gpt-6.3-astra",
       "gpt-6.2-astra",
       "gpt-6-astra",
       "gpt-6.1-sol",

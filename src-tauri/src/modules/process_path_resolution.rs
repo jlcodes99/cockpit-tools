@@ -661,34 +661,44 @@ fn is_linux_executable_file(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn resolve_linux_antigravity_exec_path(path: &Path) -> Result<std::path::PathBuf, String> {
+fn resolve_linux_exec_in_dir(
+    path: &Path,
+    dir_candidates: &[&str],
+    label: &str,
+) -> Result<std::path::PathBuf, String> {
     if path.is_file() {
-        if is_linux_executable_file(path) {
-            return Ok(path.to_path_buf());
-        }
-        return Err(format!(
-            "Linux Antigravity executable is not executable: {}",
-            path.display()
-        ));
+        return is_linux_executable_file(path)
+            .then(|| path.to_path_buf())
+            .ok_or_else(|| format!("Linux {label} executable is not executable: {}", path.display()));
     }
-
     if path.is_dir() {
-        for relative in ["antigravity-ide", "bin/antigravity-ide"] {
-            let candidate = path.join(relative);
-            if is_linux_executable_file(&candidate) {
-                return Ok(candidate);
-            }
-        }
-        return Err(format!(
-            "Linux Antigravity install directory does not contain an executable antigravity-ide or bin/antigravity-ide: {}",
-            path.display()
-        ));
+        return dir_candidates
+            .iter()
+            .map(|relative| path.join(relative))
+            .find(|candidate| is_linux_executable_file(candidate))
+            .ok_or_else(|| {
+                format!(
+                    "Linux {label} install directory does not contain an executable {}: {}",
+                    dir_candidates.join(" or "),
+                    path.display()
+                )
+            });
     }
+    Err(format!("Linux {label} path does not exist: {}", path.display()))
+}
 
-    Err(format!(
-        "Linux Antigravity path does not exist: {}",
-        path.display()
-    ))
+#[cfg(target_os = "linux")]
+fn resolve_linux_antigravity_exec_path(path: &Path) -> Result<std::path::PathBuf, String> {
+    resolve_linux_exec_in_dir(path, &["antigravity-ide", "bin/antigravity-ide"], "Antigravity")
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_linux_antigravity_legacy_exec_path(path: &Path) -> Result<std::path::PathBuf, String> {
+    resolve_linux_exec_in_dir(
+        path,
+        &["antigravity-app", "antigravity", "Antigravity.AppImage"],
+        "Antigravity Desktop",
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -911,13 +921,24 @@ pub fn detect_antigravity_legacy_exec_path() -> Option<std::path::PathBuf> {
 
     #[cfg(target_os = "linux")]
     {
-        let candidates = [
-            "/usr/bin/antigravity",
-            "/opt/antigravity/antigravity",
-            "/usr/share/antigravity/antigravity",
-        ]
-        .map(PathBuf::from);
-        if let Some(executable) = first_linux_antigravity_executable(candidates) {
+        let mut candidates = vec![
+            PathBuf::from("/usr/bin/antigravity-app"),
+            PathBuf::from("/opt/Antigravity/antigravity-app"),
+            PathBuf::from("/usr/bin/antigravity"),
+            PathBuf::from("/opt/antigravity/antigravity"),
+            PathBuf::from("/usr/share/antigravity/antigravity"),
+        ];
+        if let Some(path_env) = std::env::var_os("PATH") {
+            for directory in std::env::split_paths(&path_env) {
+                if !directory.as_os_str().is_empty() {
+                    candidates.push(directory.join("antigravity-app"));
+                }
+            }
+        }
+        if let Some(executable) = candidates
+            .into_iter()
+            .find_map(|candidate| resolve_linux_antigravity_legacy_exec_path(&candidate).ok())
+        {
             return Some(executable);
         }
     }
@@ -1600,10 +1621,13 @@ fn detect_workbuddy_exec_path() -> Option<std::path::PathBuf> {
                     .join("WorkBuddy.exe"),
             );
         }
-        for candidate in candidates {
+        for candidate in candidates.into_iter().flat_map(|launcher| {
+            let shell = launcher.with_file_name("WorkBuddy-app.exe");
+            [launcher, shell]
+        }) {
             if can_probe_passive_windows_path(&candidate.to_string_lossy())
                 && candidate.is_file()
-                && !workbuddy_install_is_international(&candidate)
+                && workbuddy_desktop_path(&candidate)
             {
                 return Some(candidate);
             }
@@ -2495,7 +2519,11 @@ fn resolve_antigravity_configured_path(custom: &str, legacy: bool) -> Option<std
 
     #[cfg(target_os = "linux")]
     {
-        let executable = resolve_linux_antigravity_exec_path(Path::new(custom)).ok()?;
+        let executable = if legacy {
+            resolve_linux_antigravity_legacy_exec_path(Path::new(custom)).ok()?
+        } else {
+            resolve_linux_antigravity_exec_path(Path::new(custom)).ok()?
+        };
         if legacy {
             let actual = executable.canonicalize().unwrap_or_else(|_| executable.clone());
             if linux_antigravity_install_root_for_match(&executable).is_some()
@@ -3165,7 +3193,7 @@ fn detect_and_save_app_path_raw(app: &str, force: bool) -> Option<String> {
         "workbuddy" => {
             if !force {
                 if let Some(custom) = normalize_custom_path(Some(&current.workbuddy_app_path)) {
-                    if !workbuddy_install_is_international(Path::new(&custom)) {
+                    if workbuddy_desktop_path(Path::new(&custom)) {
                         return Some(current.workbuddy_app_path);
                     }
                 }
@@ -3242,7 +3270,7 @@ fn linux_process_status_is_running(status: sysinfo::ProcessStatus) -> bool {
     !matches!(status, sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(not(target_os = "macos"), test))]
 fn extract_user_data_dir(args: &[std::ffi::OsString]) -> Option<String> {
     let tokens: Vec<String> = args
         .iter()
@@ -3560,10 +3588,16 @@ fn is_linux_chromium_helper_tokens(tokens: &[String]) -> bool {
 
 #[cfg(target_os = "linux")]
 fn linux_proc_cmdline_args(raw: &[u8]) -> Vec<String> {
-    raw.split(|byte| *byte == 0)
+    let args: Vec<String> = raw
+        .split(|byte| *byte == 0)
         .filter(|arg| !arg.is_empty())
         .map(|arg| String::from_utf8_lossy(arg).into_owned())
-        .collect()
+        .collect();
+    // Chromium/Electron replaces '\0' separators with spaces via setproctitle on Linux.
+    if args.len() == 1 && args[0].bytes().any(|b| b.is_ascii_whitespace()) {
+        return split_command_tokens(&args[0]);
+    }
+    args
 }
 
 #[cfg(target_os = "linux")]

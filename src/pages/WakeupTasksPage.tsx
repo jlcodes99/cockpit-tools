@@ -1,3 +1,5 @@
+import { useWakeupTaskValidation } from '../components/codex/useWakeupTaskValidation';
+import { WakeupTaskGrid, TaskAccounts } from '../components/workspace/features/WakeupTaskGrid';
 import { AntigravityRecoveryCancelled, withAntigravityRecovery } from '../services/antigravityRecovery';
 import '../styles/pages/wakeup-verification.css';
 import {
@@ -6,7 +8,8 @@ import {
   isValidQuotaResetCooldownMinutes,
   normalizeQuotaResetCooldownMinutes,
 } from '../utils/wakeupQuotaResetCooldown';
-import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
+import { DialogSectionNav } from '../components/DialogSectionNav';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
@@ -51,7 +54,8 @@ import {
   type WakeupStructuredErrorPayload,
 } from '../utils/wakeupRuntimeError';
 import { ModalErrorMessage, useModalErrorState } from '../components/ModalErrorMessage';
-import { useEscClose } from '../hooks/useEscClose';
+import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { useAntigravityRuntimeTarget } from '../hooks/useAntigravityRuntimeTarget';
 import {
@@ -940,9 +944,20 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
     setShowTestModal(false);
   }, [cancelImmediateTest, clearTestModalError, testing]);
 
-  useEscClose(showTestModal, closeTestModal);
-  useEscClose(showHistoryModal, () => setShowHistoryModal(false));
-  useEscClose(showModal, () => setShowModal(false));
+  const taskFields = useMemo(() => [
+    formName, formTriggerMode, formCrontab, formSelectedModels, formSelectedAccounts,
+    formWeeklyResetOnly, formQuotaResetCooldownMinutes,
+  ], [formName, formTriggerMode, formCrontab, formSelectedModels, formSelectedAccounts,
+    formWeeklyResetOnly, formQuotaResetCooldownMinutes]);
+  const validation = useWakeupTaskValidation(taskFields, showModal);
+  const testDialog = useRef<HTMLDivElement>(null);
+  const historyDialog = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(testDialog, showTestModal);
+  useModalFocusTrap(historyDialog, showHistoryModal);
+  useModalFocusTrap(validation.dialog, showModal);
+  useEscCloseTopmost(showTestModal, closeTestModal, testDialog);
+  useEscCloseTopmost(showHistoryModal, () => setShowHistoryModal(false), historyDialog);
+  useEscCloseTopmost(showModal, () => setShowModal(false), validation.dialog);
   const modelById = useMemo(() => {
     const map = new Map<string, AvailableModel>();
     filteredModels.forEach((model) => map.set(model.id, model));
@@ -1776,9 +1791,11 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
 
   const validateCrontabInput = async (expr: string, options?: { showSuccess?: boolean }) => {
     const showSuccess = options?.showSuccess ?? false;
+    validation.clear();
     const trimmed = expr.trim();
     if (!trimmed) {
-      setFormCrontabError(t('wakeup.notice.crontabRequired'));
+      setFormCrontabError('');
+      validation.report('crontab', t('wakeup.notice.crontabRequired'));
       return false;
     }
     try {
@@ -1787,36 +1804,39 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       return true;
     } catch (error) {
       console.error('[WakeupTasks] 校验 crontab 失败:', error);
-      setFormCrontabError(t('wakeup.notice.crontabInvalid'));
+      setFormCrontabError('');
+      validation.report('crontab', t('wakeup.notice.crontabInvalid'));
       return false;
     }
   };
 
   const handleSaveTask = async () => {
     if (savingTask) return;
+    validation.clear();
     clearFormError();
     if (formTriggerMode === 'quota_reset' && !formWeeklyResetOnly &&
       !isValidQuotaResetCooldownMinutes(Number(formQuotaResetCooldownMinutes))) {
-      reportFormError(t('wakeup.form.quotaResetCooldownInvalid', {
+      validation.report('quotaResetDelay', t('wakeup.form.quotaResetCooldownInvalid', {
         min: DEFAULT_QUOTA_RESET_COOLDOWN_MINUTES, max: MAX_QUOTA_RESET_COOLDOWN_MINUTES,
       }));
       return;
     }
     const name = formName.trim();
     if (!name) {
-      reportFormError(t('wakeup.notice.nameRequired'));
+      validation.report('name', t('wakeup.notice.nameRequired'));
       return;
     }
     if (formSelectedAccounts.length === 0) {
-      reportFormError(t('wakeup.notice.accountRequired'));
+      validation.report('accounts', t('wakeup.notice.accountRequired'));
       return;
     }
     if (formSelectedModels.length === 0) {
-      reportFormError(t('wakeup.notice.modelRequired'));
+      validation.report('model', t('wakeup.notice.modelRequired'));
       return;
     }
     if (formTriggerMode === 'crontab' && !formCrontab.trim()) {
-      setFormCrontabError(t('wakeup.notice.crontabRequired'));
+      setFormCrontabError('');
+      validation.report('crontab', t('wakeup.notice.crontabRequired'));
       return;
     }
     if (formTriggerMode === 'crontab') {
@@ -2074,24 +2094,24 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
           <button className="btn btn-primary" onClick={openCreateModal}>
             <Plus size={16} /> {t('wakeup.newTask')}
           </button>
-          <ResponsiveDisclosure>
-            <button
+          <QuickActions variant="tools" scope="antigravity.wakeup.tools">
+            <button data-quick="test"
               className="btn btn-secondary"
               onClick={openTestModal}
             >
               {t('wakeup.runTest')}
             </button>
-            <button className="btn btn-secondary" onClick={openHistoryModal}>
+            <button data-quick="history" className="btn btn-secondary" onClick={openHistoryModal}>
               {historyRecords.length > 0 && !historyMigrating && !historyReadError
                 ? t('wakeup.historyCount', { count: historyRecords.length })
                 : t('wakeup.history')}
             </button>
             {accounts.length === 0 && (
-              <button className="btn btn-secondary" onClick={() => onNavigate?.('overview')}>
+              <button data-quick="add" className="btn btn-secondary" onClick={() => onNavigate?.('overview')}>
                 {t('wakeup.gotoAddAccount')}
               </button>
             )}
-          </ResponsiveDisclosure>
+          </QuickActions>
         </div>
       </div>
 
@@ -2120,8 +2140,10 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
           </button>
         </div>
       ) : (
-        <div className="wakeup-task-grid">
-          {buildWakeupTaskQueue(tasks).map(({ task, mode, nextRun }) => {
+        <WakeupTaskGrid items={buildWakeupTaskQueue(tasks)} enabled={({ task }) => task.enabled}
+          keywords={({ task }) => [task.name, ...task.schedule.selectedModels.flatMap(id =>
+            [id, modelById.get(id)?.displayName || getReadableModelLabel(id)])]}>
+          {({ task, mode, nextRun }) => {
             const modelLabels = task.schedule.selectedModels.map(
               (id) => modelById.get(id)?.displayName || getReadableModelLabel(id)
             );
@@ -2133,7 +2155,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
               >
                 <div className="wakeup-task-header">
                   <div className="wakeup-task-title">
-                    <span>{task.name}</span>
+                    <span title={task.name}>{task.name}</span>
                     {task.enabled ? (
                       <span className="pill pill-success">{t('wakeup.statusEnabled')}</span>
                     ) : (
@@ -2148,20 +2170,22 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                     >
                       <Pencil size={14} />
                     </button>
-                    <button
-                      className="btn btn-secondary icon-only"
-                      onClick={() => handleToggleTask(task.id)}
-                      title={task.enabled ? t('wakeup.statusDisabled') : t('wakeup.statusEnabled')}
-                    >
-                      <Power size={14} />
-                    </button>
-                    <button
-                      className="btn btn-danger icon-only"
-                      onClick={() => handleDeleteTask(task.id)}
-                      title={t('common.delete')}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <QuickActions variant="card" scope="antigravity.wakeup.card" priority={['toggle']}>
+                      <button data-quick="toggle"
+                        className="btn btn-secondary icon-only"
+                        onClick={() => handleToggleTask(task.id)}
+                        title={task.enabled ? t('wakeup.statusDisabled') : t('wakeup.statusEnabled')}
+                      >
+                        <Power size={14} />
+                      </button>
+                      <button data-quick="delete" data-quick-menu
+                        className="btn btn-danger icon-only"
+                        onClick={() => handleDeleteTask(task.id)}
+                        title={t('common.delete')}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </QuickActions>
                   </div>
                 </div>
                 <div className="wakeup-task-meta">
@@ -2172,11 +2196,16 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                   <span>{t('wakeup.taskCard.modelsCount', { count: task.schedule.selectedModels.length })}</span>
                 </div>
                 <div className="wakeup-task-meta">
-                  <span>
-                    {t('wakeup.taskCard.accountsLabel', {
-                      preview: formatSelectionPreview(accountLabels, 2, t),
-                    })}
-                  </span>
+                  {accountLabels.length > 0 ? <TaskAccounts platform="antigravity" names={accountLabels}
+                    plan={index => {
+                      const email = task.schedule.selectedAccounts[index];
+                      const plan = getAntigravityTierBadge(accountByEmail.get(email.toLowerCase())?.quota);
+                      return { planLabel: plan.label, planClass: plan.className };
+                    }} /> : <span>
+                      {t('wakeup.taskCard.accountsLabel', {
+                        preview: formatSelectionPreview(accountLabels, 2, t),
+                      })}
+                    </span>}
                   <span>
                     {t('wakeup.taskCard.modelsLabel', {
                       preview: formatSelectionPreview(modelLabels, 2, t),
@@ -2191,18 +2220,19 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 </div>
               </div>
             );
-          })}
-        </div>
+          }}
+        </WakeupTaskGrid>
       )}
 
       {showTestModal && (
         <div className="modal-overlay">
           <div
+            ref={testDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ag-wakeup-test-title"
             className="modal wakeup-modal wakeup-test-modal"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="modal-header">
-              <h2>{t('wakeup.dialogs.testTitle')}</h2>
+              <h2 id="ag-wakeup-test-title">{t('wakeup.dialogs.testTitle')}</h2>
               <button
                 className="modal-close"
                 onClick={closeTestModal}
@@ -2226,6 +2256,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                         key={model.id}
                         type="button"
                         className={`wakeup-chip ${testSelectedModels.includes(model.id) ? 'selected' : ''}`}
+                        aria-pressed={testSelectedModels.includes(model.id)}
                         onClick={() =>
                           setTestSelectedModels((prev) => toggleListValue(prev, model.id, { allowEmpty: true }))
                         }
@@ -2386,11 +2417,12 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
       {showHistoryModal && (
         <div className="modal-overlay">
           <div
+            ref={historyDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ag-wakeup-history-title"
             className="modal wakeup-modal wakeup-history-modal"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="modal-header">
-              <h2>{t('wakeup.dialogs.historyTitle')}</h2>
+              <h2 id="ag-wakeup-history-title">{t('wakeup.dialogs.historyTitle')}</h2>
               <button
                 className="modal-close"
                 onClick={() => setShowHistoryModal(false)}
@@ -2476,9 +2508,10 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
 
       {showModal && (
         <div className="modal-overlay">
-          <div className="modal modal-lg wakeup-modal" onClick={(event) => event.stopPropagation()}>
+          <div ref={validation.dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ag-wakeup-task-title"
+            className="modal wakeup-modal" data-task-editor onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
-              <h2>{editingTaskId ? t('wakeup.dialogs.taskTitleEdit') : t('wakeup.dialogs.taskTitleNew')}</h2>
+              <h2 id="ag-wakeup-task-title">{editingTaskId ? t('wakeup.dialogs.taskTitleEdit') : t('wakeup.dialogs.taskTitleNew')}</h2>
               <button
                 className="modal-close"
                 onClick={() => setShowModal(false)}
@@ -2487,74 +2520,44 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 <X />
               </button>
             </div>
+            <DialogSectionNav label={editingTaskId ? t('wakeup.dialogs.taskTitleEdit') : t('wakeup.dialogs.taskTitleNew')} />
             <div className="modal-body">
               {acpStatus}
-              <div className="wakeup-form-group">
-                <label>{t('wakeup.form.taskName')}</label>
-                <input
-                  className="wakeup-input"
-                  value={formName}
-                  onChange={(event) => setFormName(event.target.value)}
-                />
-              </div>
+              <div className="wakeup-basics" data-dialog-section={t('common.commonSettings')}>
+                <div className="wakeup-form-group wakeup-name-field" data-dialog-field="name" tabIndex={-1}>
+                  <label htmlFor="wakeup-form-name">{t('wakeup.form.taskName')}</label>
+                  <input
+                    className="wakeup-input"
+                    id="wakeup-form-name"
+                    aria-invalid={validation.invalid('name') || undefined} aria-describedby={validation.description('name')}
+                    value={formName}
+                    onChange={(event) => setFormName(event.target.value)}
+                  />
+                  {validation.message('name')}
+                </div>
 
-              <div className="wakeup-form-group">
-                <label>{t('wakeup.form.taskStatus')}</label>
-                <div className="wakeup-toggle-group">
-                  <button
-                    className={`btn btn-secondary ${formEnabled ? 'is-active' : ''}`}
-                    onClick={() => setFormEnabled(true)}
-                  >
-                    {t('common.enable')}
-                  </button>
-                  <button
-                    className={`btn btn-secondary ${!formEnabled ? 'is-active' : ''}`}
-                    onClick={() => setFormEnabled(false)}
-                  >
-                    {t('common.disable')}
-                  </button>
+                <div className="wakeup-form-group wakeup-status-field">
+                  <label>{t('wakeup.form.taskStatus')}</label>
+                  <div className="wakeup-toggle-group">
+                    <button
+                      aria-pressed={formEnabled} className={`btn btn-secondary ${formEnabled ? 'is-active' : ''}`}
+                      onClick={() => setFormEnabled(true)}
+                    >
+                      {t('common.enable')}
+                    </button>
+                    <button
+                      aria-pressed={!formEnabled} className={`btn btn-secondary ${!formEnabled ? 'is-active' : ''}`}
+                      onClick={() => setFormEnabled(false)}
+                    >
+                      {t('common.disable')}
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div className="wakeup-form-group">
-                <label>{t('wakeup.form.triggerMode')}</label>
-                <p className="wakeup-hint">
-                  {t('wakeup.form.triggerModeHint')}
-                </p>
-                <div className="wakeup-segmented">
-                  <button
-                    type="button"
-                    className={`wakeup-segment-btn ${formTriggerMode === 'scheduled' ? 'active' : ''}`}
-                    onClick={() => setFormTriggerMode('scheduled')}
-                  >
-                    {t('wakeup.form.modeScheduled')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`wakeup-segment-btn ${formTriggerMode === 'crontab' ? 'active' : ''}`}
-                    onClick={() => setFormTriggerMode('crontab')}
-                  >
-                    {t('wakeup.form.modeCrontab')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`wakeup-segment-btn ${formTriggerMode === 'quota_reset' ? 'active' : ''}`}
-                    onClick={() => setFormTriggerMode('quota_reset')}
-                  >
-                    {t('wakeup.form.modeQuotaReset')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`wakeup-segment-btn ${formTriggerMode === 'startup' ? 'active' : ''}`}
-                    onClick={() => setFormTriggerMode('startup')}
-                  >
-                    {t('wakeup.triggerSource.startup')}
-                  </button>
-                </div>
-              </div>
-
-              <div className="wakeup-form-group">
+              <div className="wakeup-form-group" data-dialog-field="model" tabIndex={-1}>
                 <label>{t('wakeup.form.modelSelect')}</label>
+                {validation.message('model')}
                 <p className="wakeup-hint">{t('wakeup.form.modelHint')}</p>
                 <div className="wakeup-chip-list">
                   {modelsLoading && <span className="wakeup-hint">{t('common.loading')}</span>}
@@ -2567,6 +2570,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                         key={model.id}
                         type="button"
                         className={`wakeup-chip ${formSelectedModels.includes(model.id) ? 'selected' : ''}`}
+                        aria-pressed={formSelectedModels.includes(model.id)}
                         onClick={() =>
                           setFormSelectedModels((prev) => toggleListValue(prev, model.id, { allowEmpty: true }))
                         }
@@ -2587,8 +2591,9 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                   ))}
                 </div>
               </div>
-              <div className="wakeup-form-group">
+              <div className="wakeup-form-group" data-dialog-section={t('wakeup.form.accountSelect')} data-dialog-field="accounts" tabIndex={-1}>
                 <label>{t('wakeup.form.accountSelect')}</label>
+                {validation.message('accounts')}
                 <p className="wakeup-hint">{t('wakeup.form.accountHint')}</p>
                 <div className="wakeup-account-selector">
                   <div className="verification-account-select-all wakeup-account-select-toolbar">
@@ -2722,19 +2727,46 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 </div>
               </div>
 
-              <div className="wakeup-form-group">
-                <label>{t('wakeup.form.customPrompt')}</label>
-                <input
-                  className="wakeup-input"
-                  value={formCustomPrompt}
-                  onChange={(event) => setFormCustomPrompt(event.target.value)}
-                  placeholder={t('wakeup.form.promptPlaceholder', { word: DEFAULT_PROMPT })}
-                  maxLength={100}
-                />
-                <p className="wakeup-hint">{t('wakeup.form.promptHint', { word: DEFAULT_PROMPT })}</p>
+              <div className="wakeup-form-group" data-dialog-section={t('wakeup.form.triggerMode')}>
+                <label>{t('wakeup.form.triggerMode')}</label>
+                <p className="wakeup-hint">
+                  {t('wakeup.form.triggerModeHint')}
+                </p>
+                <div className="wakeup-segmented">
+                  <button
+                    type="button"
+                    aria-pressed={formTriggerMode === 'scheduled'}
+                    className={`wakeup-segment-btn ${formTriggerMode === 'scheduled' ? 'active' : ''}`}
+                    onClick={() => setFormTriggerMode('scheduled')}
+                  >
+                    {t('wakeup.form.modeScheduled')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={formTriggerMode === 'crontab'}
+                    className={`wakeup-segment-btn ${formTriggerMode === 'crontab' ? 'active' : ''}`}
+                    onClick={() => setFormTriggerMode('crontab')}
+                  >
+                    {t('wakeup.form.modeCrontab')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={formTriggerMode === 'quota_reset'}
+                    className={`wakeup-segment-btn ${formTriggerMode === 'quota_reset' ? 'active' : ''}`}
+                    onClick={() => setFormTriggerMode('quota_reset')}
+                  >
+                    {t('wakeup.form.modeQuotaReset')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={formTriggerMode === 'startup'}
+                    className={`wakeup-segment-btn ${formTriggerMode === 'startup' ? 'active' : ''}`}
+                    onClick={() => setFormTriggerMode('startup')}
+                  >
+                    {t('wakeup.triggerSource.startup')}
+                  </button>
+                </div>
               </div>
-
-              <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
 
               {formTriggerMode === 'scheduled' && (
                 <div className="wakeup-mode-panel">
@@ -2762,6 +2794,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                             key={time}
                             type="button"
                             className={`wakeup-chip ${formDailyTimes.includes(time) ? 'selected' : ''}`}
+                            aria-pressed={formDailyTimes.includes(time)}
                             onClick={() => toggleTimeSelection(time, 'daily')}
                           >
                             {time}
@@ -2774,6 +2807,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                               key={time}
                               type="button"
                               className={`wakeup-chip selected`}
+                              aria-pressed="true"
                               onClick={() => toggleTimeSelection(time, 'daily')}
                             >
                               {time}
@@ -2786,6 +2820,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                           className="wakeup-input wakeup-input-time wakeup-input-time-compact"
                           type="time"
                           step={60}
+                          aria-label={t('wakeup.form.customTime')}
                           value={customDailyTime || ''}
                           onChange={(event) => setCustomDailyTime(event.target.value)}
                           onKeyDown={(event) => {
@@ -2817,6 +2852,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                             key={day}
                             type="button"
                             className={`wakeup-chip ${formWeeklyDays.includes(day) ? 'selected' : ''}`}
+                            aria-pressed={formWeeklyDays.includes(day)}
                             onClick={() => toggleDaySelection(day)}
                           >
                             {t(`wakeup.weekdays.${WEEKDAY_KEYS[day]}`)}
@@ -2841,6 +2877,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                             key={time}
                             type="button"
                             className={`wakeup-chip ${formWeeklyTimes.includes(time) ? 'selected' : ''}`}
+                            aria-pressed={formWeeklyTimes.includes(time)}
                             onClick={() => toggleTimeSelection(time, 'weekly')}
                           >
                             {time}
@@ -2853,6 +2890,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                               key={time}
                               type="button"
                               className="wakeup-chip selected"
+                              aria-pressed="true"
                               onClick={() => toggleTimeSelection(time, 'weekly')}
                             >
                               {time}
@@ -2865,6 +2903,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                           className="wakeup-input wakeup-input-time wakeup-input-time-compact"
                           type="time"
                           step={60}
+                          aria-label={t('wakeup.form.customTime')}
                           value={customWeeklyTime || ''}
                           onChange={(event) => setCustomWeeklyTime(event.target.value)}
                           onKeyDown={(event) => {
@@ -2897,6 +2936,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                           type="number"
                           min={1}
                           max={12}
+                          aria-label={t('wakeup.form.intervalSetting')}
                           value={formIntervalHours}
                           onChange={(event) => setFormIntervalHours(Number(event.target.value))}
                         />
@@ -2907,6 +2947,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                         <input
                           className="wakeup-input wakeup-input-time"
                           type="time"
+                          aria-label={t('wakeup.form.intervalStart')}
                           value={formIntervalStart}
                           onChange={(event) => setFormIntervalStart(event.target.value)}
                         />
@@ -2914,6 +2955,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                         <input
                           className="wakeup-input wakeup-input-time"
                           type="time"
+                          aria-label={t('wakeup.form.intervalEnd')}
                           value={formIntervalEnd}
                           onChange={(event) => setFormIntervalEnd(event.target.value)}
                         />
@@ -2937,12 +2979,14 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
 
               {formTriggerMode === 'crontab' && (
                 <div className="wakeup-mode-panel">
-                  <div className="wakeup-form-group">
-                    <label>{t('wakeup.form.crontab')}</label>
+                  <div className="wakeup-form-group" data-dialog-field="crontab" tabIndex={-1}>
+                    <label htmlFor="ag-wakeup-crontab">{t('wakeup.form.crontab')}</label>
+                    {validation.message('crontab')}
                     <div className="wakeup-cron-row">
                       <input
                         className="wakeup-input"
-                        value={formCrontab}
+                        id="ag-wakeup-crontab" aria-invalid={validation.invalid('crontab') || undefined}
+                        aria-describedby={validation.description('crontab')} value={formCrontab}
                         onChange={(event) => {
                           setFormCrontab(event.target.value);
                           setFormCrontabError('');
@@ -2992,8 +3036,9 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                     <p className="wakeup-hint">{t('wakeup.form.weeklyQuotaResetHint')}</p>
                   </div>
                   {!formWeeklyResetOnly && (
-                    <div className="wakeup-form-group">
+                    <div className="wakeup-form-group" data-dialog-field="quotaResetDelay" tabIndex={-1}>
                       <label htmlFor="wakeup-quota-reset-cooldown">{t('wakeup.form.quotaResetCooldownLabel')}</label>
+                      {validation.message('quotaResetDelay')}
                       <div className="wakeup-inline-row">
                         <input
                           id="wakeup-quota-reset-cooldown"
@@ -3004,7 +3049,8 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                           step={1}
                           value={formQuotaResetCooldownMinutes}
                           onChange={(event) => setFormQuotaResetCooldownMinutes(event.target.value)}
-                          aria-describedby="wakeup-quota-reset-cooldown-hint"
+                          aria-invalid={validation.invalid('quotaResetDelay') || undefined}
+                          aria-describedby={validation.description('quotaResetDelay') || 'wakeup-quota-reset-cooldown-hint'}
                         />
                         <span>{t('settings.general.minutes')}</span>
                       </div>
@@ -3038,6 +3084,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                         <input
                           className="wakeup-input wakeup-input-time"
                           type="time"
+                          aria-label={t('wakeup.form.timeWindowFrom')}
                           value={formTimeWindowStart}
                           onChange={(event) => setFormTimeWindowStart(event.target.value)}
                         />
@@ -3045,6 +3092,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                         <input
                           className="wakeup-input wakeup-input-time"
                           type="time"
+                          aria-label={t('wakeup.form.timeWindowTo')}
                           value={formTimeWindowEnd}
                           onChange={(event) => setFormTimeWindowEnd(event.target.value)}
                         />
@@ -3056,6 +3104,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                             key={time}
                             type="button"
                             className={`wakeup-chip ${formFallbackTimes.includes(time) ? 'selected' : ''}`}
+                            aria-pressed={formFallbackTimes.includes(time)}
                             onClick={() => toggleTimeSelection(time, 'fallback')}
                           >
                             {time}
@@ -3068,6 +3117,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                               key={time}
                               type="button"
                               className="wakeup-chip selected"
+                              aria-pressed="true"
                               onClick={() => toggleTimeSelection(time, 'fallback')}
                             >
                               {time}
@@ -3080,6 +3130,7 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                           className="wakeup-input wakeup-input-time wakeup-input-time-compact"
                           type="time"
                           step={60}
+                          aria-label={t('wakeup.form.customTime')}
                           value={customFallbackTime || ''}
                           onChange={(event) => setCustomFallbackTime(event.target.value)}
                           onKeyDown={(event) => {
@@ -3146,7 +3197,21 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
                 </div>
               )}
 
-              <div className="wakeup-form-group">
+              <div className="wakeup-form-group" data-dialog-section={t('wakeup.form.customPrompt')}>
+                <label>{t('wakeup.form.customPrompt')}</label>
+                <input
+                  className="wakeup-input"
+                  value={formCustomPrompt}
+                  onChange={(event) => setFormCustomPrompt(event.target.value)}
+                  placeholder={t('wakeup.form.promptPlaceholder', { word: DEFAULT_PROMPT })}
+                  maxLength={100}
+                />
+                <p className="wakeup-hint">{t('wakeup.form.promptHint', { word: DEFAULT_PROMPT })}</p>
+              </div>
+
+              <p className="wakeup-hint">{t('wakeup.form.acpTokenLimit')}</p>
+
+              <div className="wakeup-form-group" data-dialog-section={t('wakeup.form.executionMode')}>
                 <label>{t('wakeup.form.executionMode', '执行模式')}</label>
                 <SingleSelectDropdown
                   className="wakeup-select-dropdown"
@@ -3162,13 +3227,14 @@ export function WakeupTasksPage({ onNavigate }: WakeupPageProps) {
 
               {formExecutionMode === 'confirm' && (
                 <div className="wakeup-form-group">
-                  <label>{t('wakeup.form.confirmTimeout', '确认超时（分钟）')}</label>
+                  <label htmlFor="wakeup-confirm-timeout">{t('wakeup.form.confirmTimeout', '确认超时（分钟）')}</label>
                   <div className="wakeup-input-with-unit">
                     <input
                       className="wakeup-input"
                       type="number"
                       min={1}
                       max={60}
+                      id="wakeup-confirm-timeout"
                       value={formConfirmTimeoutMinutes}
                       onChange={(event) => {
                         const value = Math.min(60, Math.max(1, Number(event.target.value)));

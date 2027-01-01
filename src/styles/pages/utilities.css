@@ -551,9 +551,36 @@
 }
 
 .antigravity-oauth-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  min-width: 0;
   gap: 8px;
+}
+
+.antigravity-oauth-actions > .authorization-browser-container {
+  flex: 3 1 250px;
+}
+
+.antigravity-oauth-actions > .antigravity-copy-auth-link {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 38px;
+}
+
+.antigravity-copy-auth-link > svg {
+  flex: none;
+}
+
+.antigravity-copy-auth-link > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.antigravity-oauth-actions > [role="alert"] {
+  flex-basis: 100%;
 }
 
 .antigravity-add-modal.modal {
@@ -582,23 +609,66 @@
   min-width: 0;
 }
 
-.antigravity-add-modal .antigravity-pending-oauth-draft .icon-only {
-  min-width: 38px;
+.antigravity-auth-target > :not(strong) { flex: none; }
+.antigravity-auth-target strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.oauth-link.antigravity-auth-code {
+.antigravity-auth-target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.antigravity-auth-target strong {
+  flex: 1 1 150px;
+}
+
+.antigravity-auth-pending {
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.antigravity-pending-oauth-draft > .btn-sm {
+  align-self: flex-start;
+}
+
+.antigravity-pending-oauth-draft .oauth-link {
+  margin: 0;
+}
+
+.antigravity-pending-oauth-draft input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.antigravity-pending-oauth-draft input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.oauth-link.antigravity-auth-code,
+.antigravity-pending-oauth-draft .oauth-link {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
-.oauth-link.antigravity-auth-code label {
+.oauth-link.antigravity-auth-code label,
+.antigravity-pending-oauth-draft .oauth-link label {
   color: var(--text-primary);
   font-weight: 600;
   margin: 0;
 }
 
-.antigravity-auth-code > input {
+.antigravity-auth-code > input,
+.antigravity-pending-oauth-draft .oauth-link > input {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -611,21 +681,17 @@
   text-overflow: ellipsis;
 }
 
-.antigravity-auth-code > input:focus {
+.antigravity-auth-code > input:focus,
+.antigravity-pending-oauth-draft .oauth-link > input:focus {
   border-color: var(--primary);
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
 
-.antigravity-auth-code > .btn {
+.antigravity-auth-code > .btn,
+.antigravity-pending-oauth-draft > .btn-full {
   min-height: 38px;
   white-space: normal;
-}
-
-.antigravity-oauth-panel .oauth-link-row input {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .oauth-link label {
@@ -782,6 +848,32 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.export-json-summary {
+  flex: 0 0 auto;
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.export-json-summary-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.export-json-issues {
+  color: var(--text-secondary);
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  max-height: min(16vh, 144px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .export-json-toolbar {
@@ -1365,4 +1457,70 @@
 /* Table container scroll */
 .account-table-container {
   overflow-x: auto;
+}
+
+.antigravity-login-mode {
+  min-width: 0;
+  flex: none;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.antigravity-login-mode-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.antigravity-login-mode-row > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.antigravity-login-mode-row > .single-select-dropdown {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.antigravity-login-mode-warning {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-login-mode-warning > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.account-list-error.action-message {
+  color: var(--text-negative);
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.account-list-error-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+
+.account-list-error-detail > span {
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow-y: auto;
+}
+
+.account-list-error > .btn {
+  flex: none;
 }

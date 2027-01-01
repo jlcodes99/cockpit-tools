@@ -1,3 +1,4 @@
+import { buildCodebuddyAccountPresentation } from '../presentation/platformAccountPresentation';
 import { guideUsed } from '../components/account-guide/model';
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Crosshair, X } from 'lucide-react';
@@ -51,24 +52,25 @@ function compareQuotaItems(a: CodebuddyOfficialQuotaResource, b: CodebuddyOffici
 const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyAccount> = {
   pageClassName: 'codebuddy-accounts-page',
   quickSettingsType: 'codebuddy_cn',
+  presentForComparison: (account, t) => buildCodebuddyAccountPresentation(account, t, true),
   searchPlaceholderKey: 'codebuddyCn.search',
-  searchPlaceholderDefault: '搜索 CodeBuddy CN 账号...',
+  searchPlaceholderDefault: '搜索 WorkBuddy Code CN 账号...',
   flowNotice: {
     titleKey: 'codebuddyCn.flowNotice.title',
-    titleDefault: 'CodeBuddy CN 账号管理说明（点击展开/收起）',
+    titleDefault: 'WorkBuddy Code CN 账号管理说明（点击展开/收起）',
     descKey: 'codebuddyCn.flowNotice.desc',
-    descDefault: '切换账号需读取 CodeBuddy CN 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。',
+    descDefault: '切换账号需读取 WorkBuddy Code CN 本地认证存储并调用系统凭据服务进行加解密，数据仅在本地处理。',
     permissionKey: 'codebuddyCn.flowNotice.permission',
-    permissionDefault: '权限范围：读取 CodeBuddy CN 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。',
+    permissionDefault: '权限范围：读取 WorkBuddy Code CN 认证数据库 (state.vscdb)，调用系统凭据能力（macOS Keychain / Windows DPAPI / Linux Secret Service）进行解密/回写。',
     networkKey: 'codebuddyCn.flowNotice.network',
     networkDefault: '',
   },
   noAccountsKey: 'codebuddyCn.noAccounts',
-  noAccountsDefault: '暂无 CodeBuddy CN 账号',
+  noAccountsDefault: '暂无 WorkBuddy Code CN 账号',
   addAccountTitleKey: 'codebuddyCn.addAccount',
-  addAccountTitleDefault: '添加 CodeBuddy CN 账号',
+  addAccountTitleDefault: '添加 WorkBuddy Code CN 账号',
   oauthDescKey: 'codebuddyCn.oauthDesc',
-  oauthDescDefault: '点击下方按钮将在浏览器中打开 CodeBuddy CN 授权页面。',
+  oauthDescDefault: '点击下方按钮将在浏览器中打开 WorkBuddy Code CN 授权页面。',
   oauthFeatureCardClassName: 'codebuddy-oauth-feature-card',
   oauthFeatureTitleKey: 'codebuddy.oauthFeature.oauth.title',
   oauthFeatureTitleDefault: '仅授权 IDE 登录信息',
@@ -84,13 +86,13 @@ const codebuddyCnPlatformConfig: CodebuddySuiteAccountsPlatformConfig<CodebuddyA
   oauthWaitingDefault: '等待授权完成...',
   showDevtoolsOauth: true,
   tokenDescKey: 'codebuddyCn.tokenDesc',
-  tokenDescDefault: '粘贴 CodeBuddy CN 的 access token：',
+  tokenDescDefault: '粘贴 WorkBuddy Code CN 的 access token：',
   importLocalDescKey: 'codebuddyCn.import.localDesc',
-  importLocalDescDefault: '支持从本机 CodeBuddy CN 客户端或 JSON 文件导入账号数据。',
+  importLocalDescDefault: '支持从本机 WorkBuddy Code CN 客户端或 JSON 文件导入账号数据。',
   importLocalClientKey: 'codebuddyCn.import.localClient',
-  importLocalClientDefault: '从本机 CodeBuddy CN 导入',
+  importLocalClientDefault: '从本机 WorkBuddy Code CN 导入',
   accountSync: {
-    source: 'CodeBuddy CN',
+    source: 'WorkBuddy Code CN',
     destination: 'WorkBuddy',
     run: codebuddyCnService.syncCodebuddyCnToWorkbuddy,
     successMessage: (t, count) => t('codebuddyCn.syncSuccess', '成功同步 {{count}} 个账号到 WorkBuddy', { count }),
@@ -119,6 +121,7 @@ export function CodebuddyCnAccountsPage() {
   const [probeOpen, setProbeOpen] = useState(false);
   const [probeVersion, setProbeVersion] = useState(0);
   const [launchAccountId, setLaunchAccountId] = useState<string | null>(null);
+  const [reauthTarget, setReauthTarget] = useState<CodebuddyAccount | null>(null);
   // 注入结果用内联提示（与页面其他 role="status" 提示同一视觉语言），不用全局浮层。
   const [injectNotice, setInjectNotice] = useState<string | null>(null);
 
@@ -194,7 +197,8 @@ export function CodebuddyCnAccountsPage() {
     },
     oauthService: {
       startLogin: codebuddyCnService.startCodebuddyCnOAuthLogin,
-      completeLogin: codebuddyCnService.completeCodebuddyCnOAuthLogin,
+      completeLogin: (loginId) =>
+        codebuddyCnService.completeCodebuddyCnOAuthLogin(loginId, reauthTarget?.id),
       cancelLogin: codebuddyCnService.cancelCodebuddyCnOAuthLogin,
     },
     secondaryOauth: codebuddyCnWxideOauthService,
@@ -210,6 +214,10 @@ export function CodebuddyCnAccountsPage() {
       (account) => account.id === accountId && account.status === 'expired',
     ),
   });
+
+  useEffect(() => {
+    if (!page.showAddModal) setReauthTarget(null);
+  }, [page.showAddModal]);
 
   const launchAccount = store.accounts.find((account) => account.id === launchAccountId);
   const launchPlan = launchAccount && getCodebuddySuitePlanBadge('codebuddy_cn', launchAccount);
@@ -242,19 +250,26 @@ export function CodebuddyCnAccountsPage() {
   >(
     () => ({
       ...codebuddyCnPlatformConfig,
+      allowOauthRestartOnError: !!reauthTarget,
+      reauthorizingAccount: reauthTarget,
+      onReauthorize: (account) => {
+        page.setMessage(null);
+        setReauthTarget(account);
+        page.openAddModal('oauth');
+      },
       // 与 WorkBuddy 一致：用「总剩余额度 + 分组明细」的新版概览替换平铺资源包列表
-      renderQuotaSummary: (account) => {
+      renderQuotaSummary: (account, variant) => {
         const groups = getCodebuddyQuotaCategoryGroups(
           account,
           page.t as (key: string, defaultValue?: string) => string,
         );
         return groups.some((group) => group.visible) ? (
-          <CodebuddyQuotaCreditsSummary groups={groups} />
+          <CodebuddyQuotaCreditsSummary groups={groups} table={variant === 'table'} />
         ) : null;
       },
       onBatchProbe: () => { setProbeAccountId(null); setProbeOpen(true); },
       renderCardActionExtra: (account) => (
-        <button
+        <button data-quick="probe"
           type="button"
           className="card-action-btn"
           onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}
@@ -267,7 +282,7 @@ export function CodebuddyCnAccountsPage() {
       ),
       renderCardNotice: (account) => <WorkbuddyProbeNotice accountId={account.id} />,
     }),
-    [page.t, probeVersion],
+    [page.t, page.setMessage, page.openAddModal, probeVersion, reauthTarget],
   );
 
   return (
@@ -276,7 +291,6 @@ export function CodebuddyCnAccountsPage() {
         platform="codebuddy_cn"
         active={activeTab}
         onTabChange={setActiveTab}
-        tabs={['overview', 'sessions', 'instances']}
       />
       {injectNotice && (
         <div className="inject-result-notice" role="status">

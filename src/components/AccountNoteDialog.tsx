@@ -124,7 +124,7 @@ export function AccountNoteDialog({
             <X size={18} />
           </button>
         </div>
-        <div className="modal-body antigravity-account-note-body">
+        <div className="modal-body account-note-editor">
           <ModalErrorMessage
             message={accountNoteError}
             scrollKey={accountNoteErrorScrollKey}
@@ -161,6 +161,42 @@ export function AccountNoteDialog({
             </div>
             {pendingOAuthEmailError ? <span className="codex-account-note-field-error">{pendingOAuthEmailError}</span> : null}
           </div>
+          <label className="codex-account-note-field">
+            <span>{t('accounts.accountNote.phoneNumberLabel', '手机号')}</span>
+            <div className="codex-account-note-input-row">
+              <input
+                className="codex-account-note-input"
+                type="tel"
+                value={activeAccountNoteForm.phoneNumber}
+                onChange={(event) => updateEditingAccountNoteForm({ phoneNumber: event.target.value })}
+                placeholder={t('accounts.accountNote.phoneNumberPlaceholder', '绑定手机号')}
+                disabled={savingAccountNote}
+              />
+              <button
+                type="button"
+                className="codex-account-note-icon-btn"
+                onClick={() => void copyAccountNoteValue('phoneNumber', activeAccountNoteForm.phoneNumber)}
+                disabled={savingAccountNote || !activeAccountNoteForm.phoneNumber.trim()}
+                aria-label={t('common.copy', '复制')}
+              >
+                {accountNoteCopiedKey === 'phoneNumber' ? <Check size={14} /> : <Copy size={14} />}
+              </button>
+            </div>
+          </label>
+          <label className="antigravity-account-note-field">
+            <span>{t('accounts.accountNote.otherNoteLabel', '其他备注')}</span>
+            <textarea
+              value={activeAccountNoteForm.note}
+              onChange={(event) => updateEditingAccountNoteForm({ note: event.target.value })}
+              placeholder={t('accounts.accountNote.placeholder', '其他交付备注、辅助邮箱或账号说明')}
+              maxLength={ANTIGRAVITY_ACCOUNT_NOTE_MAX_LENGTH}
+              rows={2}
+              disabled={savingAccountNote}
+            />
+            <span className="antigravity-account-note-count">
+              {activeAccountNoteForm.note.length}/{ANTIGRAVITY_ACCOUNT_NOTE_MAX_LENGTH}
+            </span>
+          </label>
           <label className="codex-account-note-field">
             <span>{t('accounts.accountNote.passwordLabel', '账号密码')}</span>
             <div className="codex-account-note-input-row">
@@ -278,7 +314,7 @@ export function AccountNoteDialog({
               </div>
             ) : null}
           </label>
-          <label className="codex-account-note-field">
+          <label className={`codex-account-note-field${auxEmail ? '' : ' account-note-wide'}`}>
             <span>{t('accounts.accountNote.mailUrlLabel', '邮件地址')}</span>
             <div className="codex-account-note-input-row">
               <input
@@ -342,28 +378,6 @@ export function AccountNoteDialog({
               </div>
             ) : null}
           </label>
-          <label className="codex-account-note-field">
-            <span>{t('accounts.accountNote.phoneNumberLabel', '手机号')}</span>
-            <div className="codex-account-note-input-row">
-              <input
-                className="codex-account-note-input"
-                type="tel"
-                value={activeAccountNoteForm.phoneNumber}
-                onChange={(event) => updateEditingAccountNoteForm({ phoneNumber: event.target.value })}
-                placeholder={t('accounts.accountNote.phoneNumberPlaceholder', '绑定手机号')}
-                disabled={savingAccountNote}
-              />
-              <button
-                type="button"
-                className="codex-account-note-icon-btn"
-                onClick={() => void copyAccountNoteValue('phoneNumber', activeAccountNoteForm.phoneNumber)}
-                disabled={savingAccountNote || !activeAccountNoteForm.phoneNumber.trim()}
-                aria-label={t('common.copy', '复制')}
-              >
-                {accountNoteCopiedKey === 'phoneNumber' ? <Check size={14} /> : <Copy size={14} />}
-              </button>
-            </div>
-          </label>
           {auxEmail && (
             <label className="codex-account-note-field">
               <span>{t('geminiDesktop.auxEmailLabel')}</span>
@@ -378,20 +392,6 @@ export function AccountNoteDialog({
               </div>
             </label>
           )}
-          <label className="antigravity-account-note-field">
-            <span>{t('accounts.accountNote.otherNoteLabel', '其他备注')}</span>
-            <textarea
-              value={activeAccountNoteForm.note}
-              onChange={(event) => updateEditingAccountNoteForm({ note: event.target.value })}
-              placeholder={t('accounts.accountNote.placeholder', '其他交付备注、辅助邮箱或账号说明')}
-              maxLength={ANTIGRAVITY_ACCOUNT_NOTE_MAX_LENGTH}
-              rows={4}
-              disabled={savingAccountNote}
-            />
-            <span className="antigravity-account-note-count">
-              {activeAccountNoteForm.note.length}/{ANTIGRAVITY_ACCOUNT_NOTE_MAX_LENGTH}
-            </span>
-          </label>
           </>}
         </div>
         <div className="modal-footer">

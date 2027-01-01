@@ -116,7 +116,6 @@ export function proxyErrorKey(error: unknown, fallback: 'saveFailed' | 'probeFai
     PROXY_PROBE_TIMEOUT: 'probeTimeout', PROXY_PROBE_BUSY: 'probeBusy',
     PROXY_PROBE_CANCELLED: 'probeCancelled',
     PROXY_PROBE_FAILED: 'probeFailed', PROXY_PROBE_RESPONSE: 'probeFailed',
-    PROXY_ENGINE_MISSING: 'engineMissing', PROXY_ENGINE_TIMEOUT: 'probeTimeout',
     PROXY_ENGINE_START_FAILED: 'probeFailed', PROXY_ENGINE_STOP_FAILED: 'probeFailed',
     PROXY_ENGINE_VERSION: 'probeFailed', PROXY_UNSUPPORTED_OPTION: 'unsupportedProtocol',
     PROXY_ENGINE_STOPPED: 'probeFailed', PROXY_RUNTIME_NOT_READY: 'probeFailed',

@@ -121,6 +121,9 @@ fn native_model_route_plan(
     key: Option<&CodexLocalAccessApiKey>,
     model: &str,
 ) -> Result<NativeModelRoutePlan, native_contract::ServiceError> {
+    if key.is_some_and(|key| is_antigravity_api_key_id(&key.id)) {
+        return Err(native_error(403, "model_not_allowed", "This API key only supports Antigravity ACP routes"));
+    }
     if key.is_some_and(|key| key.workbuddy_delegate.is_some()) {
         // A dedicated native actor owns its live ACP session. No generic
         // route, auxiliary endpoint, WebSocket or rebuild may reinterpret it
@@ -299,6 +302,17 @@ fn native_resolve_plan_account_model(
         }
         native_account_model(account, &model)
     }
+}
+
+// A temporary provider test adds the tested model to its own catalog.
+// It cannot grant the same model in the saved account's routing policy.
+fn native_selected_catalog_missing(plan: &NativeModelRoutePlan, account: &CodexAccount) -> bool {
+    account.is_api_key_auth()
+        && !native_is_chatgpt_plan_account(account)
+        && native_eligible(account)
+        && plan.account_ids.contains(&account.id)
+        && !automatic_api_service_account_model_slots(account).is_empty()
+        && native_plan_account_model(plan, account).is_none()
 }
 
 fn native_plan_requires_account_mapping(plan: &NativeModelRoutePlan, accounts: &[CodexAccount]) -> bool {
@@ -483,6 +497,9 @@ async fn native_account_credentials(
                 let id = account.upstream_grok_account_id.as_deref().unwrap_or("");
                 let current = crate::modules::grok_account::load_account(id)
                     .ok_or_else(|| "Grok account is unavailable".to_string())?;
+                if current.is_cursor_session() {
+                    return Err(crate::modules::grok_account::cursor_session_help());
+                }
                 if current.is_api_key_auth() {
                     return Err("Grok source must be an OAuth account".to_string());
                 }
@@ -876,36 +893,41 @@ fn native_catalog(
                         if let Some(value) = template.get(*field) { model[*field] = value.clone(); }
                     }
                 }
-                native_apply_catalog_account_metadata(model, account, &plan.model, upstream);
-                native_restore_pool_vision(model, collection, key, plan, accounts);
+                native_apply_catalog_account_metadata(model, collection, account, &plan.model, upstream);
+                native_restore_pool_inputs(model, collection, key, plan, accounts, &remote_templates);
             }
         }
         models.sort_by_key(|model| model["priority"].as_i64().unwrap_or(i64::MAX));
     }
     // The public and Codex client views must advertise the same image input
     // support after the selected route's aliases and metadata have been applied.
-    let client_vision: HashMap<_, _> = value["models"]
+    let client_inputs: HashMap<_, _> = value["models"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|model| {
             let slug = model["slug"].as_str()?;
             let modalities = model["input_modalities"].as_array()?;
-            Some((slug, modalities.iter().any(|value| value == "image")))
+            Some((slug, modalities))
         })
         .collect();
     let public_models = selected
         .iter()
         .map(|(id, upstream, account, plan)| {
-            let vision = client_vision.get(id.as_str()).copied()
+            let inputs = client_inputs.get(id.as_str());
+            let vision = inputs.map(|modes| modes.iter().any(|value| value == "image"))
                 .unwrap_or_else(|| native_catalog_vision(collection, plan, account, upstream));
-            native_public_model_entry(
+            let mut entry = native_public_model_entry(
                 account,
                 id,
                 upstream,
                 remote_templates.get(&(account.id.clone(), upstream.clone())),
                 vision,
-            )
+            );
+            if let Some(modes) = inputs {
+                entry["model_info"]["input_modalities"] = json!(modes);
+            }
+            entry
         })
         .collect::<Vec<_>>();
     value["object"] = json!("list");
@@ -1028,7 +1050,13 @@ fn native_pool_quota_floor_error(
     if !cooldown.active(now) {
         return None;
     }
-    Some(native_error(429, "quota_reserved", "Account reached its configured minimum remaining quota")
+    Some(pool_floor_error(floors, &cooldown, now))
+}
+
+fn pool_floor_error(
+    floors: CodexLocalAccessQuotaFloors, cooldown: &AccountQuotaCooldown, now: i64,
+) -> native_contract::ServiceError {
+    native_error(429, "quota_reserved", "Account reached its configured minimum remaining quota")
         .with_retry_after(cooldown.reset_at_ms.map(|reset| Duration::from_millis(reset.saturating_sub(now) as u64)))
         .with_error_details(json!({
             "code": "quota_reserved",
@@ -1036,7 +1064,7 @@ fn native_pool_quota_floor_error(
             "minimumRemainingPercent": floors.hourly_percent.filter(|hourly| Some(*hourly) == floors.weekly_percent),
             "hourlyMinimumRemainingPercent": floors.hourly_percent,
             "weeklyMinimumRemainingPercent": floors.weekly_percent,
-        })))
+        }))
 }
 
 fn native_route_cooldown_waits(
@@ -1108,7 +1136,7 @@ async fn native_select_route_once<'a>(
     mut request: native_contract::RouteRequest,
     rebuild_available: bool,
 ) -> Result<(native_contract::Route, native_contract::RouteCommit<'a>), native_contract::ServiceError> {
-    let mut collection = host.collection().await?;
+    let mut collection = host.routing_collection().await?;
     if caller.id == NATIVE_INTERNAL_CALLER {
         collection.account_quota_floors.clear();
         collection.account_speeds.clear();
@@ -1242,6 +1270,20 @@ async fn native_select_route_once<'a>(
                 .expect("auxiliary operation checked"),
         ));
     }
+    if native_api::execution::has_thread_choice() && plan.automatic && !plan.provider
+        && request.auxiliary.as_deref().is_none_or(|op| op == "responses.websocket")
+        && accounts.iter().any(|account| {
+            request.preferred_account_id.as_deref() == Some(account.id.as_str())
+                && native_selected_catalog_missing(&plan, account)
+        })
+    {
+        let message = crate::modules::i18n::translate(
+            &crate::modules::config::get_user_config().language,
+            "common.codexUsage.choiceCatalogMissing", &[],
+        );
+        return Err(native_error(409, "thread_account_unavailable", &message)
+            .with_upstream_not_sent(true));
+    }
     let requires_mapping = native_plan_requires_account_mapping(&plan, &accounts);
     accounts.retain(|account| {
         native_eligible(account)
@@ -1334,7 +1376,8 @@ async fn native_select_route_once<'a>(
                 }
             }
             // Keep the mapped model even when a quota reset time is unknown.
-            Some((account.id.clone(), (upstream, wait, is_quota_reserved)))
+            let snapshot = native_included_quota_exhaustion(&collection, account, &upstream, now_ms());
+            Some((account.id.clone(), (upstream, wait, is_quota_reserved, snapshot)))
         })
         .collect();
     // An eligible continuation owner can be temporarily protected by the local
@@ -1347,6 +1390,7 @@ async fn native_select_route_once<'a>(
     let mut any_candidate_usage_exhausted = false;
     let mut owner_usage_exhausted = false;
     let mut owner_reset_at = None;
+    let mut earliest_quota_reset = None;
     let mut all_candidates_quota_reserved = !accounts.is_empty();
     let mut soft_candidates = Vec::new();
     let confirmed_quota_failover;
@@ -1360,13 +1404,12 @@ async fn native_select_route_once<'a>(
             native_confirmed_quota_active(&cooldowns, id, &model, now)
         });
         accounts = accounts.into_iter().filter_map(|account| {
-            let Some((upstream, quota_wait, is_quota_reserved)) = quota_candidates.get(&account.id) else {
+            let Some((upstream, quota_wait, is_quota_reserved, snapshot_quota)) = quota_candidates.get(&account.id) else {
                 all_candidates_usage_exhausted = false;
                 all_candidates_quota_reserved = false;
                 return None;
             };
-            let snapshot_quota = native_included_quota_exhaustion(&collection, &account, upstream, now_ms);
-            let snapshot_exhausted = snapshot_quota.is_some();
+            let snapshot_exhausted = snapshot_quota.as_ref().is_some_and(|quota| quota.active(now_ms));
             let confirmed_exhausted = native_confirmed_quota_active(&cooldowns, &account.id, upstream, now);
             let exhausted = snapshot_exhausted || confirmed_exhausted;
             if request.preferred_account_id.as_ref() == Some(&account.id) {
@@ -1381,8 +1424,16 @@ async fn native_select_route_once<'a>(
             );
             let is_owner = request.preferred_account_id.as_ref() == Some(&account.id);
             let hard_wait = quota_wait.max(memory_quota.unwrap_or_default());
-            if is_owner && snapshot_exhausted && memory_quota.is_none() {
-                owner_reset_at = snapshot_quota.and_then(|quota| quota.reset_at_ms);
+            // A scheduler backoff can outlive the known window. It does not
+            // tell the client when the upstream quota actually resets.
+            if snapshot_exhausted && memory_quota.is_none() {
+                let reset = snapshot_quota.as_ref().and_then(|quota| quota.reset_at_ms);
+                if is_owner {
+                    owner_reset_at = reset;
+                }
+                if let Some(at) = reset {
+                    earliest_quota_reset = Some(earliest_quota_reset.map_or(at, |old: i64| old.min(at)));
+                }
             }
             if !hard_wait.is_zero()
                 && (is_owner || request.preferred_account_id.is_none())
@@ -1433,7 +1484,7 @@ async fn native_select_route_once<'a>(
             && request.capability_fallback_from.is_none()
         {
             if let Some(error) = pool_quota_floor_error {
-                return Err(error);
+                return Err(terminal_pool_floor(error, earliest_quota_reset));
             }
             return Err(native_usage_exhausted_error(closest_cooldown));
         }
@@ -1442,7 +1493,7 @@ async fn native_select_route_once<'a>(
             && request.capability_fallback_from.is_none()
         {
             if let Some(error) = bound_quota_reserve_error.or(pool_quota_floor_error) {
-                return Err(error);
+                return Err(terminal_pool_floor(error, earliest_quota_reset));
             }
         }
         if request.capability_fallback_from.is_some() {
@@ -1466,12 +1517,39 @@ async fn native_select_route_once<'a>(
         &plan.account_ids,
         request.target_account_id.as_deref(),
     );
-    if !soft_fallback {
-        native_sort_accounts_scoped(host, &mut accounts, &collection, key, &routing_namespace);
-    }
+    let route_instant = chrono::Utc::now();
+    let route_now_secs = route_instant.timestamp();
+    let route_now_ms = route_instant.timestamp_millis();
+    let effective_quotas = snapshot_effective_account_quotas_with_filter(
+        &accounts,
+        |account| {
+            quota_candidates
+                .get(&account.id)
+                .is_some_and(|(upstream, ..)| native_is_ordinary_quota_model(upstream))
+        },
+        route_now_secs,
+        route_now_ms,
+    );
+    let ranks = if !soft_fallback {
+        native_sort_accounts_scoped_with_quotas(
+            host,
+            &mut accounts,
+            &collection,
+            key,
+            &routing_namespace,
+            &effective_quotas,
+            route_now_secs,
+            route_now_ms,
+        )
+    } else {
+        HashMap::new()
+    };
     let search = request.auxiliary.as_deref() == Some("search");
+    let mut leading_transport = accounts.len();
     if !soft_fallback && (search || plan.automatic) {
         // Prefer the native transport within each configured account priority.
+        let first_priority = ranks[&accounts[0].id].0;
+        let mut native_in_tier = 0;
         accounts.sort_by_cached_key(|account| {
             let priority = account_usage_priority(native_account_routing_rule(account, &collection));
             let relay = if search {
@@ -1481,9 +1559,25 @@ async fn native_select_route_once<'a>(
                     native_automatic_upstream_models(&collection, account)
                 }) && !codex_account::is_grok_upstream_provider(account)
             };
+            if !relay && std::cmp::Reverse(priority) == first_priority {
+                native_in_tier += 1;
+            }
             (std::cmp::Reverse(priority), relay)
         });
+        if native_in_tier > 0 {
+            leading_transport = native_in_tier;
+        }
     }
+    // Compare only ties in the existing ordering, using its exact snapshot.
+    let equal_leaders = if !soft_fallback && collection.session_affinity
+        && collection.routing_strategy == CodexLocalAccessRoutingStrategy::QuotaHighFirst
+    {
+        let first = ranks[&accounts[0].id];
+        accounts[..leading_transport].iter()
+            .take_while(|a| (first.2).0 <= 0 && ranks[&a.id] == first)
+            .count()
+    } else { 0 };
+    drop(ranks);
     if !soft_fallback && !plan.provider && request.model == "gpt-6.3-astra"
         && request.preferred_account_id.is_none() && request.target_account_id.is_none()
         && request.soft_preferred_account_id.is_none()
@@ -1497,7 +1591,7 @@ async fn native_select_route_once<'a>(
             .unwrap_or_default();
         if !deferred.is_empty() {
             native_order_astra_audio(&mut accounts, &collection, key, &deferred, |account| {
-                quota_candidates.get(&account.id).is_some_and(|(model, _, _)| model == "gpt-6.3-astra")
+                quota_candidates.get(&account.id).is_some_and(|(model, ..)| model == "gpt-6.3-astra")
             });
         }
     }
@@ -1539,6 +1633,9 @@ async fn native_select_route_once<'a>(
         affinity_enabled,
         collection.session_affinity_ttl_ms.max(60_000),
     );
+    let binding_snapshot: Vec<_> = binding_keys.iter()
+        .map(|id| bindings.entries.get(id.as_str()).map(|entry| entry.id))
+        .collect();
     let mut from_parent = false;
     let preferred = request.preferred_account_id.clone().or_else(|| {
         binding_keys.iter().chain(parent_key.iter()).find_map(|key| {
@@ -1547,15 +1644,36 @@ async fn native_select_route_once<'a>(
             Some(entry.account.clone())
         })
     });
+    // A parent, explicit selection, fallback or transport preference must
+    // keep its existing ordering. Only independent new sessions break ties.
+    let cold_load = (equal_leaders > 1
+        && affinity_enabled
+        && !binding_keys.is_empty()
+        && preferred.is_none()
+        && parent_key.is_none()
+        && request.parent_thread_id.is_none()
+        && request.target_account_id.is_none()
+        && request.soft_preferred_account_id.is_none()
+        && request.capability_fallback_from.is_none()
+        && request.auxiliary.is_none()
+        && !confirmed_quota_failover
+        && request.requires_permit
+        && !native_api::execution::has_thread_choice())
+        .then(|| accounts[..equal_leaders].iter().map(|account| {
+            (account.id.clone(), bindings.live_sessions.get(&account.id).copied().unwrap_or(0))
+        }).collect::<HashMap<_, _>>());
+    drop(bindings);
+    if let Some(load) = cold_load {
+        accounts[..equal_leaders].sort_by_key(|account| load[&account.id]);
+    }
     if let Some(preferred) = preferred.as_ref() {
         if let Some(position) = accounts.iter().position(|account| &account.id == preferred) {
             // A hard opaque/recovery pin overrides scheduling. A soft cached
             // account does not bypass the preferred/regular/backup tier policy.
-            let now = chrono::Utc::now().timestamp();
             if request.preferred_account_id.is_some()
                 || (!soft_fallback
-                    && native_account_rank(&accounts[position], &collection, key, now).0
-                        == native_account_rank(&accounts[0], &collection, key, now).0)
+                    && account_usage_priority(native_account_routing_rule(&accounts[position], &collection))
+                        == account_usage_priority(native_account_routing_rule(&accounts[0], &collection)))
             {
                 accounts.swap(0, position);
             }
@@ -1569,7 +1687,6 @@ async fn native_select_route_once<'a>(
     if request.preferred_account_id.is_some() {
         accounts.truncate(1);
     }
-    drop(bindings);
     let admission_deadline = Instant::now() + native_account_concurrency_wait(&collection);
     let mut admission_settings = None;
     let mut use_affinity = soft_affinity_selected;
@@ -1641,7 +1758,7 @@ async fn native_select_route_once<'a>(
             {
                 let healthy = |candidate: &CodexAccount| {
                     candidate.id != account.id
-                        && quota_candidates.get(&candidate.id).is_some_and(|(model, _, _)| {
+                        && quota_candidates.get(&candidate.id).is_some_and(|(model, ..)| {
                             native_route_cooldown_waits(
                                 &states, candidate, model, collection.disable_cooling, now,
                             ) == (None, None)
@@ -1839,18 +1956,34 @@ async fn native_select_route_once<'a>(
     };
     let account_id = route.account_id.clone();
     let publish = collection.session_affinity && affinity_enabled;
-    let rotate = !native_api::execution::has_thread_choice();
+    // Only fresh assignments advance rotation. Pinned continuations never write
+    // the shared cursor, while reused/parent continuations only seed an empty
+    // namespace (e.g. after pool membership changes) without overwriting it.
+    let cursor_write = if native_api::execution::has_thread_choice() {
+        None
+    } else {
+        match source {
+            CodexAffinitySource::Assigned => Some(RoutingCursorWrite::Advance),
+            CodexAffinitySource::Reused | CodexAffinitySource::Parent => {
+                Some(RoutingCursorWrite::SeedIfEmpty)
+            }
+            CodexAffinitySource::Pinned => None,
+        }
+    };
     // Hold the same-session selection guard through publication. Dropping a
     // rejected candidate releases it without changing either scheduling state.
     Ok((route, Box::pin(async move {
         let _guard = _selection_guard;
-        if rotate {
-            native_commit_routing_cursor(host, &routing_namespace, &account_id);
+        if let Some(policy) = cursor_write {
+            native_write_routing_cursor(host, &routing_namespace, &account_id, policy);
         }
         if publish && host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
             let mut bindings = host.bindings.lock().await;
             if host.binding_epoch.load(Ordering::Acquire) == binding_epoch {
-                return bindings.publish(host, binding_keys, &account_id, source, now_ms());
+                return bindings.commit_publish_if_current(
+                    host, binding_keys, &binding_snapshot, parent_key.as_deref(),
+                    &account_id, source, now_ms(),
+                );
             }
         }
         None
@@ -1936,6 +2069,30 @@ fn native_cooldown_error(
         }
     }
     error
+}
+
+// Keep the routing code for internal failover. Only the terminal response
+// to an unpinned caller should tell the client to stop rate-limit retries.
+fn terminal_pool_floor(
+    mut error: native_contract::ServiceError, pool_reset_ms: Option<i64>,
+) -> native_contract::ServiceError {
+    if error.response_error.as_ref().is_some_and(|details| details["confirmation_pending"] == true) {
+        return error;
+    }
+    let bound_reset_ms = error.response_error.as_ref()
+        .and_then(|details| details["resets_at"].as_i64())
+        .and_then(|at| at.checked_mul(1000));
+    let now = now_ms();
+    let reset_ms = pool_reset_ms.into_iter().chain(bound_reset_ms).filter(|at| *at > now).min();
+    if let Some(details) = error.response_error.as_mut() {
+        details["type"] = json!("usage_limit_reached");
+        if let Some(at) = reset_ms {
+            details["resets_at"] = json!(at / 1000);
+        } else if let Some(object) = details.as_object_mut() {
+            object.remove("resets_at");
+        }
+    }
+    error.with_retry_after(reset_ms.map(|at| Duration::from_millis((at - now) as u64)))
 }
 
 fn native_usage_exhausted_error(wait: Option<Duration>) -> native_contract::ServiceError {
@@ -2315,9 +2472,31 @@ async fn native_acquire_account_concurrency_permit(
             gate.map(|gate| async move { (index, gate.acquire_owned().await) })
         })
         .collect();
-    let (index, acquired) = timeout(native_account_concurrency_wait(collection), waiting.next())
+    let wait = native_account_concurrency_wait(collection);
+    let (index, acquired) = timeout(wait, waiting.next())
         .await
-        .map_err(|_| native_error(429, "account_busy", "Account concurrency wait timed out"))?
+        .map_err(|_| {
+            // Snapshot the actual admission policy. The user can edit it before
+            // opening the log, and a pool can contain different overrides.
+            let scope = if let [account] = accounts {
+                let source = if collection.account_concurrency_limits.contains_key(&account.id) {
+                    "override"
+                } else {
+                    "global"
+                };
+                format!("limit={}, source={source}", limits[0])
+            } else {
+                format!("candidates={}", accounts.len())
+            };
+            native_contract::ServiceError::new(
+                429,
+                "account_busy",
+                format!(
+                    "Local account concurrency wait timed out (wait_ms={}, {scope}). This routing attempt was not sent upstream.",
+                    wait.as_millis()
+                ),
+            )
+        })?
         .ok_or_else(|| native_error(503, "service_unavailable", "Account limiter stopped"))?;
     let permit = acquired
         .map_err(|_| native_error(503, "service_unavailable", "Account limiter stopped"))?;
@@ -2519,6 +2698,7 @@ async fn native_route_for_prepared_account(
         crate::modules::grok_client_version::refresh_in_background(client.clone());
     }
     Ok(native_contract::Route {
+        client_tool_search: responses_tool_declaration(collection, &account, &upstream_model).0,
         official_fallback_registration_id: None,
         official_fallback_authorization_revision: None,
         authorization_scope_fingerprint: None,

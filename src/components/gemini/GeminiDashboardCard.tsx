@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Play, RotateCw, Sparkles, UsersRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -16,6 +16,7 @@ import { useGeminiAccountStore } from '../../stores/useGeminiAccountStore';
 import type { GeminiDesktopAccount, GeminiUsageSnapshot } from '../../types/geminiDesktop';
 import type { Page } from '../../types/navigation';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue } from '../../utils/privacy';
+import { WorkspaceActionMode, WorkspaceQuickAction } from '../workspace/WorkspaceQuickAction';
 import { GeminiIcon } from '../icons/GeminiIcon';
 import { GeminiQuotaSection, GeminiTierBadge } from './GeminiQuotaSection';
 import '../../pages/GeminiDesktopPage.css';
@@ -34,6 +35,25 @@ function scoreGeminiRecommendation(
   const fiveHour = getGeminiUsedPercent(snapshot?.five_hour?.pct_used);
   const weekly = getGeminiUsedPercent(snapshot?.weekly?.pct_used);
   return [fiveHour ?? 101, weekly ?? 101];
+}
+
+export function recommendedGeminiAccount(
+  accounts: readonly GeminiDesktopAccount[],
+  currentAccountId: string | null,
+  lastSuccessfulUsage: Record<string, GeminiUsageSnapshot>,
+) {
+  const candidates = accounts.filter((account) => (
+    account.id !== currentAccountId
+    && !account.pending_oauth
+    && !account.needs_reauth
+    && (account.has_local_snapshot || account.has_refresh_token)
+  ));
+  if (candidates.length === 0) return null;
+  return [...candidates].sort((left, right) => {
+    const [l5, lw] = scoreGeminiRecommendation(left, lastSuccessfulUsage[left.id]);
+    const [r5, rw] = scoreGeminiRecommendation(right, lastSuccessfulUsage[right.id]);
+    return l5 !== r5 ? l5 - r5 : lw - rw;
+  })[0] ?? null;
 }
 
 export function GeminiDashboardAccountContent({ account, maskAccountText }: {
@@ -103,6 +123,23 @@ export function GeminiDashboardAccountContent({ account, maskAccountText }: {
     }
   };
 
+  const mode = useContext(WorkspaceActionMode);
+  const notice = switchNotice && (
+    <p className={switchNotice.kind === 'error' ? 'gemini-desktop-settings-error' : undefined}
+      role={switchNotice.kind === 'error' ? 'alert' : 'status'}>{switchNotice.text}</p>
+  );
+  if (mode === 'switch') {
+    return <div className="workspace-picker-action">
+      <WorkspaceQuickAction mode={mode} label={switchLabel} busy={switching} disabled={switchDisabled}
+        onActivate={handleSwitch} icon={usesAccountPicker ? <UsersRound size={15} /> : undefined} />
+      {notice}
+    </div>;
+  }
+  if (mode === 'refresh') {
+    return <WorkspaceQuickAction mode={mode} onActivate={handleRefresh} busy={refreshing}
+      disabled={switching || !account.has_refresh_token} />;
+  }
+
   return (
     <div className="account-mini-card gemini-desktop-mini-card">
       <div className="account-mini-header">
@@ -116,10 +153,7 @@ export function GeminiDashboardAccountContent({ account, maskAccountText }: {
         <GeminiQuotaSection presentation={presentation} compact />
       </div>
 
-      {switchNotice && (
-        <p className={switchNotice.kind === 'error' ? 'gemini-desktop-settings-error' : undefined}
-          role={switchNotice.kind === 'error' ? 'alert' : 'status'}>{switchNotice.text}</p>
-      )}
+      {notice}
       <div className="account-mini-actions icon-only-row">
         <button
           type="button"
@@ -161,20 +195,8 @@ export function GeminiDashboardCard({ onNavigate, maskAccountText, hideCardButto
     [accounts, currentAccountId],
   );
 
-  const recommendedAccount = useMemo(() => {
-    const candidates = accounts.filter((account) => (
-      account.id !== currentAccountId
-      && !account.pending_oauth
-      && !account.needs_reauth
-      && (account.has_local_snapshot || account.has_refresh_token)
-    ));
-    if (candidates.length === 0) return null;
-    return [...candidates].sort((left, right) => {
-      const [l5, lw] = scoreGeminiRecommendation(left, lastSuccessfulUsage[left.id]);
-      const [r5, rw] = scoreGeminiRecommendation(right, lastSuccessfulUsage[right.id]);
-      return l5 !== r5 ? l5 - r5 : lw - rw;
-    })[0] ?? null;
-  }, [accounts, currentAccountId, lastSuccessfulUsage]);
+  const recommendedAccount = useMemo(() => recommendedGeminiAccount(accounts, currentAccountId, lastSuccessfulUsage),
+    [accounts, currentAccountId, lastSuccessfulUsage]);
 
   const handleRefreshCard = async () => {
     if (refreshingCard || accounts.length === 0) return;

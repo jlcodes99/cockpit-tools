@@ -1,13 +1,13 @@
 // agy owns the Google redirect and exchanges the code. Cockpit coordinates
 // browser launch, manual submission, cancellation and exactly one receiver.
-use super::antigravity_unified_oauth::{self as agy, UnifiedOAuthResult, UnifiedOAuthSession};
+use super::antigravity_unified_oauth::{self as agy, LoginMode, OAuthResult, OAuthSession};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{oneshot, watch};
 use tokio::time::{timeout, Duration};
 
-type CallbackResult = Result<UnifiedOAuthResult, String>;
+type CallbackResult = Result<OAuthResult, String>;
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
 const EXPIRED: &str = "ANTIGRAVITY_OAUTH_TIMEOUT";
@@ -18,7 +18,8 @@ const EXPIRED: &str = "ANTIGRAVITY_OAUTH_TIMEOUT";
 struct OAuthFlow {
     generation: u64,
     account_id: Option<String>,
-    session: Option<UnifiedOAuthSession>,
+    mode: LoginMode,
+    session: Option<OAuthSession>,
     cancel: watch::Sender<bool>,
     sender: Option<oneshot::Sender<CallbackResult>>,
     receiver: Option<oneshot::Receiver<CallbackResult>>,
@@ -31,7 +32,12 @@ struct Coordinator {
 }
 
 impl Coordinator {
-    fn begin(&mut self, id: &str, account_id: Option<&str>) -> (u64, watch::Receiver<bool>) {
+    fn begin(
+        &mut self,
+        id: &str,
+        account_id: Option<&str>,
+        mode: LoginMode,
+    ) -> (u64, watch::Receiver<bool>) {
         self.generation = self.generation.wrapping_add(1);
         let (cancel, cancelled) = watch::channel(false);
         let (sender, receiver) = oneshot::channel();
@@ -40,6 +46,7 @@ impl Coordinator {
             OAuthFlow {
                 generation: self.generation,
                 account_id: account_id.map(str::to_owned),
+                mode,
                 session: None,
                 cancel,
                 sender: Some(sender),
@@ -91,6 +98,7 @@ pub fn cancel_oauth_flow(flow_id: &str) {
 pub async fn prepare_oauth_url(
     flow_id: String,
     account_id: Option<String>,
+    mode: LoginMode,
 ) -> Result<String, String> {
     let (generation, mut cancelled) = {
         let mut state = coordinator();
@@ -98,16 +106,19 @@ pub async fn prepare_oauth_url(
             if flow.account_id != account_id {
                 return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
             }
+            if flow.mode != mode {
+                return Err(EXPIRED.into());
+            }
             return flow
                 .session
                 .as_ref()
                 .map(|s| s.auth_url.clone())
                 .ok_or_else(|| EXPIRED.into());
         }
-        state.begin(&flow_id, account_id.as_deref())
+        state.begin(&flow_id, account_id.as_deref(), mode)
     };
     let result = tokio::select! {
-        result = agy::start_session(account_id.as_deref()) => result,
+        result = agy::start_session(account_id.as_deref(), mode) => result,
         _ = cancelled.changed() => return Err(EXPIRED.into()),
     };
     let url = {
@@ -204,22 +215,25 @@ mod tests {
     #[tokio::test]
     async fn cancel_interrupts_preparation_without_cancelling_the_next_generation() {
         let mut state = Coordinator::default();
-        let (old, mut cancelled) = state.begin("dialog", Some("first"));
+        let (old, mut cancelled) = state.begin("dialog", Some("first"), LoginMode::Unified);
         state.cancel("dialog");
         cancelled.changed().await.unwrap();
         assert!(*cancelled.borrow());
-        let (next, pending) = state.begin("dialog", Some("second"));
+        let (next, pending) = state.begin("dialog", Some("second"), LoginMode::Legacy);
         assert!(!state.clear("dialog", old));
         state.expire_unclaimed("dialog", old);
-        assert!(state.current("dialog", next).is_some());
+        assert_eq!(
+            state.current("dialog", next).unwrap().mode,
+            LoginMode::Legacy
+        );
         assert!(!*pending.borrow());
     }
 
     #[tokio::test]
     async fn stale_dialog_cannot_consume_or_cancel_another_accounts_login() {
         let mut state = Coordinator::default();
-        let (add, _) = state.begin("add", None);
-        let (auth, active) = state.begin("reauth", Some("account"));
+        let (add, _) = state.begin("add", None, LoginMode::Unified);
+        let (auth, active) = state.begin("reauth", Some("account"), LoginMode::Unified);
         assert!(state.current("reauth", add).is_none());
         let flow = state.current("reauth", auth).unwrap();
         let receiver = flow.receiver.take().unwrap();
@@ -239,7 +253,7 @@ mod tests {
     #[test]
     fn abandoned_link_expires_without_a_browser_waiter() {
         let mut state = Coordinator::default();
-        let (old, pending) = state.begin("copy", None);
+        let (old, pending) = state.begin("copy", None, LoginMode::Unified);
         state.expire_unclaimed("copy", old);
         assert!(*pending.borrow());
         assert!(state.flows.is_empty());

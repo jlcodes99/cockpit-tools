@@ -216,10 +216,14 @@ fn query_remote_key_requests(
     } else {
         "l.timestamp DESC,l.id ASC"
     };
+    let log_columns = crate::modules::codex_request_summary::columns(conn, "request_logs")?;
     let sql=format!("SELECT l.id,l.timestamp,substr(l.request_id,1,128),substr(l.requested_model,1,256),substr(l.request_kind,1,32),l.success,
         l.http_status,substr(l.error_category,1,64),l.latency_ms,l.first_response_ms,l.input_tokens,l.output_tokens,l.cached_tokens,l.total_tokens,
-        l.estimated_cost_usd,l.settled_microusd,substr(l.settlement_status,1,32),l.settled_at,l.output_generation_ms,l.account_id,{} FROM {source}
-        WHERE {} ORDER BY {order} LIMIT ?",crate::modules::codex_request_summary::ACP_GENERATION_MS, clauses.join(" AND "));
+        l.estimated_cost_usd,l.settled_microusd,substr(l.settlement_status,1,32),l.settled_at,l.output_generation_ms,l.account_id,{},{} FROM {source}
+        WHERE {} ORDER BY {order} LIMIT ?",
+        crate::modules::codex_request_summary::acp_generation_column(&log_columns),
+        crate::modules::codex_request_summary::usage_status_columns(&log_columns),
+        clauses.join(" AND "));
     let mut statement = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let mut items=statement.query_map(rusqlite::params_from_iter(values),|r| {
         let success:bool=r.get(5)?;
@@ -227,9 +231,16 @@ fn query_remote_key_requests(
         let generation_ms = crate::modules::codex_request_summary::paired_generation_ms(
             r.get::<_, Option<String>>(19)?.as_deref(), r.get::<_, Option<i64>>(18)?, r.get(20)?,
         );
+        let status = crate::modules::codex_request_summary::usage_status(
+            r.get::<_, Option<String>>(19)?.as_deref(),
+            r.get::<_, Option<i64>>(21)? == Some(1),
+            r.get::<_, Option<String>>(22)?.as_deref(),
+            r.get::<_, Option<i64>>(23)? == Some(1),
+            [r.get(10)?, r.get(11)?, r.get(13)?],
+        );
         // Error codes are chosen here; no upstream text reaches the caller.
         let outcome=if success {"success"} else {match category.as_str() {
-            "client_canceled"=>"canceled", "stream_incomplete"=>"incomplete",
+            "client_canceled"|"client_cancelled"=>"canceled", "stream_incomplete"=>"incomplete",
             "timeout"|"upstream_timeout"|"request_timeout"=>"timeout", _=>"failed",
         }};
         Ok(json!({"id":r.get::<_,i64>(0)?,"timestamp":r.get::<_,i64>(1)?,"requestId":r.get::<_,String>(2)?,
@@ -238,7 +249,8 @@ fn query_remote_key_requests(
             "firstResponseMs":r.get::<_,Option<i64>>(9)?,"inputTokens":r.get::<_,i64>(10)?,
             "outputTokens":r.get::<_,i64>(11)?,"cachedTokens":r.get::<_,i64>(12)?,"totalTokens":r.get::<_,i64>(13)?,
             "estimatedCostUsd":r.get::<_,f64>(14)?,"settledMicrousd":r.get::<_,Option<i64>>(15)?,
-            "settlementStatus":r.get::<_,String>(16)?,"settledAt":r.get::<_,Option<i64>>(17)?,"outputGenerationMs":generation_ms}))
+            "settlementStatus":r.get::<_,String>(16)?,"settledAt":r.get::<_,Option<i64>>(17)?,"outputGenerationMs":generation_ms,
+            "usageStatus":status}))
     }).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
     let more = items.len() > limit;
     items.truncate(limit);
@@ -250,6 +262,45 @@ fn query_remote_key_requests(
         None
     };
     Ok(json!({"items":items,"nextCursor":next}))
+}
+
+#[test]
+fn remote_request_usage_preserves_confirmed_tokens_after_two_handoffs_and_cancel() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE request_logs (
+           id INTEGER PRIMARY KEY, timestamp INTEGER DEFAULT 1, api_key_id TEXT DEFAULT 'key',
+           request_id TEXT DEFAULT 'req', requested_model TEXT DEFAULT 'model', request_kind TEXT DEFAULT 'chat',
+           success INTEGER DEFAULT 1, http_status INTEGER DEFAULT 200, error_category TEXT DEFAULT '',
+           latency_ms INTEGER DEFAULT 100, first_response_ms INTEGER, input_tokens INTEGER DEFAULT 0,
+           output_tokens INTEGER DEFAULT 0, cached_tokens INTEGER DEFAULT 0, total_tokens INTEGER DEFAULT 0,
+           estimated_cost_usd REAL DEFAULT 0, settled_microusd INTEGER, settlement_status TEXT DEFAULT '',
+           settled_at INTEGER, output_generation_ms INTEGER, account_id TEXT DEFAULT 'antigravity-oauth:fixture'
+         );
+         INSERT INTO request_logs(id) VALUES(1),(2),(3),(4);",
+    ).unwrap();
+    let query = || query_remote_key_requests(&conn, "key", 0, 5, &Default::default()).unwrap();
+    assert_eq!(query()["items"][0]["usageStatus"], "unknown");
+    conn.execute_batch(
+        r#"ALTER TABLE request_logs ADD COLUMN token_breakdown_json TEXT;
+        UPDATE request_logs SET token_breakdown_json='{"quality":"unknown","acp":{"tool_handoff":true}}' WHERE id=1;
+        UPDATE request_logs SET token_breakdown_json='{"quality":"complete"}',
+           input_tokens=8, output_tokens=3, total_tokens=11 WHERE id=2;
+        UPDATE request_logs SET token_breakdown_json='{"quality":"unknown"}',
+           http_status=499, success=0, error_category='client_canceled' WHERE id=3;
+        UPDATE request_logs SET token_breakdown_json='{"quality":"complete"}' WHERE id=4;"#,
+    ).unwrap();
+    let response = query();
+    let rows = &response["items"];
+    assert_eq!(rows[0]["usageStatus"], "turn");
+    assert_eq!(rows[1]["totalTokens"], 11);
+    assert_eq!(rows[1]["usageStatus"], Value::Null);
+    assert_eq!(rows[2]["outcome"], "canceled");
+    assert_eq!(rows[2]["usageStatus"], "unknown");
+    assert_eq!(rows[3]["usageStatus"], Value::Null);
+    assert_eq!(rows[3]["totalTokens"], 0);
+    assert!(!response.to_string().contains("tool_handoff"));
+    assert!(!response.to_string().contains("antigravity-oauth"));
 }
 
 fn read_remote_key_data(

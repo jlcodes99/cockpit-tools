@@ -10,6 +10,7 @@ pub(crate) use super::super::codex_instance::terminal::build_codex_terminal_laun
 use super::super::codex_instance::terminal::is_powershell_program;
 use super::super::codex_instance::terminal::CodexTerminalLaunchPlan;
 use crate::modules::account::isolated_cli;
+use crate::modules::antigravity_unified_oauth::LoginMode;
 use crate::{models::Account, modules};
 
 #[tauri::command]
@@ -105,7 +106,7 @@ pub(crate) async fn launch_isolated_antigravity_cli(
         let dir = resolve_directory(working_dir)?;
         let data = modules::account::get_data_dir()?;
         let home = isolated_cli::home(&data, &account.id);
-        let command = isolated_command(Path::new(&binary), &dir, &home, &proxy)?;
+        let command = isolated_command(Path::new(&binary), &dir, &home, &proxy, LoginMode::for_token(&account.token))?;
         let (terminal, plan) = terminal_plan(&command, terminal)?;
         isolated_cli::prepare(&data, &account)?;
         open_terminal(plan, &terminal)
@@ -138,6 +139,7 @@ fn isolated_command(
     dir: &Path,
     home: &Path,
     proxy: &modules::antigravity_proxy::LaunchProxy,
+    mode: LoginMode,
 ) -> Result<String, String> {
     check_terminal_proxy(proxy)?;
     let mut pairs = antigravity_cli_proxy_pairs(proxy).unwrap_or_default();
@@ -149,6 +151,7 @@ fn isolated_command(
             "GEMINI_HOME".into(),
             home.join(".gemini").to_string_lossy().into_owned(),
         ),
+        ("AGY_UNIFIED_LOGIN".into(), mode.env_value().into()),
         (isolated_cli::FORCE_PROFILE_TOKEN.into(), "1".into()),
     ]);
     Ok(build_terminal_command(
@@ -511,6 +514,7 @@ mod proxy_pairs_tests {
             Path::new("project"),
             Path::new("profile"),
             &LaunchProxy::Legacy("http://user:password@localhost:8080".into()),
+            LoginMode::Legacy,
         );
         assert_eq!(result.unwrap_err(), "ANTIGRAVITY_PROXY_LEGACY_MIGRATE");
     }
@@ -525,6 +529,7 @@ mod proxy_pairs_tests {
             Path::new(r"C:\project"),
             Path::new(r"C:\user's home"),
             &LaunchProxy::Direct,
+            LoginMode::Unified,
         )
         .unwrap();
         let bytes = STANDARD
@@ -607,6 +612,7 @@ mod tests {
             base.path(),
             &home,
             &LaunchProxy::Entry(40123),
+            LoginMode::Legacy,
         )
         .unwrap();
         let output = Command::new("/bin/sh")
@@ -625,6 +631,7 @@ mod tests {
         }
         assert!(stdout.contains(&format!("GEMINI_HOME={}/.gemini", home.display())));
         assert!(stdout.contains("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1"));
+        assert!(stdout.contains("AGY_UNIFIED_LOGIN=0"));
         assert!(stdout.contains("HTTPS_PROXY=http://127.0.0.1:40123"));
         assert!(!stdout.contains("inherited"));
         assert!(stdout.ends_with("parent=original\n"));

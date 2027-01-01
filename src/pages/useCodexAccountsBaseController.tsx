@@ -2,7 +2,9 @@ import { listen as listenAccountImport } from '@tauri-apps/api/event';
 import { useActiveGroupTab } from "../hooks/useActiveGroupTab";
 import { useAccountGroupRevisionSync } from "../hooks/useAccountGroupRevisionSync";
 import { useDurableUiBooleanSetting, useDurableUiSetting } from "../hooks/useDurableUiSetting";
-import { previewDurableUiSetting } from "../utils/durableUiSettings";
+import { useAccountsOverviewLayout } from "../hooks/useAccountsOverviewLayout";
+import { saveCodexAccountAlias } from "../utils/codexAccountAlias";
+import { isAvailableResetCredit, resetCreditCount, resetCreditState } from "../utils/codexResetCreditExpiry";
 import { useAccountsOverviewFilterState } from "../hooks/useAccountsOverviewFilterState";
 import { useAccountFormLoad } from "../hooks/useAccountFormLoad";
 import { loadSavedMfaRecords, subscribeMfaVault, upsertSavedMfaRecord } from "../services/mfaRecoveryService";
@@ -19,13 +21,15 @@ import { Download, Copy, Check, Eye, EyeOff, FileText, FolderOpen } from "lucide
 import { readCodexAccountForEditing, useCodexAccountStore } from "../stores/useCodexAccountStore";
 import { useCodexInstanceStore } from "../stores/useCodexInstanceStore";
 import * as codexService from "../services/codexService";
+import { syncImportedCodexApiKeys } from "../services/codexApiKeyUsageRefreshService";
+import { formatCodexProviderImportError } from "../services/codexModelProviderService";
 import { codexResetCreditDetails } from "../services/codexResetCreditService";
 import * as codexInstanceService from "../services/codexInstanceService";
 import * as codexLocalAccessService from "../services/codexLocalAccessService";
 import { ExportJsonPreview } from "../components/ExportJsonModal";
 import { useModalErrorState } from "../components/ModalErrorMessage";
 import { type CodexAccountGroup, assignAccountsToCodexGroup, getCodexAccountGroups } from "../services/codexAccountGroupService";
-import { formatCodexResetTime, formatCodexResetTimeAbsolute, isCodexAgentIdentityAccount, isCodexApiKeyAccount, isCodexChatgptPlanAccount, isCodexOpaqueAccessTokenOnlyAccount, isCodexPendingOAuthAccount, isCodexWebSessionAccount, type CodexBatchDeleteJobStatus, type CodexResetCredit, type CodexResetCreditConfirmation } from "../types/codex";
+import { formatCodexResetTime, formatCodexResetTimeAbsolute, isCodexAgentIdentityAccount, isCodexApiKeyAccount, isCodexChatgptPlanAccount, isCodexNewApiAccount, isCodexOpaqueAccessTokenOnlyAccount, isCodexPendingOAuthAccount, isCodexWebSessionAccount, type CodexBatchDeleteJobStatus, type CodexResetCredit, type CodexResetCreditConfirmation } from "../types/codex";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
 import { readCodexImportSyncApiService, writeCodexImportSyncApiService } from "../utils/codexImportPreferences";
 import { CODEX_OPEN_ADD_ACCOUNT_EVENT, takePendingCodexOpenAddAccountRequest, type CodexOAuthBindingRetryDetail, type CodexOpenAddAccountDetail } from "../utils/codexAddAccountRequest";
@@ -44,7 +48,7 @@ import { useRememberMfaQuery } from "../hooks/useRememberMfaQuery";
 import type { SingleSelectFilterOption } from "../components/SingleSelectFilterDropdown";
 import type { CodexAccount } from "../types/codex";
 import type { CodexLocalAccessState } from "../types/codexLocalAccess";
-import { CODEX_API_SERVICE_BIND_ID, type InstanceDefaults } from "../types/instance";
+import type { InstanceDefaults } from "../types/instance";
 import { emitAccountsChanged } from "../utils/accountSyncEvents";
 import { CODEX_CUSTOM_SORT_ACTIVE_KEY } from "../utils/codexAccountOverview";
 import { useSponsorStore } from "../stores/useSponsorStore";
@@ -52,7 +56,7 @@ import { buildCodexExportContent, buildCodexExportFileNameBase, hasCodexExportAg
 import { readAccountsOverviewFilterPersistenceEnabled, readAccountsOverviewFilterStringArray, resolveAccountSortMode } from "../utils/accountsOverviewFilterPersistence";
 import { getMfaOtpToken, parseMfaCredentialInput, type MfaRecord } from "../utils/mfaVault";
 import { findFirstMailVerificationCode } from "../utils/mailVerificationCode";
-import { buildCodexAccountNoteForm, buildExportFileName, CODEX_BATCH_IMPORT_SESSION_STORAGE_KEY, CODEX_FILTER_PERSISTENCE_SCOPE, CODEX_HIDE_RELAY_QUOTA_LEGACY_KEY, CODEX_LOCAL_ACCESS_ADDRESS_KIND_KEY, CODEX_LOCAL_ACCESS_EXPANDED_KEY, CODEX_OVERVIEW_LAYOUT_MODE_KEY, EMPTY_CODEX_ACCOUNT_NOTE_FORM, FILTER_TYPES_FIELD, getCodexAccountNoteTitle, getDirectoryPath, GROUP_FILTER_FIELD, hasCodexAccountNoteDetails, hasCodexAccountNoteFormDetails, isHttpLikeUrl, joinFilePath, normalizeCodexOverviewLayoutMode, normalizeHttpBaseUrl, normalizeLocalAccessAddressKind, persistLocalAccessAddressKind, SEARCH_QUERY_FIELD, shouldAutoHideBatchDeleteJob, type CodexAccountNoteFieldErrors, type CodexAccountNoteFormState, type CodexAccountNoteMailPreviewSnapshot, type CodexAccountNoteMailPreviewState, type CodexBatchImportFilter, type CodexCliLaunchModalState, type CodexOverviewGeneralConfig, type CodexOverviewLayoutMode } from "./codexAccountsControllerModel";
+import { buildCodexAccountNoteForm, buildExportFileName, CODEX_BATCH_IMPORT_SESSION_STORAGE_KEY, CODEX_FILTER_PERSISTENCE_SCOPE, CODEX_HIDE_RELAY_QUOTA_LEGACY_KEY, CODEX_LOCAL_ACCESS_ADDRESS_KIND_KEY, CODEX_LOCAL_ACCESS_EXPANDED_KEY, EMPTY_CODEX_ACCOUNT_NOTE_FORM, FILTER_TYPES_FIELD, getCodexAccountNoteTitle, getDirectoryPath, GROUP_FILTER_FIELD, hasCodexAccountNoteDetails, hasCodexAccountNoteFormDetails, isHttpLikeUrl, joinFilePath, normalizeHttpBaseUrl, normalizeLocalAccessAddressKind, persistLocalAccessAddressKind, SEARCH_QUERY_FIELD, shouldAutoHideBatchDeleteJob, type CodexAccountNoteFieldErrors, type CodexAccountNoteFormState, type CodexAccountNoteMailPreviewSnapshot, type CodexAccountNoteMailPreviewState, type CodexBatchImportFilter, type CodexCliLaunchModalState, type CodexOverviewGeneralConfig } from "./codexAccountsControllerModel";
 import { matchesCodexBatchImportQuota } from "../utils/codexBatchImportQueue";
 
 /** 封装 useCodexAccountsPageController 的 useCodexAccountsBaseController 业务域状态与动作。 */
@@ -170,6 +174,8 @@ export function useCodexAccountsBaseController() {
     >(new Set());
     const [localAccessState, setLocalAccessState] =
       useState<CodexLocalAccessState | null>(null);
+    const [localAccessStatusFailed, setLocalAccessStatusFailed] = useState(false);
+    const [localAccessVisibilityReady, setLocalAccessVisibilityReady] = useState(false);
     const localAccessStateRequestSeqRef = useRef(0);
     const [showLocalAccessModal, setShowLocalAccessModal] = useState(false);
     const [showLocalAccessHealthModal, setShowLocalAccessHealthModal] =
@@ -189,9 +195,6 @@ export function useCodexAccountsBaseController() {
     );
     const [importApiServiceGuideCount, setImportApiServiceGuideCount] = useState<
       number | null
-    >(null);
-    const [externalImportSyncError, setExternalImportSyncError] = useState<
-      string | null
     >(null);
     const [localAccessRefreshing, setLocalAccessRefreshing] = useState(false);
     const [localAccessSidecarRestarting, setLocalAccessSidecarRestarting] =
@@ -224,22 +227,17 @@ export function useCodexAccountsBaseController() {
     }, [localAccessEntryVisible]);
     const handleExternalImportedAccounts = useCallback(
       async (accountIds: string[]) => {
-        setExternalImportSyncError(null);
         if (!readCodexImportSyncApiService()) return;
-        try {
-          accountIds = implicitCodexServiceAccountIds(accountIds, await listChatGptPlanAccounts());
-          if (!accountIds.length) return;
-          const result =
-            await codexLocalAccessService.appendCodexLocalAccessAccounts(
-              accountIds,
-            );
-          setLocalAccessState(result.state);
-          if (result.syncedAccountIds.length > 0) {
-            await ensureLocalAccessEntryVisible();
-            setImportApiServiceGuideCount(result.syncedAccountIds.length);
-          }
-        } catch (error) {
-          setExternalImportSyncError(String(error).replace(/^Error:\s*/, ""));
+        accountIds = implicitCodexServiceAccountIds(accountIds, await listChatGptPlanAccounts());
+        if (!accountIds.length) return;
+        const result =
+          await codexLocalAccessService.appendCodexLocalAccessAccounts(
+            accountIds,
+          );
+        setLocalAccessState(result.state);
+        if (result.syncedAccountIds.length > 0) {
+          await ensureLocalAccessEntryVisible();
+          setImportApiServiceGuideCount(result.syncedAccountIds.length);
         }
       },
       [ensureLocalAccessEntryVisible],
@@ -331,8 +329,6 @@ export function useCodexAccountsBaseController() {
       });
     }, [codexGroups, codexGroupsReady]);
 
-    const overviewLayoutMode =
-      normalizeCodexOverviewLayoutMode(useDurableUiSetting(CODEX_OVERVIEW_LAYOUT_MODE_KEY)) ?? "grid";
     const [hideRelayQuota, setHideRelayQuota] = useState(true);
     const store = useCodexAccountStore();
     const codexInstanceStore = useCodexInstanceStore();
@@ -369,6 +365,7 @@ export function useCodexAccountsBaseController() {
     >(null);
     const [editingAccountNoteForm, setEditingAccountNoteForm] =
       useState<CodexAccountNoteFormState>(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
+    const accountNoteEdits = useRef({ alias: false, details: false });
     const [accountNoteFieldErrors, setAccountNoteFieldErrors] =
       useState<CodexAccountNoteFieldErrors>({});
     const [accountNoteSecretVisible, setAccountNoteSecretVisible] =
@@ -442,9 +439,11 @@ export function useCodexAccountsBaseController() {
         switchAccount: store.switchAccount,
         deleteAccounts: store.deleteAccounts,
         // The callbacks execute after the page hook has initialized its message state.
-        refreshToken: (id): Promise<void> => refreshCodexQuotaWithFeedback(
-          () => store.refreshQuota(id), page.t, page.setMessage,
-        ),
+        refreshToken: (id, imported): Promise<void> => {
+          // API Key 用量由供应商查询，只有专用 New API 账号走普通配额命令。
+          if (imported && isCodexApiKeyAccount(imported) && !isCodexNewApiAccount(imported)) return Promise.resolve();
+          return refreshCodexQuotaWithFeedback(() => store.refreshQuota(id), page.t, page.setMessage);
+        },
         refreshAllTokens: (): Promise<void> => refreshCodexQuotaWithFeedback(
           async () => {
             try { await store.refreshAllQuotas(); }
@@ -454,11 +453,15 @@ export function useCodexAccountsBaseController() {
         updateAccountTags: store.updateAccountTags,
       },
       dataService: {
-        // 导入文件可能带有分组（文件夹）归类，导入后刷新分组缓存，避免弹框里看不到新分组。
-        importFromJson: async (content: string) => {
-          const imported = await codexService.importCodexFromJson(content);
-          await reloadCodexGroups();
-          return imported;
+        // An external bundle invokes this once per item. The results view
+        // reloads the group snapshot once after the batch has finished.
+        importFromJson: codexService.importCodexFromJson,
+        syncImportedProviders: async (accounts): Promise<void> => {
+          try {
+            await syncImportedCodexApiKeys(accounts);
+          } catch (error) {
+            throw new Error(formatCodexProviderImportError(error, page.t));
+          }
         },
         exportAccounts: codexService.exportCodexAccounts,
       },
@@ -473,8 +476,6 @@ export function useCodexAccountsBaseController() {
       maskAccountText,
       privacyModeEnabled,
       togglePrivacyMode,
-      viewMode,
-      setViewMode,
       searchQuery,
       setSearchQuery,
       sortBy: rememberedSortBy,
@@ -520,7 +521,7 @@ export function useCodexAccountsBaseController() {
       handleExport: handleBaseExport,
       handleExportByIds: handleBaseExportByIds,
       getScopedSelectedCount,
-      showExportModal,
+      showExportModal, exportBatch,
       closeExportModal,
       exportJsonContent,
       exportJsonHidden,
@@ -1063,9 +1064,11 @@ export function useCodexAccountsBaseController() {
         const nextState =
           await codexLocalAccessService.getCodexLocalAccessState();
         if (requestSeq !== localAccessStateRequestSeqRef.current) return;
+        setLocalAccessStatusFailed(false);
         setLocalAccessState(nextState);
       } catch (error) {
         if (requestSeq !== localAccessStateRequestSeqRef.current) return;
+        setLocalAccessStatusFailed(true);
         console.error("Failed to load codex local access state:", error);
         setMessage({
           text: t("messages.actionFailed", {
@@ -1084,6 +1087,7 @@ export function useCodexAccountsBaseController() {
         setLocalAccessEntryVisible(
           config.codex_local_access_entry_visible ?? true,
         );
+        setLocalAccessVisibilityReady(true);
       } catch (error) {
         console.error(
           "Failed to load codex local access entry visibility:",
@@ -1121,11 +1125,7 @@ export function useCodexAccountsBaseController() {
 
     const reloadLocalAccessLaunchCurrent = useCallback(async () => {
       try {
-        const instances = await codexInstanceService.listInstances();
-        const defaultInstance = instances.find((instance) => instance.isDefault);
-        setLocalAccessLaunchCurrent(
-          defaultInstance?.bindAccountId === CODEX_API_SERVICE_BIND_ID,
-        );
+        setLocalAccessLaunchCurrent(await codexLocalAccessService.isCodexApiServiceCurrent());
       } catch (error) {
         console.warn(
           "Failed to resolve Codex API service current marker:",
@@ -1695,21 +1695,8 @@ export function useCodexAccountsBaseController() {
       handleToggleExportJsonHidden,
     ]);
 
-    const handleChangeOverviewLayoutMode = useCallback(
-      (mode: CodexOverviewLayoutMode) => {
-        previewDurableUiSetting(CODEX_OVERVIEW_LAYOUT_MODE_KEY, mode);
-        if (mode === "list" || mode === "grid") {
-          setViewMode(mode);
-        }
-      },
-      [setViewMode],
-    );
-
-    useEffect(() => {
-      if (overviewLayoutMode !== "compact" && viewMode !== overviewLayoutMode) {
-        setViewMode(overviewLayoutMode);
-      }
-    }, [overviewLayoutMode, setViewMode, viewMode]);
+    const [overviewLayoutMode, handleChangeOverviewLayoutMode] =
+      useAccountsOverviewLayout("codex", message, setMessage);
 
     const toggleFilterTypeValue = useCallback((value: string) => {
       setFilterTypes((prev) => {
@@ -1730,17 +1717,19 @@ export function useCodexAccountsBaseController() {
         apiBaseUrlRaw: string,
       ):
         | { ok: true; apiKey: string; apiBaseUrl?: string }
-        | { ok: false; message: string } => {
+        | { ok: false; field: "key" | "url"; message: string } => {
         const apiKey = apiKeyRaw.trim();
         if (!apiKey) {
           return {
             ok: false,
+            field: "key",
             message: t("common.shared.token.empty", "请输入 Token 或 JSON"),
           };
         }
         if (isHttpLikeUrl(apiKey)) {
           return {
             ok: false,
+            field: "key",
             message: t(
               "codex.api.validation.apiKeyCannotBeUrl",
               "API Key 不能是 URL，请检查是否填反",
@@ -1756,6 +1745,7 @@ export function useCodexAccountsBaseController() {
         if (!normalizedBaseUrl) {
           return {
             ok: false,
+            field: "url",
             message: t(
               "codex.api.validation.baseUrlInvalid",
               "Base URL 格式无效，请输入完整的 http:// 或 https:// 地址",
@@ -1765,6 +1755,7 @@ export function useCodexAccountsBaseController() {
         if (normalizedBaseUrl === apiKey) {
           return {
             ok: false,
+            field: "key",
             message: t(
               "codex.api.validation.apiKeyEqualsBaseUrl",
               "API Key 不能与 Base URL 相同",
@@ -1798,29 +1789,10 @@ export function useCodexAccountsBaseController() {
     } = store;
     const localAccessCollection = localAccessState?.collection ?? null;
 
-    const getResetCreditsAvailable = useCallback((account: CodexAccount) => {
-      const value = account.quota?.reset_credits_available;
-      return typeof value === "number" && Number.isFinite(value) ? value : null;
-    }, []);
-
-    const isAvailableResetCredit = useCallback((credit: CodexResetCredit) => {
-      const normalizedStatus = (credit.status || credit.raw_status || "available")
-        .trim()
-        .toLowerCase();
-      if (
-        normalizedStatus === "redeemed" ||
-        normalizedStatus === "used" ||
-        normalizedStatus === "consumed" ||
-        normalizedStatus === "expired"
-      ) {
-        return false;
-      }
-      return !(
-        typeof credit.expires_at === "number" &&
-        Number.isFinite(credit.expires_at) &&
-        credit.expires_at <= Math.floor(Date.now() / 1000)
-      );
-    }, []);
+    const getResetCreditsAvailable = useCallback(
+      (account: CodexAccount) => resetCreditCount(account.quota),
+      [],
+    );
 
     const getResetCreditDetails = useCallback((account: CodexAccount) => {
       return Array.isArray(account.quota?.reset_credits)
@@ -1845,7 +1817,7 @@ export function useCodexAccountsBaseController() {
           .sort((a, b) => a - b)[0];
         return next ?? null;
       },
-      [getResetCreditDetails, isAvailableResetCredit],
+      [getResetCreditDetails],
     );
 
     const formatResetCreditTime = useCallback(
@@ -1868,57 +1840,20 @@ export function useCodexAccountsBaseController() {
 
     const getResetCreditStatusLabel = useCallback(
       (credit: CodexResetCredit) => {
-        const normalizedStatus = (credit.status || credit.raw_status || "")
-          .trim()
-          .toLowerCase();
-        if (
-          normalizedStatus === "redeemed" ||
-          normalizedStatus === "used" ||
-          normalizedStatus === "consumed"
-        ) {
-          return t("codex.quota.resetCreditStatusRedeemed", "已使用");
+        switch (resetCreditState(credit)) {
+          case "redeemed": return t("codex.quota.resetCreditStatusRedeemed", "已使用");
+          case "available": return t("codex.quota.resetCreditStatusAvailable", "可用");
+          case "expired": return t("codex.quota.resetCreditStatusExpired", "已过期");
+          default: return credit.raw_status || credit.status || t("codex.quota.resetCreditStatusUnknown", "未知");
         }
-        if (normalizedStatus === "available") {
-          return isAvailableResetCredit(credit)
-            ? t("codex.quota.resetCreditStatusAvailable", "可用")
-            : t("codex.quota.resetCreditStatusExpired", "已过期");
-        }
-        if (normalizedStatus === "expired") {
-          return t("codex.quota.resetCreditStatusExpired", "已过期");
-        }
-        if (!isAvailableResetCredit(credit)) {
-          return t("codex.quota.resetCreditStatusExpired", "已过期");
-        }
-        return (
-          credit.raw_status ||
-          credit.status ||
-          t("codex.quota.resetCreditStatusUnknown", "未知")
-        );
       },
-      [isAvailableResetCredit, t],
+      [t],
     );
 
     const getResetCreditStatusTone = useCallback(
-      (credit: CodexResetCredit) => {
-        const normalizedStatus = (credit.status || credit.raw_status || "")
-          .trim()
-          .toLowerCase();
-        if (normalizedStatus === "available" && isAvailableResetCredit(credit)) {
-          return "is-available";
-        }
-        if (
-          normalizedStatus === "redeemed" ||
-          normalizedStatus === "used" ||
-          normalizedStatus === "consumed"
-        ) {
-          return "is-redeemed";
-        }
-        if (normalizedStatus === "expired" || !isAvailableResetCredit(credit)) {
-          return "is-expired";
-        }
-        return "is-unknown";
-      },
-      [isAvailableResetCredit],
+      (credit: CodexResetCredit) => ("is-" + resetCreditState(credit)) as
+        "is-redeemed" | "is-available" | "is-expired" | "is-unknown",
+      [],
     );
 
     const buildResetCreditsTitle = useCallback(
@@ -1956,9 +1891,7 @@ export function useCodexAccountsBaseController() {
 
     const resetCreditConfirmAvailableCount =
       resetCreditConfirmSnapshot?.snapshot?.available_count ??
-      (resetCreditConfirmAccount
-        ? getResetCreditsAvailable(resetCreditConfirmAccount)
-        : null);
+      resetCreditConfirmAccount?.quota?.reset_credits_available ?? null;
     const isResetCreditConfirmSubmitting = resetCreditConfirmAccount
       ? resettingResetCreditAccountId === resetCreditConfirmAccount.id
       : false;
@@ -2272,6 +2205,8 @@ export function useCodexAccountsBaseController() {
             twoFactorSecret: undefined,
           }));
         } else {
+          if (update.alias !== undefined) accountNoteEdits.current.alias = true;
+          if (Object.keys(update).some(key => key !== "alias")) accountNoteEdits.current.details = true;
           setEditingAccountNoteForm((prev) => ({ ...prev, ...update }));
         }
         setAccountNoteFieldErrors((prev) => ({
@@ -2294,6 +2229,7 @@ export function useCodexAccountsBaseController() {
           return;
         }
         setEditingAccountNoteId(snapshot.id);
+        accountNoteEdits.current = { alias: false, details: false };
         setEditingAccountNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
         setPendingOAuthNoteModalOpen(false);
         setAccountNoteFieldErrors({});
@@ -2375,7 +2311,10 @@ export function useCodexAccountsBaseController() {
       setAccountNoteError(null);
       setAccountNoteFieldErrors({});
       try {
-        const rawTwoFactorSecret = activeAccountNoteForm.twoFactorSecret.trim();
+        // A local display-name change doesn't resubmit credentials or change the MFA vault.
+        const edits = accountNoteEdits.current;
+        const aliasOnly = activeAccountNoteMode === "account" && edits.alias && !edits.details;
+        const rawTwoFactorSecret = aliasOnly ? "" : activeAccountNoteForm.twoFactorSecret.trim();
         const parsedTwoFactorSecret = rawTwoFactorSecret
           ? parseMfaCredentialInput(rawTwoFactorSecret)
           : null;
@@ -2423,12 +2362,27 @@ export function useCodexAccountsBaseController() {
             twoFactorSecret: undefined,
           }));
         } else if (editingAccountNoteId) {
-          await store.updateAccountNote(editingAccountNoteId, {
-            ...noteUpdate,
-            switchThresholds: activeAccountNoteForm.switchThresholds
-              ? { custom: activeAccountNoteForm.switchThresholds }
-              : "global",
-          });
+          if (!aliasOnly) {
+            await store.updateAccountNote(editingAccountNoteId, {
+              ...noteUpdate,
+              switchThresholds: activeAccountNoteForm.switchThresholds
+                ? { custom: activeAccountNoteForm.switchThresholds }
+                : "global",
+            });
+            edits.details = false;
+          }
+          if (edits.alias) {
+            if (!useCodexAccountStore.getState().accounts.some(item => item.id === editingAccountNoteId)) {
+              setAccountNoteError(t("instances.quota.accountMissing"));
+              return;
+            }
+            try {
+              saveCodexAccountAlias(editingAccountNoteId, activeAccountNoteForm.alias);
+            } catch {
+              setAccountNoteError(t("codex.accountAlias.error"));
+              return;
+            }
+          }
           setEditingAccountNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
         } else {
           return;
@@ -2646,7 +2600,6 @@ export function useCodexAccountsBaseController() {
     exportModalError,
     exportModalErrorScrollKey,
     externalImportProgress,
-    externalImportSyncError,
     fetchAccounts,
     fetchCurrentAccount,
     fetchSponsorState,
@@ -2704,6 +2657,8 @@ export function useCodexAccountsBaseController() {
     localAccessCopiedField,
     localAccessDetailsExpanded,
     localAccessEntryVisible,
+    localAccessStatusFailed,
+    localAccessVisibilityReady,
     localAccessHealthActionBusy,
     localAccessHideSubmitting,
     localAccessKeyVisible,
@@ -2804,7 +2759,6 @@ export function useCodexAccountsBaseController() {
     setDeleteConfirm,
     setDeletingGroup,
     setExportFormat,
-    setExternalImportSyncError,
     setFullQuotaWakeupOpenRequest,
     setGroupByTag,
     setGroupDeleteConfirm,
@@ -2860,7 +2814,7 @@ export function useCodexAccountsBaseController() {
     showAddModal,
     showAddToCodexGroupModal,
     showCodexGroupModal,
-    showExportModal,
+    showExportModal, exportBatch,
     showLocalAccessHealthModal,
     showLocalAccessHideConfirm,
     showLocalAccessModal,
@@ -2896,7 +2850,6 @@ export function useCodexAccountsBaseController() {
     updateApiKeyBoundOAuthAccount,
     updateApiKeyCredentials,
     validateApiKeyCredentialInputs,
-    viewMode,
     wakeupPresetManagerSignal,
   };
 }

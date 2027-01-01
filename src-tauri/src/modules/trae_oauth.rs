@@ -1136,28 +1136,7 @@ fn collect_trae_login_context(platform: trae_account::TraePlatformKind) -> TraeL
     }
 }
 
-fn mask_id_for_log(value: &str) -> String {
-    let normalized = normalize_non_empty(Some(value)).unwrap_or_default();
-    if normalized.len() <= 12 {
-        return normalized;
-    }
-    format!(
-        "{}***{}",
-        &normalized[..6],
-        &normalized[normalized.len() - 4..]
-    )
-}
-
-fn ensure_https_url(raw: &str) -> Result<Url, String> {
-    let normalized =
-        normalize_non_empty(Some(raw)).ok_or_else(|| "Trae 登录地址为空".to_string())?;
-    let with_scheme = if normalized.starts_with("http://") || normalized.starts_with("https://") {
-        normalized
-    } else {
-        format!("https://{}", normalized.trim_start_matches('/'))
-    };
-    Url::parse(with_scheme.as_str()).map_err(|e| format!("解析 Trae 登录地址失败: {}", e))
-}
+include!("trae_oauth_callback.rs");
 
 fn find_available_callback_port() -> Result<u16, String> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
@@ -1529,7 +1508,7 @@ fn run_callback_server(
             match guard.get(login_id.as_str()) {
                 Some(state) => {
                     let timeout = now_timestamp() > state.expires_at;
-                    (state.cancelled, timeout)
+                    (state.cancelled || state.callback_result.is_some(), timeout)
                 }
                 _ => (true, false),
             }
@@ -1711,11 +1690,16 @@ fn run_callback_server(
             raw_query: params,
         };
 
+        if let Err(message) = accept_callback(&login_id, payload) {
+            let _ = request.respond(callback_html_response(
+                callback_failure_html(&message), StatusCode(400),
+            ));
+            continue;
+        }
         let _ = request.respond(callback_html_response(
             callback_success_html(),
             StatusCode(200),
         ));
-        set_callback_result_if_matches(&login_id, Ok(payload));
         break;
     }
 
@@ -1889,7 +1873,7 @@ fn build_verification_uri(
     login_context: &TraeLoginContext,
     code_challenge: &str,
 ) -> Result<String, String> {
-    let mut url = ensure_https_url(login_host)?;
+    let mut url = trusted_login_url(login_host).ok_or_else(callback_validation_error)?;
     url.set_path(TRAE_AUTHORIZATION_PATH);
     url.set_query(None);
     let mut query = String::new();
@@ -2031,7 +2015,7 @@ fn candidate_api_origins(
 ) -> Vec<String> {
     let mut origins: Vec<String> = Vec::new();
 
-    if let Ok(url) = ensure_https_url(login_host) {
+    if let Some(url) = trusted_login_url(login_host) {
         if let Some(host) = url.host_str() {
             origins.push(format!("{}://{}", url.scheme(), host));
             if let Some(stripped) = host.strip_prefix("www.") {
@@ -2640,14 +2624,13 @@ pub async fn complete_login(
             tokio::time::sleep(Duration::from_millis(OAUTH_POLL_INTERVAL_MS)).await;
         };
 
-        if let Some(trace) = callback_payload.login_trace_id.as_deref() {
-            if trace != login_trace_id {
-                logger::log_warn(&format!(
-                    "[Trae OAuth] 回调 trace 不匹配，继续处理: callback_trace={}, expected_trace={}",
-                    trace, login_trace_id
-                ));
-            }
-        }
+        // A stored pending callback can predate the validation at both input paths.
+        checked_callback_origin(
+            &callback_payload.login_host,
+            callback_payload.login_trace_id.as_deref(),
+            &login_trace_id,
+        )
+        .ok_or_else(callback_validation_error)?;
 
         let login_region = infer_login_region(
             callback_payload.login_region.as_deref(),
@@ -3067,7 +3050,7 @@ pub fn submit_callback_url(
         raw_query: params,
     };
 
-    set_callback_result_if_matches(login_id, Ok(payload));
+    accept_callback(login_id, payload)?;
     logger::log_info(&format!(
         "[Trae OAuth] 已接收手动回调链接: platform={}, login_id={}",
         platform.provider_key(),

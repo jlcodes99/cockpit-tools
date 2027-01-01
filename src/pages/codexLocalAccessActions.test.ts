@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
+import { createAddDialogSession } from '../utils/addDialogSession';
+import { resolveCodexAutofillKeyId } from '../utils/codexModelProviderKeyConfig';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { invalidateCodexModelProviderCache, syncImportedCodexModelProviders } from '../services/codexModelProviderService';
+import { formatCodexProviderImportError, invalidateCodexModelProviderCache } from '../services/codexModelProviderService';
+import { syncImportedCodexApiKeys } from '../services/codexApiKeyUsageRefreshService';
 import {
   filterCodexLocalAccessAccountIds,
   resolveCodexLocalAccessInitialAccountIds,
   resolveCodexMemberImagePolicy,
   resolveImportedCodexAccountIdsForLocalAccess,
 } from '../utils/codexLocalAccessAccounts.ts';
-import type { CodexAccount } from '../types/codex';
+import { isCodexApiKeyAccount, isCodexNewApiAccount, type CodexAccount } from '../types/codex';
 import { parseCodexSwitchAuthFailure } from '../utils/codexSwitchAuthFailure';
+import { chatGptPlanSourceMemberIds } from '../utils/chatgptPlanOverview';
 
 // Exercise the production handlers without mounting their unrelated page UI.
 function handler(file: string, name: string, context: Record<string, unknown>) {
@@ -77,6 +81,39 @@ function harness(file: string, name: string, enabled: boolean, confirmResult = t
   return { action: handler(file, name, context), calls, state, next, messages, errors, t: context.t };
 }
 
+test('external Codex import saves keys with API service sync off and only activates the correct quota path', async () => {
+  const file = './useCodexAccountsBaseController.tsx';
+  const synced: string[] = [];
+  const refreshed: string[] = [];
+  const key = { id: 'key', auth_mode: 'apikey', openai_api_key: 'fixture-key', api_base_url: 'https://relay.example.test' };
+  const page = { t: (id: string, opts?: { error: string }) => [id, opts?.error].filter(Boolean).join(' ') };
+  const sync = handler(file, 'syncImportedProviders', {
+    page, formatCodexProviderImportError,
+    syncImportedCodexApiKeys: async (accounts: CodexAccount[]) => synced.push(...accounts.map(account => account.id)),
+  });
+  await sync([key]);
+  await handler(file, 'handleExternalImportedAccounts', { readCodexImportSyncApiService: () => false })([key.id]);
+  assert.deepEqual(synced, [key.id]);
+  const refresh = handler(file, 'refreshToken', {
+    page, isCodexApiKeyAccount, isCodexNewApiAccount,
+    refreshCodexQuotaWithFeedback: (run: () => unknown) => run(),
+    store: { refreshQuota: async (id: string) => refreshed.push(id) },
+  });
+  await refresh(key.id, key);
+  await refresh('oauth', { id: 'oauth', auth_mode: 'oauth' });
+  await refresh('special', { ...key, id: 'special', api_provider_id: 'cockpit_api' });
+  assert.deepEqual(refreshed, ['oauth', 'special']);
+  const broken = handler(file, 'syncImportedProviders', {
+    page, formatCodexProviderImportError,
+    syncImportedCodexApiKeys: async () => { throw new SyntaxError('bad data: fixture-key'); },
+  });
+  await assert.rejects(broken([key]), error => {
+    assert.match(String(error), /codex.import.providerSyncFailed.*invalidJson/);
+    assert.doesNotMatch(String(error), /fixture-key/);
+    return true;
+  });
+});
+
 test('Codex imports skip unrelated provider storage and continue API sync on provider errors', async (test) => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
   invalidateCodexModelProviderCache();
@@ -98,7 +135,7 @@ test('Codex imports skip unrelated provider storage and continue API sync on pro
   const messages: string[] = [];
   const t = (id: string, options?: { error?: string }) => [id, options?.error].filter(Boolean).join(' ');
   const notifyImportedAccounts = handler(file, 'notifyImportedAccounts', {
-    SyntaxError, t, syncImportedCodexModelProviders,
+    formatCodexProviderImportError, t, syncImportedCodexApiKeys,
     emitAccountsChanged: async ({ reason }: { reason: string }) => notified.push(reason),
   });
   const context = {
@@ -121,7 +158,10 @@ test('Codex imports skip unrelated provider storage and continue API sync on pro
     ...context, resolveImportedCodexAccountIdsForLocalAccess, syncImportedToApiService: true,
     setImporting() {}, setTokenImportProgress() {}, setSavedMfaRecords() {}, upsertSavedMfaRecords: async () => [],
     splitCodexImportPayloads: () => ['valid', 'bad'],
-    page: { setAddStatus() {}, setAddMessage: (message: string) => messages.push(message) },
+    page: {
+      beginAddAttempt: createAddDialogSession(() => {}, (value) => messages.push(value), assert.fail).begin,
+      setAddStatus() {}, setAddMessage: (message: string) => messages.push(message),
+    },
   })('mixed');
   const pasted = messages[messages.length - 1];
   assert.match(pasted, /codex.token.importPartial/);
@@ -240,6 +280,78 @@ test('saving routing options sends the mapping draft and accepts the persisted s
   }
 });
 
+
+test('account preview opens without switching and manages service membership by the original account ID', async () => {
+  const calls: string[] = [];
+  const account = { id: 'source', email: 'example@example.org', account_password: 'private' };
+  const open = handler('./useCodexAccountsAccessController.tsx', 'openAccountLaunchPreview', {
+    LOCAL_ENVIRONMENT_ID:'local', useRemoteEnvironmentStore:{getState:()=>({activeEnvironmentId:'local'})}, setLaunchPreviewEnvironmentId() {},
+    restoreLaunchPreviewInstanceId: (id: string) => calls.push('instance:' + id),
+    setLaunchPreviewCliIntent: (flag: boolean) => calls.push('cli:' + flag),
+    setLaunchPreviewAccount: (item: typeof account) => calls.push('preview:' + item.id),
+  });
+  await open(account);
+  assert.deepEqual(calls, ['instance:source', 'cli:false', 'preview:source']);
+  for (const member of ['', 'source', 'chatgpt_plan_abc']) {
+    const build = handler('./useCodexAccountsOverviewController.tsx', 'buildAccountLaunchPreviewActions', {
+      accounts: [account], chatGptPlanSourceMemberIds,
+      planOverview: { accounts: [{ id: 'abc', source_account_id: account.id, source_binding_valid: true }] },
+      resolvePresentation: () => ({ displayName: account.email, quotaItems: [] }),
+      isCodexApiKeyAccount: () => false, isCodexNewApiAccount: () => false,
+      isPendingOAuthCodexAccount: () => false, resolveSubscriptionPresentation: () => null,
+      resolveQuotaErrorMeta: () => ({}), maskAccountText: (value: string) => value && '***',
+      acpSource: () => undefined, localAccessAccountIdSet: new Set(member ? [member] : []),
+      addingLocalAccessAccountId: null, canDirectlyAddLocalAccessAccount: () => !member,
+      t: (key: string) => key, renderResetCreditControls: () => null, refreshing: null,
+      cliLaunchingAccountId: null,
+      handleRemoveLocalAccessAccount: (id: string, view: string) => calls.push(`remove:${id}:${view}`),
+      handleAddLocalAccessAccount: (id: string, view: string) => calls.push(`add:${id}:${view}`),
+    });
+    const actions = await build(account) as Array<{ id: string; description: string; onAction: () => void }>;
+    assert.ok(actions.every(action => !/example@|private/.test(action.description)));
+    const service = actions.find(action => action.id === 'api-service-membership');
+    assert.ok(service);
+    await service.onAction();
+    assert.equal(calls.pop(), member ? 'remove:source:preview' : 'add:source:preview');
+  }
+});
+
+test('editing only a display name skips credential writes, and retrying local storage never replays a saved note', async () => {
+  const calls: string[] = [];
+  const noop = () => {};
+  const edits = { alias: true, details: false };
+  const form = { alias: 'New', note: 'Project', twoFactorSecret: 'untouched' };
+  let storageFailed = false;
+  const submit = handler('./useCodexAccountsBaseController.tsx', 'handleSubmitAccountNote', {
+    activeAccountNoteMode: 'account', activeAccountNoteSaving: false, accountNoteReadStatus: 'ready',
+    editingAccountNoteId: 'right', activeAccountNoteForm: form, accountNoteEdits: { current: edits },
+    activeAccountUsesPersonalAccessToken: false, EMPTY_CODEX_ACCOUNT_NOTE_FORM: {},
+    useCodexAccountStore: { getState: () => ({ accounts: [{ id: 'other' }, { id: 'right' }] }) },
+    store: { updateAccountNote: async (id: string, values: object) => {
+      assert.ok(!('alias' in values));
+      calls.push('note:' + id);
+    } },
+    saveCodexAccountAlias: (id: string, value: string) => {
+      if (storageFailed) throw new Error('disk');
+      calls.push(`alias:${id}:${value}`);
+    },
+    t: (key: string) => key, setMessage: () => calls.push('saved'),
+    setAccountNoteError: (message: string) => { if (message) calls.push(message); },
+    setSavingAccountNote: noop, setAccountNoteFieldErrors: noop, setEditingAccountNoteForm: noop,
+    setEditingAccountNoteId: noop, setPendingOAuthNoteModalOpen: noop, setAccountNoteCopiedKey: noop,
+    setAccountNoteMfaPickerOpen: noop, resetAccountNoteMailPreview: noop,
+  });
+  await submit();
+  assert.deepEqual(calls.splice(0), ['alias:right:New', 'saved']);
+  edits.details = true;
+  storageFailed = true;
+  form.twoFactorSecret = '';
+  await submit();
+  assert.deepEqual(calls.splice(0), ['note:right', 'codex.accountAlias.error']);
+  storageFailed = false;
+  await submit();
+  assert.deepEqual(calls, ['alias:right:New', 'saved']);
+});
 
 test('a platform card adds the source member without requiring a Codex account row', async () => {
   for (const platform of ['antigravity', 'workbuddy']) {
@@ -640,4 +752,129 @@ test('API service activation displays the bound account error without exposing t
     },
   });
   await assert.rejects(activate('second'), {message: 'expired'});
+});
+
+test('an account preview in SSH mode switches only the selected host, including a remembered local instance', async () => {
+  const routes: string[] = [];
+  let active = 'server-a';
+  const context: Record<string, unknown> = {
+    LOCAL_ENVIRONMENT_ID: 'local', launchPreviewEnvironmentId: active,
+    useRemoteEnvironmentStore: {getState: () => ({
+      activeEnvironmentId: active,
+      switchAgentAccount: async (id:string, agent:string, account:string) => {
+        routes.push([id,agent,account].join('/'));
+        return {environment_name:id,account_label:account};
+      },
+    })},
+    activeLaunchPreviewAccount:{id:'a'}, launchPreviewInstanceId:'remembered',
+    setLaunchPreviewAccount() {}, setMessage() {}, setSwitching() {},
+    maskAccountText:(s:string)=>s, t:(key:string)=>key,
+    persistCodexLaunchPreviewLastInstanceId:()=>routes.push('local-instance'),
+    isCodexApiKeyAccount:()=>false, launchPreviewCliIntent:false, DEFAULT_CODEX_INSTANCE_ID:'default',
+    codexInstanceService:{switchInstanceAccount:()=>routes.push('local-switch')},
+    getCodexSwitchOrLaunchBlockedReason:()=>null,
+  };
+  const source='./useCodexAccountsAccessController.tsx';
+  context.switchRemoteAccount=handler(source,'switchRemoteAccount',context);
+  const execute=handler(source,'handleExecuteLaunchPreview',context);
+  await execute(false);
+  assert.deepEqual(routes,['server-a/codex/a']);
+  active='local';
+  await assert.rejects(execute(false),/remoteEnv.targetChanged/);
+  assert.deepEqual(routes,['server-a/codex/a']);
+});
+
+test('an explicit local CLI preview from SSH keeps that action on this computer', async () => {
+  const actions: string[] = [];
+  const execute = handler('./useCodexAccountsAccessController.tsx', 'handleExecuteLaunchPreview', {
+    LOCAL_ENVIRONMENT_ID: 'local',
+    launchPreviewEnvironmentId: 'server-a',
+    useRemoteEnvironmentStore: { getState: () => ({ activeEnvironmentId: 'server-a' }) },
+    activeLaunchPreviewAccount: { id: 'a' },
+    launchPreviewInstanceId: 'remembered',
+    launchPreviewCliIntent: true,
+    persistCodexLaunchPreviewLastInstanceId() {},
+    isCodexApiKeyAccount: () => false,
+    switchRemoteAccount: () => actions.push('remote'),
+    buildCodexAccountPresentation: () => ({ displayName: 'label' }),
+    resolveCodexProviderBindAccountId: () => 'a',
+    setPendingCliLaunchTarget: (target: { accountId: string }) => actions.push('cli/' + target.accountId),
+    setLaunchPreviewCliIntent() {},
+    setLaunchPreviewAccount() {},
+    t: (key: string) => key,
+  });
+  assert.equal(await execute(true), true);
+  assert.deepEqual(actions, ['cli/a']);
+});
+
+test('a relay or manual key keeps priority over saved credentials until the user selects a provider or key', () => {
+  const saved = [{ id: 'first' }, { id: 'second' }];
+  assert.equal(resolveCodexAutofillKeyId(saved, 'first', true), '');
+  assert.equal(resolveCodexAutofillKeyId([...saved], '', true), '');
+  assert.equal(resolveCodexAutofillKeyId(saved, '', false), 'first');
+  assert.equal(resolveCodexAutofillKeyId(saved, 'second', false), 'second');
+  assert.equal(resolveCodexAutofillKeyId([], 'second', false), '');
+});
+
+test('local Codex import cannot fall through to the default profile after a list error', async () => {
+  const imported: (string | null)[] = [];
+  const statuses: string[] = [];
+  const prompts: string[] = [];
+  const selections: unknown[] = [];
+  let rows: { id: string }[] | null = null;
+  const run = handler('./useCodexAccountsAccessController.tsx', 'handleImportFromLocal', {
+    page: {
+      beginAddAttempt: createAddDialogSession(
+        (value) => statuses.push(value), (value) => prompts.push(value), assert.fail,
+      ).begin,
+      setAddStatus: (value: string) => statuses.push(value),
+      setAddMessage: (value: string) => prompts.push(value),
+    },
+    t: (key: string, options?: { error?: string }) => options?.error ?? key,
+    codexInstanceStore: {
+      refreshInstances: async (options?: { throwOnError?: boolean }) => {
+        if (options?.throwOnError && !rows) throw Error('directory busy');
+        return rows ?? [];
+      },
+    },
+    buildCodexLocalImportInstanceOptions: (items: unknown[]) => items,
+    importCodexLocalAccountDirectly: (id: string | null) => imported.push(id),
+    setLocalImportError() {},
+    setLocalImportInstances: (items: unknown[]) => selections.push(items),
+  });
+  await run();
+  assert.deepEqual(imported, []);
+  assert.deepEqual(statuses, ['loading', 'error']);
+  assert.equal(prompts[prompts.length - 1], 'directory busy');
+  rows = [{ id: 'only' }];
+  await run();
+  rows = [{ id: 'one' }, { id: 'two' }];
+  await run();
+  assert.deepEqual(imported, ['only']);
+  assert.deepEqual(selections, [rows]);
+});
+
+test('usage outcome links keep the current date window but clear all narrower log filters before opening page one', () => {
+  const file = './CodexApiServicePage.tsx';
+  const cleared = {
+    AccountScope: null, HighTokensOnly: false, KindFilter: 'all', StatusFilter: 'all', ModelQuery: '',
+    SessionQuery: '', AccountQuery: '', ApiKeyQuery: '', InstanceQuery: 'all', SourceKind: 'all', PeerIp: '', ErrorQuery: '',
+  };
+  const changes: Record<string, unknown> = {};
+  const setters = Object.fromEntries([...Object.keys(cleared), 'Page', 'Result'].map(key =>
+    ['setRequestLog' + key, (value: unknown) => { changes[key] = value; }]));
+  const open = handler(file, 'openRequestOutcome', {
+    clearRequestLogFilters: handler(file, 'clearRequestLogFilters', setters),
+    ...setters,
+    setStatsLogTab: (value: string) => { changes.subTab = value; },
+    setActiveTab: (value: string) => { changes.tab = value; },
+    setRequestLogRefreshNonce: (update: (before: number) => number) => { changes.nonce = update(7); },
+  });
+  for (const status of ['success', 'failed', 'all']) {
+    for (const key of Object.keys(changes)) delete changes[key];
+    open(status);
+    assert.deepEqual(changes, {
+      ...cleared, StatusFilter: status, Page: 1, Result: null, tab: 'logs', subTab: 'logs', nonce: 8,
+    });
+  }
 });

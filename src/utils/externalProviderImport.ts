@@ -193,16 +193,6 @@ export function normalizeExternalProviderImportPayload(
   const page =
     providerId === 'antigravity' ? 'overview' : resolvePage(providerId, payload.page);
 
-  console.info('[ExternalImport][Utils] payload 归一化结果', {
-    providerId,
-    page,
-    autoImport: parseBooleanLike(payload.autoImport ?? payload.autoSubmit),
-    tokenLength: token.length,
-    hasImportUrl: Boolean(importUrl),
-    apiBaseUrl: apiBaseUrl ?? null,
-    minAppVersion,
-  });
-
   return {
     providerId,
     page,
@@ -218,40 +208,15 @@ export function normalizeExternalProviderImportPayload(
 }
 
 export function queueExternalProviderImport(payload: ExternalProviderImportPayload): void {
-  console.info('[ExternalImport][Utils] 写入队列', {
-    providerId: payload.providerId,
-    page: payload.page,
-    autoImport: payload.autoImport,
-    tokenLength: payload.token.length,
-    apiBaseUrl: payload.apiBaseUrl ?? null,
-    minAppVersion: payload.minAppVersion ?? null,
-  });
   pendingExternalProviderImport = payload;
 }
 
 export function consumeQueuedExternalProviderImportForPlatform(
   platformId: PlatformId,
 ): ExternalProviderImportPayload | null {
-  if (!pendingExternalProviderImport) {
-    console.info('[ExternalImport][Utils] 消费队列: 当前为空', { platformId });
-    return null;
-  }
-  if (pendingExternalProviderImport.providerId !== platformId) {
-    console.info('[ExternalImport][Utils] 消费队列: 平台不匹配', {
-      platformId,
-      queuedProviderId: pendingExternalProviderImport.providerId,
-    });
-    return null;
-  }
+  if (pendingExternalProviderImport?.providerId !== platformId) return null;
   const payload = pendingExternalProviderImport;
   pendingExternalProviderImport = null;
-  console.info('[ExternalImport][Utils] 消费队列成功', {
-    platformId,
-    page: payload.page,
-    autoImport: payload.autoImport,
-    tokenLength: payload.token.length,
-    apiBaseUrl: payload.apiBaseUrl ?? null,
-  });
   return payload;
 }
 

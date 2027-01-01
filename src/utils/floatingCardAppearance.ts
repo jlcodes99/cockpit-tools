@@ -11,8 +11,23 @@ export function nextFloatingCardOpacity(value: number): number {
 }
 
 export function floatingCardTargetHeight(minimal: boolean, contentHeight: number, confirmOpen: boolean): number {
-  const base = minimal ? (confirmOpen ? 240 : 110) : 290;
-  return Math.max(base, Math.min(520, Math.ceil(Number.isFinite(contentHeight) ? contentHeight : base)));
+  const minimum = confirmOpen ? (minimal ? 240 : 290) : 0;
+  return Math.max(minimum, Math.min(520, Math.ceil(contentHeight)));
+}
+
+export function floatingCardResizeHeight(
+  minimal: boolean,
+  contentHeight: number,
+  confirmOpen: boolean,
+  viewport: Pick<Window, 'innerWidth' | 'innerHeight'>,
+): number | null {
+  if (!Number.isFinite(contentHeight) || contentHeight <= 0) return null;
+  if (viewport.innerWidth <= 0 || viewport.innerHeight <= 0) return null;
+  // The non-resizable native window is always 250 logical pixels wide.
+  // WebView zoom changes CSS pixels, including both measured heights.
+  const scale = FLOATING_CARD_WIDTH / viewport.innerWidth;
+  const target = floatingCardTargetHeight(minimal, contentHeight * scale, confirmOpen);
+  return Math.abs(target - viewport.innerHeight * scale) <= 2 ? null : target;
 }
 
 export function measureFloatingCardContentHeight(shell: HTMLElement): number {

@@ -64,6 +64,7 @@ pub struct RequestIdentity {
     /// Hard ownership of an upstream resource required by an incremental request.
     pub state_account_id: Option<String>,
     pub(super) thread_choice: Option<thread_choice::Selection>,
+    pub(super) prediction: Option<thread_choice::Prediction>,
     caller: String,
     session_identity_mapping_enabled: bool,
     pub(super) generated_session: bool,
@@ -248,16 +249,48 @@ fn primary_identity(
     header_identity(headers, header)
 }
 
+fn request_parent(
+    headers: &HeaderMap, body: &Value, canonical: Option<&Value>,
+) -> Result<Option<String>, ServiceError> {
+    let flat = body.get("client_metadata");
+    match canonical {
+        Some(meta) => identity_value(meta.get("parent_thread_id")),
+        None => primary_identity(None, flat.and_then(|v| v.get("x-codex-parent-thread-id")), headers, "x-codex-parent-thread-id"),
+    }
+}
+
 // ACP owns its own session. Read the original client IDs only, without opening
 // the Codex account mapping database or rewriting any request identifiers.
 pub(super) fn acp_ids(headers: &HeaderMap, body: &Value) -> Result<(Option<String>, Option<String>), ServiceError> {
     let metadata = canonical_metadata(headers, body)?;
+    let (thread, session, turn) = acp_request_ids(headers, body, metadata.as_ref())?;
+    Ok((thread.or(session), turn))
+}
+
+fn acp_request_ids(headers: &HeaderMap, body: &Value, metadata: Option<&Value>)
+    -> Result<(Option<String>, Option<String>, Option<String>), ServiceError>
+{
     let flat = body.get("client_metadata");
-    let field = |name: &str| metadata.as_ref().and_then(|v| v.get(name));
+    let field = |name: &str| metadata.and_then(|v| v.get(name));
     let thread = primary_identity(field("thread_id"), flat.and_then(|v| v.get("thread_id")), headers, "thread-id")?;
     let session = primary_identity(field("session_id"), flat.and_then(|v| v.get("session_id")), headers, "session-id")?;
     let turn = identity_value(field("turn_id").or_else(|| flat.and_then(|v| v.get("turn_id"))))?;
-    Ok((thread.or(session).or(header_identity(headers, "session_id")?), turn))
+    Ok((thread, session.or(header_identity(headers, "session_id")?), turn))
+}
+
+pub(super) fn acp_choice_context(headers: &HeaderMap, body: &Value, continuation: Option<&str>)
+    -> Result<(Option<String>, Option<String>, bool, bool), ServiceError>
+{
+    let canonical = canonical_metadata(headers, body)?;
+    let (explicit, session, _) = acp_request_ids(headers, body, canonical.as_ref())?;
+    let thread = continuation.map(str::to_owned).or_else(|| explicit.clone()).or(session);
+    // An optional invalid parent cannot invalidate a previously usable ACP session.
+    let parent = request_parent(headers, body, canonical.as_ref()).ok().flatten();
+    let meta = canonical.as_ref().or_else(|| body.get("client_metadata"));
+    let prediction = meta.is_some_and(thread_choice::is_prediction);
+    let origin = thread_choice::origin(parent.as_deref(), canonical.as_ref().or(meta.filter(|_| prediction)));
+    let inherit = explicit.is_some() && explicit == thread;
+    Ok((thread, origin.map(str::to_owned), inherit, prediction))
 }
 
 pub(super) fn is_summary_request(
@@ -558,20 +591,10 @@ impl IdentityStore {
         }
         let mut thread_id = primary_identity(
             canonical.and_then(|v| v.get("thread_id")),
-            flat.and_then(|v| v.get("thread_id")),
-            headers,
-            "thread-id",
+            flat.and_then(|v| v.get("thread_id")), headers, "thread-id",
         )?;
-        let parent_thread_id = if let Some(canonical) = canonical {
-            identity_value(canonical.get("parent_thread_id"))?
-        } else {
-            primary_identity(
-                None,
-                flat.and_then(|v| v.get("x-codex-parent-thread-id")),
-                headers,
-                "x-codex-parent-thread-id",
-            )?
-        };
+        let parent_thread_id = request_parent(headers, body, canonical)?;
+        let explicit_thread = thread_id.is_some();
         let turn_id = if let Some(canonical) = canonical {
             identity_value(canonical.get("turn_id"))?
         } else {
@@ -896,14 +919,17 @@ impl IdentityStore {
         let state_account_id = preferred_account_id.clone();
         // Durable affinities retain handoff history, but do not bypass the host's
         // caller/model-scoped TTL routing cache or its user-controlled switch.
-        // Never borrow a parent choice through a shared root session ID.
-        let thread_choice = if generated_session || parent_thread_id.as_deref() == thread_id.as_deref() {
+        // A generated or session-only ID is not proof of a child thread.
+        let prediction = canonical.or(flat).is_some_and(thread_choice::is_prediction);
+        let origin = thread_choice::origin(parent_thread_id.as_deref(), canonical.or(flat.filter(|_| prediction)));
+        let thread_choice = if generated_session {
             None
         } else {
-            thread_choice::selected(&connection, caller, thread_id.as_deref())?
+            thread_choice::for_request(&connection, caller, thread_id.as_deref(), origin.filter(|_| explicit_thread))?
         };
         Ok(RequestIdentity {
             thread_choice,
+            prediction: thread_choice::prediction(&connection, caller, prediction, origin)?,
             session_id,
             thread_id,
             parent_thread_id,

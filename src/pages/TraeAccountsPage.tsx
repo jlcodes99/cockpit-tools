@@ -1,9 +1,15 @@
+import { AccountRemovalDialog } from '../components/platform/AccountRemovalDialog';
+import { DialogFrame } from '../components/DialogFrame';
+import { CardCommands } from '../components/workspace/features/CardCommands';
+import { AccountListError } from '../components/AccountListError';
+import { OAuthCopyButton } from '../components/authorization/OAuthCopyButton';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
-import { AccountCard } from '../components/platform/AccountAppearance';
+import { AccountCard, AccountCardMeta, AccountTags } from '../components/platform/AccountAppearance';
 import { ExternalAuthorizationAction } from '../components/authorization/ExternalAuthorizationAction';
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { ProviderAccountProxyButton } from '../components/codex/ProviderAccountProxyButton';
 import { isProviderProxyPlatform } from '../utils/proxyManagementNavigation';
+import { QuickActions } from '../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
 import { CURRENT_ACCOUNT_CHANGED_EVENT, type AccountSyncEventPayload } from '../utils/accountSyncEvents';
 import type { FlowNoticeSettingKey } from '../utils/durableUiSettings';
@@ -19,7 +25,6 @@ import {
   X,
   Globe,
   Database,
-  Copy,
   Check,
   KeyRound,
   ArrowDown,
@@ -41,9 +46,10 @@ import {
 import { AccountLastUsed } from '../components/AccountLastUsed';
 import { TagEditModal } from '../components/TagEditModal';
 import { ExportJsonModal } from '../components/ExportJsonModal';
-import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { MfaQuickCodeSelect } from '../components/MfaQuickCodeSelect';
 import { PaginationControls } from '../components/PaginationControls';
+import { SelectionCompare } from '../components/workspace/features/SelectionCompare';
+import { buildTraeAccountPresentation } from '../presentation/platformAccountPresentation';
 import { AccountSelectionToolbar } from '../components/AccountSelectionToolbar';
 import { usePlatformAccountGroups } from '../hooks/usePlatformAccountGroups';
 import { QuickSettingsPopover } from '../components/QuickSettingsPopover';
@@ -315,6 +321,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
     sortDirection,
     setSortDirection,
     selected,
+    setSelected,
     toggleSelect,
     toggleSelectAll,
     tagFilter,
@@ -356,7 +363,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
     handleExport,
     handleExportByIds,
     getScopedSelectedCount,
-    showExportModal,
+    showExportModal, exportBatch,
     closeExportModal,
     exportJsonContent,
     exportJsonHidden,
@@ -408,7 +415,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
   } = page;
   const platformLabel = getPlatformLabel(platformId, t);
 
-  const grouping = usePlatformAccountGroups(platformId, () => toggleSelectAll(Array.from(selected)));
+  const grouping = usePlatformAccountGroups(platformId, () => setSelected(new Set()));
 
   const toggleFilterTypeValue = useCallback((value: string) => {
     setFilterTypes((prev) => {
@@ -850,7 +857,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
       const valueClass = variant === 'table' ? 'quota-value' : 'quota-pct';
       const trackClass = variant === 'table' ? 'quota-progress-track' : 'quota-bar-track';
       const barClass = variant === 'table' ? 'quota-progress-bar' : 'quota-bar';
-      const metaPills = [quota.bonusText, quota.packageText, quota.payAsYouGoText];
+      const metaPills = [quota.bonusText, quota.packageText, quota.payAsYouGoText].filter(Boolean);
 
       return (
         <div className={`quota-item trae-compact-quota ${variant === 'table' ? 'is-table windsurf-table-credit-item' : 'is-card'}`}>
@@ -877,13 +884,13 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               {quota.resetText}
             </span>
           </div>
-          <div className="trae-compact-quota-pills">
+          {metaPills.length > 0 && <div className="trae-compact-quota-pills">
             {metaPills.map((text, index) => (
               <span key={`${variant}-meta-${index}`} className="pill pill-secondary trae-compact-quota-pill" title={text}>
                 {text}
               </span>
             ))}
-          </div>
+          </div>}
         </div>
       );
     },
@@ -946,8 +953,6 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
         const showDisplayEmail = displayEmail !== 'unknown' && displayEmail !== displayName;
         const { label: planLabel, className: planClass } = getTraePlanPresentation(account);
         const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-        const visibleTags = accountTags.slice(0, 2);
-        const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
         const isSelected = selected.has(account.id);
         const isCurrent = currentAccountId === account.id;
         const hasStatusError = (account.status || '').toLowerCase() === 'error';
@@ -965,6 +970,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               <div className="card-select">
                 <input
                   type="checkbox"
+                  aria-label={maskAccountText(displayName)}
                   checked={isSelected}
                   onChange={() => toggleSelect(account.id)}
                 />
@@ -991,14 +997,17 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 </span>
               )}
             </div>
-            {isProviderProxyPlatform(platformId) && (
-              <div className="provider-account-proxy-row">
+            <AccountCardMeta tags={accountTags} mask={maskAccountText}>
+              {isProviderProxyPlatform(platformId) && (
                 <ProviderAccountProxyButton platform={platformId} accountId={account.id} />
-              </div>
-            )}
+              )}
+            </AccountCardMeta>
 
             <div className="account-sub-line">
-              <span className="kiro-table-subline">
+              <span className="kiro-table-subline" title={[
+                  showDisplayEmail ? maskAccountText(displayEmail) : null, signedInWithText,
+                  `${t('kiro.account.userId')}: ${maskAccountText(userIdText)}`,
+                ].filter(Boolean).join(' | ')}>
                 {showDisplayEmail && (
                   <>
                     {maskAccountText(displayEmail)}
@@ -1009,16 +1018,6 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               </span>
             </div>
 
-            {accountTags.length > 0 && (
-              <div className="card-tags">
-                {visibleTags.map((tag, index) => (
-                  <span key={`${account.id}-${tag}-${index}`} className="tag-pill">
-                    {tag}
-                  </span>
-                ))}
-                {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-              </div>
-            )}
 
             <div className="ghcp-quota-section">
               {renderAccountQuota(account, 'card')}
@@ -1026,7 +1025,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
 
             <div className="card-footer">
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
-              <div className="card-actions">
+              <CardCommands platform={platformId} className="card-actions">
                 <button
                   className="card-action-btn success"
                   data-guide-use={account.id} onClick={() => handleInjectToVSCode?.(account.id)}
@@ -1039,14 +1038,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <Play size={14} />
                   )}
                 </button>
-                <button
+                <button data-quick="tags"
                   className="card-action-btn"
                   onClick={() => openTagModal(account.id)}
                   title={t('accounts.editTags', '编辑标签')}
                 >
                   <Tag size={14} />
                 </button>
-                <button
+                <button data-quick="refresh"
                   className="card-action-btn"
                   onClick={() => handleRefresh(account.id)}
                   disabled={refreshing === account.id}
@@ -1057,7 +1056,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     className={refreshing === account.id ? 'loading-spinner' : ''}
                   />
                 </button>
-                <button
+                <button data-quick="export"
                   className="card-action-btn export-btn"
                   onClick={() =>
                     handleExportByIds([account.id], resolveSingleExportBaseName(account))
@@ -1066,14 +1065,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   <Upload size={14} />
                 </button>
-                <button
+                <button data-quick="delete" data-quick-menu
                   className="card-action-btn danger"
                   onClick={() => handleDelete(account.id)}
                   title={t('common.delete', '删除')}
                 >
                   <Trash2 size={14} />
                 </button>
-              </div>
+              </CardCommands>
             </div>
           </AccountCard>
         );
@@ -1108,8 +1107,6 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
         const showDisplayEmail = displayEmail !== 'unknown' && displayEmail !== displayName;
         const { label: planLabel, className: planClass } = getTraePlanPresentation(account);
         const accountTags = (account.tags || []).map((tag) => tag.trim()).filter(Boolean);
-        const visibleTags = accountTags.slice(0, 3);
-        const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
         const isCurrent = currentAccountId === account.id;
         const hasStatusError = (account.status || '').toLowerCase() === 'error';
         const statusTitle = account.status_reason || t('accounts.status.refreshFailed', '刷新失败');
@@ -1122,6 +1119,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
             <td>
               <input
                 type="checkbox"
+                aria-label={maskAccountText(displayName)}
                 checked={selected.has(account.id)}
                 onChange={() => toggleSelect(account.id)}
               />
@@ -1166,23 +1164,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     {signedInWithText} | {t('kiro.account.userId', 'User ID')}: {maskAccountText(userIdText)}
                   </span>
                 </div>
-                {accountTags.length > 0 && (
-                  <div className="account-tags-inline">
-                    {visibleTags.map((tag, index) => (
-                      <span key={`${account.id}-tag-${tag}-${index}`} className="tag-pill">
-                        {tag}
-                      </span>
-                    ))}
-                    {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-                  </div>
-                )}
+                <AccountTags tags={accountTags} mask={maskAccountText} />
               </div>
             </td>
             <td>
               {renderAccountQuota(account, 'table')}
             </td>
             <td>
-              <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
+              <AccountLastUsed table accountId={account.id} lastSwitchedAt={account.last_switched_at} createdAt={account.created_at} formatDate={formatDate} />
             </td>
             <td className="sticky-action-cell table-action-cell">
               <div className="action-buttons">
@@ -1198,26 +1187,26 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <Play size={14} />
                   )}
                 </button>
-                <button
-                  className="action-btn"
-                  onClick={() => handleRefresh(account.id)}
-                  disabled={refreshing === account.id}
-                  title={t('common.refresh', '刷新')}
-                >
-                  <RotateCw
-                    size={14}
-                    className={refreshing === account.id ? 'loading-spinner' : ''}
-                  />
-                </button>
-                <ResponsiveDisclosure variant="row">
-                  <button
+                <QuickActions variant="row" scope={`${platformId}.row`}>
+                  <button data-quick="refresh"
+                    className="action-btn"
+                    onClick={() => handleRefresh(account.id)}
+                    disabled={refreshing === account.id}
+                    title={t('common.refresh', '刷新')}
+                  >
+                    <RotateCw
+                      size={14}
+                      className={refreshing === account.id ? 'loading-spinner' : ''}
+                    />
+                  </button>
+                  <button data-quick="tags"
                     className="action-btn"
                     onClick={() => openTagModal(account.id)}
                     title={t('accounts.editTags', '编辑标签')}
                   >
                     <Tag size={14} />
                   </button>
-                  <button
+                  <button data-quick="export"
                     className="action-btn"
                     onClick={() =>
                       handleExportByIds([account.id], resolveSingleExportBaseName(account))
@@ -1226,14 +1215,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                   >
                     <Upload size={14} />
                   </button>
-                  <button
+                  <button data-quick="delete" data-quick-menu
                     className="action-btn danger"
                     onClick={() => handleDelete(account.id)}
                     title={t('common.delete', '删除')}
                   >
                     <Trash2 size={14} />
                   </button>
-                </ResponsiveDisclosure>
+                </QuickActions>
               </div>
             </td>
           </tr>
@@ -1336,7 +1325,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
           </div>
 
           {message && (
-            <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`}>
+            <div className={`message-bar ${message.tone === 'error' ? 'error' : 'success'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
               {message.text}
               <button onClick={() => setMessage(null)} aria-label={t('common.close', '关闭')}>
                 <X size={14} />
@@ -1510,18 +1499,18 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
               <AccountGuide platform={platformId} ready={page.guideReady}
                 accounts={accounts} currentId={currentAccountId} items={filteredAccounts} pagination={pagination}
                 open={showAddModal} close={closeAddModal} busy={addStatus === 'loading'} />
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={handleRefreshAll}
-                disabled={refreshingAll || accounts.length === 0}
-                title={t('common.shared.refreshAll', '刷新全部')}
-                aria-label={t('common.shared.refreshAll', '刷新全部')}
-              >
-                <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
-              </button>
-              <ResponsiveDisclosure>
+              <QuickActions variant="toolbar" scope={`${platformId}.toolbar`}>
+                <button data-quick="refresh"
+                  className="btn btn-secondary icon-only"
+                  onClick={handleRefreshAll}
+                  disabled={refreshingAll || accounts.length === 0}
+                  title={t('common.shared.refreshAll', '刷新全部')}
+                  aria-label={t('common.shared.refreshAll', '刷新全部')}
+                >
+                  <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : ''} />
+                </button>
                 {isCnPlatform && (
-                  <button
+                  <button data-quick="check-in"
                     className="btn btn-secondary icon-only"
                     onClick={() => setShowCheckinModal(true)}
                     disabled={accounts.length === 0}
@@ -1531,7 +1520,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <CalendarCheck size={14} />
                   </button>
                 )}
-                <button
+                <button data-quick="privacy"
                   className="btn btn-secondary icon-only"
                   onClick={togglePrivacyMode}
                   title={
@@ -1547,7 +1536,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
-                <button
+                <button data-quick="import"
                   className="btn btn-secondary icon-only"
                   onClick={() => openAddModal('import')}
                   disabled={importing}
@@ -1556,7 +1545,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   <Download size={14} />
                 </button>
-                <button
+                <button data-quick="export"
                   className="btn btn-secondary export-btn icon-only"
                   onClick={() => void handleExport(filteredIds)}
                   disabled={exporting || filteredIds.length === 0}
@@ -1573,19 +1562,21 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                 >
                   <Upload size={14} />
                 </button>
-                <QuickSettingsPopover type={platformId} />
-              </ResponsiveDisclosure>
+                <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type={platformId} />
+              </QuickActions>
             </div>
           </AccountOverviewToolbar>
 
           {(accounts.length > 0 || grouping.groups.length > 0) && (
             <AccountSelectionToolbar
+              comparison={<SelectionCompare rows={accounts} checked={selected} currentId={currentAccountId}
+                platform={platformId} mask={maskAccountText} present={account => buildTraeAccountPresentation(account, t)} />}
               selectedCount={selected.size}
               allSelected={isAllPaginatedSelected}
               hasSelectedInScope={paginatedIds.some((id) => selected.has(id))}
               disabled={paginatedIds.length === 0}
               onToggleSelectAll={() => toggleSelectAll(paginatedIds)}
-              onClearSelection={() => toggleSelectAll(Array.from(selected))}
+              onClearSelection={() => setSelected(new Set())}
               grouping={grouping}
               accounts={accounts}
               selectedIds={Array.from(selected)}
@@ -1602,12 +1593,13 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
             />
           )}
 
+          <AccountListError error={page.accountListError} retry={page.retryAccountList} />
           {loading && accounts.length === 0 ? (
             <div className="loading-container">
               <RefreshCw size={24} className="loading-spinner" />
               <p>{t('common.loading', '加载中...')}</p>
             </div>
-          ) : accounts.length === 0 ? (
+          ) : page.accountListError && accounts.length === 0 ? null : accounts.length === 0 ? (
             <div className="empty-state">
               <Globe size={48} />
               <h3>{t('common.shared.empty.title', '暂无账号')}</h3>
@@ -1670,13 +1662,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <th style={{ width: 40 }}>
                       <input
                         type="checkbox"
+                        aria-label={t('common.selectPage')}
                         checked={isAllPaginatedSelected}
                         onChange={() => toggleSelectAll(paginatedIds)}
                       />
                     </th>
                     <th style={{ width: 260 }}>{t('common.shared.columns.account')}</th>
                     <th>{t('instances.labels.quota', '配额')}</th>
-                    <th style={{ width: 160 }}>{t('common.shared.columns.createdAt')}</th>
+                    <th style={{ width: 160 }}>{t('common.shared.columns.activityTime')}</th>
                     <th className="sticky-action-header table-action-header">
                       {t('common.shared.columns.actions')}
                     </th>
@@ -1707,13 +1700,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     <th style={{ width: 40 }}>
                       <input
                         type="checkbox"
+                        aria-label={t('common.selectPage')}
                         checked={isAllPaginatedSelected}
                         onChange={() => toggleSelectAll(paginatedIds)}
                       />
                     </th>
                     <th style={{ width: 260 }}>{t('common.shared.columns.account')}</th>
                     <th>{t('instances.labels.quota', '配额')}</th>
-                    <th style={{ width: 160 }}>{t('common.shared.columns.createdAt')}</th>
+                    <th style={{ width: 160 }}>{t('common.shared.columns.activityTime')}</th>
                     <th className="sticky-action-header table-action-header">
                       {t('common.shared.columns.actions')}
                     </th>
@@ -1741,22 +1735,14 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
 
           {showAddModal && (
             <div className="modal-overlay">
-              <div className="modal-content ghcp-add-modal platform-account-add-modal" onClick={(event) => event.stopPropagation()}>
-                <div className="modal-header">
-                  <h2>
-                    {t('trae.addModal.titleWithPlatform', {
+              <DialogFrame
+                className="modal-content ghcp-add-modal platform-account-add-modal"
+                title={t('trae.addModal.titleWithPlatform', {
                       platform: platformLabel,
                       defaultValue: '添加 {{platform}} 账号',
                     })}
-                  </h2>
-                  <button
-                    className="modal-close"
-                    onClick={closeAddModal}
-                    aria-label={t('common.close', '关闭')}
-                  >
-                    <X />
-                  </button>
-                </div>
+                onClose={closeAddModal}
+              >
 
                 <div data-guide-methods className="modal-tabs">
                   <button
@@ -1807,10 +1793,8 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                           <div className="oauth-link">
                             <label>{t('accounts.oauth.linkLabel', '授权链接')}</label>
                             <div className="oauth-url-box">
-                              <input type="text" value={oauthUrl} readOnly />
-                              <button onClick={handleCopyOauthUrl}>
-                                {oauthUrlCopied ? <Check size={16} /> : <Copy size={16} />}
-                              </button>
+                              <input type="text" aria-label={t('accounts.oauth.linkLabel')} value={oauthUrl} readOnly />
+                              <OAuthCopyButton item="link" copied={oauthUrlCopied} onCopy={handleCopyOauthUrl} />
                             </div>
                           </div>
                           {oauthMeta && (
@@ -1977,12 +1961,13 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
                     </div>
                   )}
                 </div>
-              </div>
+              </DialogFrame>
             </div>
           )}
 
           <ExportJsonModal
             isOpen={showExportModal}
+            batch={exportBatch}
             title={`${t('common.shared.export.title', '导出')} JSON`}
             jsonContent={exportJsonContent}
             hidden={exportJsonHidden}
@@ -2000,78 +1985,16 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
           />
 
           {deleteConfirm && (
-            <div className="modal-overlay">
-              <div className="modal" onClick={(event) => event.stopPropagation()}>
-                <div className="modal-header">
-                  <h2>{t('common.confirm', '确认')}</h2>
-                  <button
-                    className="modal-close"
-                    onClick={() => !deleting && setDeleteConfirm(null)}
-                    aria-label={t('common.close', '关闭')}
-                  >
-                    <X />
-                  </button>
-                </div>
-                <div className="modal-body">
-                  <ModalErrorMessage message={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey} />
-                  <p>{deleteConfirm.message}</p>
-                </div>
-                <div className="modal-footer">
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => setDeleteConfirm(null)}
-                    disabled={deleting}
-                  >
-                    {t('common.cancel', '取消')}
-                  </button>
-                  <button className="btn btn-danger" onClick={confirmDelete} disabled={deleting}>
-                    {t('common.confirm', '确认')}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <AccountRemovalDialog busy={deleting} message={deleteConfirm.message}
+              error={deleteConfirmError} scrollKey={deleteConfirmErrorScrollKey}
+              onCancel={() => setDeleteConfirm(null)} onDelete={confirmDelete} />
           )}
 
           {tagDeleteConfirm && (
-            <div className="modal-overlay">
-              <div className="modal" onClick={(event) => event.stopPropagation()}>
-                <div className="modal-header">
-                  <h2>{t('common.confirm', '确认')}</h2>
-                  <button
-                    className="modal-close"
-                    onClick={() => !deletingTag && setTagDeleteConfirm(null)}
-                    aria-label={t('common.close', '关闭')}
-                  >
-                    <X />
-                  </button>
-                </div>
-                <div className="modal-body">
-                  <ModalErrorMessage message={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey} />
-                  <p>
-                    {t(
-                      'accounts.confirmDeleteTag',
-                      'Delete tag "{{tag}}"? This tag will be removed from {{count}} accounts.',
-                      {
-                        tag: tagDeleteConfirm.tag,
-                        count: tagDeleteConfirm.count,
-                      },
-                    )}
-                  </p>
-                </div>
-                <div className="modal-footer">
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => setTagDeleteConfirm(null)}
-                    disabled={deletingTag}
-                  >
-                    {t('common.cancel', '取消')}
-                  </button>
-                  <button className="btn btn-danger" onClick={confirmDeleteTag} disabled={deletingTag}>
-                    {deletingTag ? t('common.processing', '处理中...') : t('common.confirm', '确认')}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <AccountRemovalDialog tag busy={deletingTag}
+              message={t('accounts.confirmDeleteTag', { tag: maskAccountText(tagDeleteConfirm.tag), count: tagDeleteConfirm.count })}
+              error={tagDeleteConfirmError} scrollKey={tagDeleteConfirmErrorScrollKey}
+              onCancel={() => setTagDeleteConfirm(null)} onDelete={confirmDeleteTag} />
           )}
 
           <TagEditModal
@@ -2084,6 +2007,7 @@ export function TraeAccountsPage({ platformId = 'trae' }: TraeAccountsPageProps)
 
           {isCnPlatform && showCheckinModal && (
             <TraeCheckinModal
+              platformId={platformId}
               accounts={accounts}
               platformLabel={platformLabel}
               onClose={() => setShowCheckinModal(false)}

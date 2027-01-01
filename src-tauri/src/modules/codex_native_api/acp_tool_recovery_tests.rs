@@ -99,7 +99,8 @@ fn acp_preserves_custom_tool_text_and_bounds_decoded_objects() {
         assert_eq!(item["type"], "custom_tool_call");
         assert_eq!(item["input"], text);
         let error = catalog.route_call(&too_deep, "call_1", &discovered, mcp).unwrap_err();
-        assert_eq!(error.code, "workbuddy_delegate_limit");
+        assert_eq!(error.code, "acp_delegate_limit");
+        assert!(error.message.contains("depth=49 (maximum 48)"));
     }
 }
 

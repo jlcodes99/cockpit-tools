@@ -234,6 +234,39 @@ test('Antigravity switches quotas and shows only matching chat speed and cache w
     assert.equal(summary(),expected + ' · 缓存 30.5%');
   }
   modelId = 'gpt-5';
+  const quotaLabels = { ...labels, usageLabels: {...labels.usageLabels,
+    choicePinned:'已指定', choicePool:'池合计', choiceExhausted:'额度耗尽', choiceExhaustedHint:'指定账号的额度已用尽',
+    choiceFailed:'读取失败',choiceUnavailable:'账号不可用',choicePaused:'已暂停',
+  }};
+  const scoped = (selected:unknown, binding = 'account', threadId = 'chat', readFailed = false) =>
+    update({ fiveHourPercent:99, weeklyPercent:184, accountCount:2, usageState: { __binding,
+      chat:{threadId,accountChoice:{revision:2,selected,binding,readFailed}} } }, quotaLabels);
+  const pinned = {driver:'codex', fiveHour:3, weekly:85};
+  scoped(pinned);
+  assert.equal(summary(),'已指定 · 5h 3% · 周 85%');
+  assert.equal(children[0].attrs.get('data-cockpit-quota-tone'),'critical');
+  scoped({...pinned,exhausted:true});
+  assert.equal(summary(),'已指定 额度耗尽');
+  assert.equal(children[0].attrs.get('title'),'指定账号的额度已用尽');
+  assert.equal(children[0].attrs.get('data-cockpit-quota-tone'),'critical');
+  scoped({...pinned, reserveExhausted:true});
+  assert.equal(summary(),'已指定 · 5h 3% · 周 85%');
+  scoped({...pinned, paused:true});
+  assert.equal(summary(),'已指定 已暂停');
+  scoped({driver:'codex'});
+  assert.equal(summary(),'已指定 —');
+  scoped({...pinned,stale:true});
+  assert.equal(children[1].attrs.has('data-cockpit-quota-tone'),false);
+  scoped(pinned,'account','chat',true);
+  assert.equal(summary(),'—');
+  for (const [selection, key, thread] of [[null,'account','chat'],[pinned,'foreign','chat'],[pinned,'account','other']] as const) {
+    scoped(selection,key,thread);
+    assert.equal(summary(),'池合计 · 5h 99% · 周 184%');
+  }
+  host.limit = 1;
+  scoped(pinned);
+  assert.equal(summary(),'已指定 · 5h 3%');
+  host.limit = 4;
   const readFailure = { ...labels, usageLabels: { ...labels.usageLabels, quotaReadFailed: '读取失败' } };
   const failedState = { __binding, __quotaReadError: 'quotaReadFailed' };
   update({ ...mixed, usageState: failedState }, readFailure);
@@ -329,6 +362,30 @@ test('Antigravity switches quotas and shows only matching chat speed and cache w
   }
   update({acpPools:[pool],usageState:{__binding}}, labels);
   assert.equal(summary(), '5h 95% · 周 32%');
+});
+
+test('desktop picker keeps declared audio independent of image input and both metadata shapes in sync', () => {
+  const context = createContext({
+    window: { electronBridge: { sendMessageFromView: (message: unknown) => message } },
+    document: { querySelector: () => null },
+  });
+  runInContext(`
+    const install = (${source('codex_app_injection_model_picker.js')});
+    install({payload:{models:[
+      {id:'audio-only',audio:true,vision:false}, {id:'both',audio:true,vision:true},
+      {id:'off',audio:false,vision:true}, {id:'auto',vision:true}, {id:'unset'}
+    ]}}, []);
+  `, context);
+  const models = runInContext(`JSON.parse('{"models":[{"slug":"off","display_name":"Off","input_modalities":["text","audio"]},{"slug":"auto","display_name":"Auto","inputModalities":["text","audio"]}]}').models`, context);
+  const expected: Record<string,string[]> = {
+    'audio-only':['text','audio'], both:['text','image','audio'], off:['text','image'],
+    auto:['text','image','audio'], unset:['text'],
+  };
+  assert.equal(models.length, Object.keys(expected).length);
+  for (const model of models) {
+    assert.deepEqual([...model.input_modalities], expected[model.id]);
+    assert.deepEqual([...model.inputModalities], expected[model.id]);
+  }
 });
 
 test('DeepSeek keeps its native picker hook current when the model payload changes', () => {

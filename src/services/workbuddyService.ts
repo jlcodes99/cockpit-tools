@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invokeProviderJsonImport, type ProviderImportProgress } from './providerJsonImport';
 import { invoke } from '@tauri-apps/api/core';
 import i18n from '../i18n';
@@ -86,9 +87,7 @@ export async function importWorkbuddyFromLocal(): Promise<WorkbuddyAccount[]> {
   return await invoke('import_workbuddy_from_local');
 }
 
-export async function exportWorkbuddyAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_workbuddy_accounts', { accountIds });
-}
+export const exportWorkbuddyAccounts = accountExporter('export_workbuddy_accounts');
 
 export async function refreshWorkbuddyToken(accountId: string): Promise<WorkbuddyAccount> {
   const account = await invoke<WorkbuddyAccount>('refresh_workbuddy_token', { accountId });
@@ -128,7 +127,7 @@ export async function getWorkbuddyAccountsIndexPath(): Promise<string> {
 }
 
 export async function injectWorkbuddyToVSCode(accountId: string): Promise<string> {
-  return await invoke('inject_workbuddy_to_vscode', { accountId });
+  return invoke<string>('inject_workbuddy_to_vscode', { accountId }).catch(workbuddyAuthError);
 }
 
 export async function checkinWorkbuddy(accountId: string): Promise<CheckinResponse> {
@@ -165,6 +164,22 @@ export async function listWorkbuddyWebviewSessions(): Promise<WorkviewSessionInf
 }
 
 export type WorkbuddyModelProbeStatus = 'available' | 'rate_limited' | 'error' | 'unknown';
+
+export interface ModelFreeQuota {
+  remainPercent: number;
+  resetAt: number | null;
+}
+
+const pendingQuota = new Map<string, Promise<ModelFreeQuota | null>>();
+export function fetchBuddyModelFreeQuota(platform: 'workbuddy' | 'codebuddy_cn', accountId: string, model: string) {
+  const key = JSON.stringify([platform, accountId, model]);
+  const pending = pendingQuota.get(key);
+  if (pending) return pending;
+  const request = invoke<ModelFreeQuota | null>('fetch_buddy_model_free_quota', { platform, accountId, model })
+    .finally(() => pendingQuota.delete(key));
+  pendingQuota.set(key, request);
+  return request;
+}
 
 export interface WorkbuddyModelProbeResult {
   status: WorkbuddyModelProbeStatus;

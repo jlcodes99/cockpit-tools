@@ -1,5 +1,6 @@
 import { containsWithScrollbar } from '../utils/scrollbarContainment';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { moveMenuFocus } from '../utils/menuKeyboard';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDropdownPanelPlacement } from '../hooks/useDropdownPanelPlacement';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
 import './AccountFilterDropdown.css';
@@ -30,6 +31,8 @@ export function SingleSelectFilterDropdown({
   onChange,
 }: SingleSelectFilterDropdownProps) {
   const [open, setOpen] = useState(false);
+  const listId = useId();
+  const focusOnOpen = useRef(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   useEscCloseTopmost(open, () => {
@@ -49,6 +52,12 @@ export function SingleSelectFilterDropdown({
 
   useEffect(() => {
     if (!open) return;
+    if (focusOnOpen.current) {
+      const panel = panelRef.current;
+      (panel?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+        ?? panel?.querySelector<HTMLButtonElement>('[role="option"]'))?.focus();
+      focusOnOpen.current = false;
+    }
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
@@ -63,7 +72,7 @@ export function SingleSelectFilterDropdown({
       window.clearTimeout(timer);
       document.removeEventListener('mousedown', onPointerDown);
     };
-  }, [open]);
+  }, [open, panelRef]);
 
   useEffect(() => {
     if (!disabled) return;
@@ -71,7 +80,10 @@ export function SingleSelectFilterDropdown({
   }, [disabled]);
 
   return (
-    <div className="tag-filter single-filter account-filter-surface" ref={rootRef}>
+    <div className="tag-filter single-filter account-filter-surface" ref={rootRef}
+      onBlur={event => {
+        if (event.relatedTarget && !containsWithScrollbar(rootRef.current, event.relatedTarget)) setOpen(false);
+      }}>
       <button
         ref={triggerRef}
         type="button"
@@ -81,7 +93,23 @@ export function SingleSelectFilterDropdown({
           setOpen((prev) => !prev);
         }}
         aria-label={ariaLabel}
+        title={selectedOption?.label ?? placeholder ?? ariaLabel}
+        aria-description={selectedOption?.label}
         aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-controls={open ? listId : undefined}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+          event.preventDefault();
+          if (open) {
+            const panel = panelRef.current;
+            (panel?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+              ?? panel?.querySelector<HTMLButtonElement>('[role="option"]'))?.focus();
+          } else {
+            focusOnOpen.current = true;
+            setOpen(true);
+          }
+        }}
         disabled={disabled}
       >
         {icon ? <span className="single-filter-icon">{icon}</span> : null}
@@ -95,13 +123,18 @@ export function SingleSelectFilterDropdown({
           ref={panelRef}
           className={`tag-filter-panel single-filter-panel ${panelPlacement === 'top' ? 'open-top' : ''}`}
         >
-          <div className="tag-filter-options" style={scrollContainerStyle}>
+          <div className="tag-filter-options" style={scrollContainerStyle}
+            id={listId} role="listbox" aria-label={ariaLabel}
+            onKeyDown={event => moveMenuFocus(event, '[role="option"]')}>
             {options.map((option) => {
               const active = option.value === value;
               return (
                 <button
                   key={option.value}
                   type="button"
+                  role="option"
+                  aria-selected={active}
+                  title={option.label}
                   className={`tag-filter-option single-filter-option ${active ? 'selected' : ''}`}
                   onClick={() => {
                     onChange(option.value);

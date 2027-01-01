@@ -741,9 +741,19 @@ async fn bounded_gateway_errors_recover_across_protocols_and_compact() {
             .await
             .unwrap();
         let status = response.status();
+        let retry_hint = response.headers().get("x-should-retry").cloned();
         let body = response.text().await.unwrap();
-        assert_eq!(status, 200, "{http_status} {wire_api:?} {endpoint}: {body}");
-        assert_eq!(host.inner.calls[0].load(Ordering::SeqCst), 3, "{body}");
+        if endpoint.ends_with("/compact") {
+            // Deliberate exception to generic gateway retries. This 504
+            // does not prove non-execution; retain the original error.
+            assert_eq!(status, 504);
+            assert_eq!(retry_hint.unwrap(), "false");
+            assert!(body.contains("server_error") && !body.contains("completed"));
+            assert_eq!(host.inner.calls[0].load(Ordering::SeqCst), 1);
+        } else {
+            assert_eq!(status, 200, "{http_status} {wire_api:?} {endpoint}: {body}");
+            assert_eq!(host.inner.calls[0].load(Ordering::SeqCst), 3, "{body}");
+        }
         assert!(host.official_failures.lock().unwrap().is_empty());
         handle.shutdown(Duration::from_secs(2)).await.unwrap();
         task.abort();

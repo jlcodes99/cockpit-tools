@@ -1,5 +1,6 @@
 import modelCatalog from "../../resources/codex/models.json";
 import codexCatalog from "../../resources/codex/codex_client_models.json";
+import { modelInputStates, type CodexProviderModelCapabilities } from "./codexModelProviderKeyConfig";
 import {
   DEEPSEEK_API_PROVIDER_ID,
   resolveCodexApiProviderPresetId,
@@ -8,7 +9,7 @@ import {
 export interface CodexModelProviderVisionInput {
   baseUrl: string;
   supportsVision?: boolean;
-  modelCapabilities?: Record<string, { supportsVision?: boolean }>;
+  modelCapabilities?: CodexProviderModelCapabilities;
   modelCatalog?: string[];
 }
 
@@ -27,14 +28,16 @@ export function buildProviderModelVisionCapabilities(
   states: Record<string, boolean>,
   modelCatalog: string[] = [],
   providerDefault = false,
-): Record<string, { supportsVision: boolean }> {
-  const capabilities: Record<string, { supportsVision: boolean }> = {};
+  audio: Record<string, boolean> = {},
+): Record<string, { supportsVision: boolean; supportsAudio?: boolean }> {
+  const capabilities: Record<string, { supportsVision: boolean; supportsAudio?: boolean }> = {};
   if (modelCatalog.length > 0) {
     for (const model of modelCatalog) {
       const key = model.trim().toLowerCase();
       if (!key) continue;
       capabilities[key] = {
         supportsVision: resolveProviderModelVisionState(model, states, providerDefault),
+        ...(typeof audio[key] === "boolean" ? { supportsAudio: audio[key] } : {}),
       };
     }
     return capabilities;
@@ -88,14 +91,14 @@ export function expandLegacyProviderVisionCapabilities(
   const catalog = provider.modelCatalog ?? [];
   if (catalog.length === 0) return false;
 
-  const next: Record<string, { supportsVision?: boolean }> = {
+  const next: CodexProviderModelCapabilities = {
     ...(provider.modelCapabilities ?? {}),
   };
   let changed = false;
   for (const rawModel of catalog) {
     const key = rawModel.trim().toLowerCase();
-    if (!key || Object.prototype.hasOwnProperty.call(next, key)) continue;
-    next[key] = { supportsVision: true };
+    if (!key || typeof next[key]?.supportsVision === "boolean") continue;
+    next[key] = { ...next[key], supportsVision: true };
     changed = true;
   }
   if (!changed) return false;
@@ -112,17 +115,13 @@ export function materializeProviderModelVisionCapabilities(
   }
   const catalog = provider.modelCatalog ?? [];
   if (catalog.length === 0) return false;
-  const states = Object.fromEntries(
-    Object.entries(provider.modelCapabilities ?? {}).map(([model, capability]) => [
-      model.trim().toLowerCase(),
-      capability.supportsVision === true,
-    ]),
-  );
+  const states = modelInputStates(provider.modelCapabilities, "supportsVision");
   const next = buildProviderModelVisionCapabilities(
     "",
     states,
     catalog,
     provider.supportsVision === true,
+    modelInputStates(provider.modelCapabilities, "supportsAudio"),
   );
   const previous = provider.modelCapabilities ?? {};
   const changed =

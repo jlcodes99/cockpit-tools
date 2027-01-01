@@ -70,10 +70,22 @@ pub fn stop_all() {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct PredictionAccess {
+    local: bool,
+    ssh: bool,
+}
+
+impl PredictionAccess {
+    fn enabled(self) -> bool {
+        self.local || self.ssh
+    }
+}
+
 #[derive(Clone, Default, PartialEq, Eq)]
 struct Profile {
     native_fast: bool,
-    native_predictions: bool,
+    predictions: PredictionAccess,
     api_key_auth_verified: bool,
     quota_compat: bool,
     managed_api_quota: bool,
@@ -82,7 +94,7 @@ struct Profile {
 
 impl Profile {
     fn active(&self) -> bool {
-        self.native_fast || self.quota_compat || self.managed_api_quota || self.native_predictions
+        self.native_fast || self.quota_compat || self.managed_api_quota || self.predictions.enabled()
     }
 }
 
@@ -156,7 +168,14 @@ fn profile_from_values(
     let mixed_api = oauth && custom_api;
     Profile {
         native_fast: api_key_auth_verified,
-        native_predictions,
+        predictions: PredictionAccess {
+            local: native_predictions,
+            // A remote project has its own credentials. The API channel
+            // default applies, never a local account or provider exception.
+            ssh: cfg.codex_app_native_predictions_enabled
+                && cfg.codex_app_ssh_predictions_enabled
+                && cfg.codex_pool_predictions.allows("", Some(true), None),
+        },
         api_key_auth_verified,
         quota_compat: mixed_api
             && !managed_oauth_api
@@ -307,11 +326,11 @@ fn trusted_preload_source(
     let owner = format!("preload-{port}");
     match profile {
         Some(profile)
-            if profile.native_fast || profile.native_predictions
+            if profile.native_fast || profile.predictions.enabled()
                 || profile.quota_compat && !api_service =>
         {
             Some(browser_preload::Preload {
-                predictions: profile.native_predictions,
+                predictions: profile.predictions.enabled(),
                 ultra_chunk: profile.speed_assets.as_ref().filter(|_| profile.native_fast)
                     .and_then(|assets| {
                         let mut shared = assets.hosts.iter().filter(|name| assets.model_queries.contains(name));
@@ -319,7 +338,7 @@ fn trusted_preload_source(
                         shared.next().is_none().then(|| format!("app://-/assets/async/{name}"))
                     }),
                 script: fast::browser_preload_source(
-                    profile.native_fast, profile.native_predictions, profile.quota_compat,
+                    profile.native_fast, profile.predictions, profile.quota_compat,
                     profile.api_key_auth_verified, api_service, profile.managed_api_quota, &owner,
                     profile.speed_assets.as_deref(),
                 ),
@@ -447,7 +466,7 @@ async fn run_profile(
             read_timed_out = false;
             read = Some(tokio::task::spawn_blocking(move || {
                 let result = read_profile(&path, api_service).map(|mut profile| {
-                    if profile.native_fast || profile.native_predictions {
+                    if profile.native_fast || profile.predictions.enabled() {
                         profile.speed_assets = rspack_speed_assets::for_client();
                     }
                     profile
@@ -470,7 +489,7 @@ async fn run_profile(
         let allow_blank = preload_first
             || (cfg!(target_os = "windows")
                 && startup.is_some()
-                && (profile.native_fast || profile.native_predictions)
+                && (profile.native_fast || profile.predictions.enabled())
                 && profile.api_key_auth_verified
                 && !profile.quota_compat);
         let Some(available) = targets(&client, port, allow_blank).await else {
@@ -507,7 +526,7 @@ async fn run_profile(
                     socket,
                     draft_profile,
                     profile.native_fast,
-                    profile.native_predictions,
+                    profile.predictions,
                     profile.quota_compat,
                     profile.api_key_auth_verified,
                     api_service,
@@ -527,5 +546,29 @@ async fn run_profile(
     }
     for (_, child) in children {
         child.stop();
+    }
+}
+
+#[cfg(test)]
+mod prediction_access_tests {
+    use super::*;
+
+    #[test]
+    fn ssh_is_opt_in_and_independent_of_local_login_but_respects_api_and_master_switches() {
+        let mut cfg = config::UserConfig::default();
+        let access = |config: &config::UserConfig, auth: Value| {
+            profile_from_values(&toml_edit::Document::new(), &auth, config, false, |_, _, _| false).predictions
+        };
+        let key = serde_json::json!({"OPENAI_API_KEY": "fixture"});
+        let local = access(&cfg, key.clone());
+        assert!(local.local && !local.ssh);
+        cfg.codex_app_ssh_predictions_enabled = true;
+        let remote = access(&cfg, Value::Null);
+        assert!(!remote.local && remote.ssh && remote.enabled());
+        cfg.codex_pool_predictions.set(config::prediction::Target::Api, config::prediction::Choice::Deny).unwrap();
+        assert!(!access(&cfg, Value::Null).enabled());
+        cfg.codex_pool_predictions = Default::default();
+        cfg.codex_app_native_predictions_enabled = false;
+        assert!(!access(&cfg, key).enabled());
     }
 }

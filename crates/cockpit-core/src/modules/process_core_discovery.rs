@@ -39,7 +39,7 @@ const WINDOWS_PROCESS_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Handles paths with spaces in .app bundles (e.g., "Visual Studio Code.app").
 #[cfg(target_os = "macos")]
 fn extract_macos_exe_from_cmdline(cmdline: &str) -> Option<String> {
-    let lower = cmdline.to_lowercase();
+    let lower = cmdline.to_ascii_lowercase();
     // For .app bundles: find the binary after Contents/MacOS/
     if let Some(contents_pos) = lower.find(".app/contents/macos/") {
         let after_macos = contents_pos + ".app/contents/macos/".len();
@@ -389,45 +389,7 @@ fn is_windowsapps_launch_path(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn build_powershell_command(executable: &std::path::Path, args: &[&str]) -> Command {
-    use std::os::windows::process::CommandExt;
-
-    let mut final_args: Vec<String> = vec![
-        "-WindowStyle".to_string(),
-        "Hidden".to_string(),
-        "-NonInteractive".to_string(),
-        "-NoProfile".to_string(),
-    ];
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index];
-        if arg.eq_ignore_ascii_case("-NoProfile") || arg.eq_ignore_ascii_case("-NonInteractive") {
-            index += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("-WindowStyle") {
-            index += if index + 1 < args.len() { 2 } else { 1 };
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("-Command") {
-            let script = args.get(index + 1).copied().unwrap_or("");
-            let wrapped = format!(
-                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; {}",
-                script
-            );
-            final_args.push("-Command".to_string());
-            final_args.push(wrapped);
-            index += if index + 1 < args.len() { 2 } else { 1 };
-            continue;
-        }
-        final_args.push(arg.to_string());
-        index += 1;
-    }
-
-    let mut command = Command::new(executable);
-    command.creation_flags(CREATE_NO_WINDOW).args(final_args);
-    command
-}
+use crate::modules::process_timeout::build_powershell_command;
 
 #[cfg(target_os = "windows")]
 fn powershell_output(args: &[&str]) -> std::io::Result<std::process::Output> {
@@ -574,7 +536,7 @@ fn normalize_windows_candidate_path(raw: &str) -> Option<std::path::PathBuf> {
     }
 
     let mut normalized = text.trim_matches('"').trim_matches('\'').trim().to_string();
-    let lowered = normalized.to_lowercase();
+    let lowered = normalized.to_ascii_lowercase();
     if let Some(index) = lowered.find(".exe") {
         normalized.truncate(index + 4);
     }
@@ -710,63 +672,34 @@ fn parse_windows_exec_candidates(
 }
 
 #[cfg(target_os = "windows")]
-fn decode_utf16le(bytes: &[u8]) -> String {
-    // Skip UTF-16 LE BOM if present
-    let bytes = if bytes.starts_with(&[0xFF, 0xFE]) {
-        &bytes[2..]
+fn open_registry_key(full_key: &str) -> Option<winreg::RegKey> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let (root, subkey) = if let Some(rest) = full_key.strip_prefix("HKCU\\") {
+        (HKEY_CURRENT_USER, rest)
+    } else if let Some(rest) = full_key.strip_prefix("HKLM\\") {
+        (HKEY_LOCAL_MACHINE, rest)
     } else {
-        bytes
+        return None;
     };
-    let mut words = Vec::with_capacity(bytes.len() / 2);
-    let mut iter = bytes.iter().copied();
-    while let Some(lo) = iter.next() {
-        let hi = iter.next().unwrap_or(0);
-        words.push(u16::from_le_bytes([lo, hi]));
-    }
-    String::from_utf16_lossy(&words)
+    RegKey::predef(root).open_subkey(subkey).ok()
 }
 
 #[cfg(target_os = "windows")]
 fn reg_query_value(key: &str, value_name: &str) -> Option<String> {
-    let cmd = if value_name == "(Default)" {
-        format!("reg query \"{}\" /ve", key)
-    } else {
-        format!("reg query \"{}\" /v {}", key, value_name)
-    };
-    let output = cmd_output(&["/u", "/c", &cmd]).ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let stdout = decode_utf16le(&output.stdout);
-    let value_name_lower = value_name.to_lowercase();
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let matches_name = if value_name == "(Default)" {
-            trimmed.starts_with("(Default)")
-        } else {
-            trimmed.to_lowercase().starts_with(&value_name_lower)
-        };
-        if !matches_name {
-            continue;
-        }
-        if let Some(pos) = trimmed.find("REG_") {
-            let after = &trimmed[pos..];
-            if let Some(ws_idx) = after.find(char::is_whitespace) {
-                let value = after[ws_idx..].trim();
-                if !value.is_empty() {
-                    return Some(value.to_string());
-                }
-            }
-        }
-    }
-    None
+    let reg_key = open_registry_key(key)?;
+    let query_name = if value_name == "(Default)" { "" } else { value_name };
+    let value: String = reg_key.get_value(query_name).ok()?;
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 #[cfg(target_os = "windows")]
 fn detect_vscode_exec_path_by_registry() -> Option<std::path::PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
     let exe_names = ["Code.exe", "Code - Insiders.exe"];
     let app_path_roots = [
         "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths",
@@ -799,47 +732,34 @@ fn detect_vscode_exec_path_by_registry() -> Option<std::path::PathBuf> {
     }
 
     let uninstall_roots = [
-        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        (HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        (HKEY_LOCAL_MACHINE, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        (
+            HKEY_LOCAL_MACHINE,
+            "Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
     ];
     let keywords = ["visual studio code", "vs code", "vscode"];
-    for root in uninstall_roots {
-        let cmd = format!("reg query \"{}\" /s /v DisplayName", root);
-        let output = match cmd_output(&["/u", "/c", &cmd]) {
-            Ok(o) => o,
-            Err(_) => continue,
-        };
-        if !output.status.success() {
+    for (hive, subkey_path) in uninstall_roots {
+        let Ok(root_key) = RegKey::predef(hive).open_subkey(subkey_path) else {
             continue;
-        }
-        let stdout = decode_utf16le(&output.stdout);
-        let mut current_key: Option<String> = None;
-        let mut matched_keys: Vec<String> = Vec::new();
-        for line in stdout.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("HKEY_") {
-                current_key = Some(trimmed.to_string());
+        };
+        let mut matched_keys = Vec::new();
+        for child_name in root_key.enum_keys().flatten() {
+            let Ok(child_key) = root_key.open_subkey(&child_name) else {
                 continue;
-            }
-            if !trimmed.to_lowercase().starts_with("displayname") {
+            };
+            let Ok(display_name) = child_key.get_value::<String, _>("DisplayName") else {
                 continue;
-            }
-            if let Some(pos) = trimmed.find("REG_") {
-                let after = &trimmed[pos..];
-                if let Some(ws_idx) = after.find(char::is_whitespace) {
-                    let value = after[ws_idx..].trim().to_lowercase();
-                    if keywords.iter().any(|kw| value.contains(kw)) {
-                        if let Some(key) = current_key.as_ref() {
-                            matched_keys.push(key.clone());
-                        }
-                    }
-                }
+            };
+            let value = display_name.trim().to_ascii_lowercase();
+            if keywords.iter().any(|kw| value.contains(kw)) {
+                matched_keys.push(child_key);
             }
         }
         for key in matched_keys {
             for value_name in ["DisplayIcon", "UninstallString"] {
-                if let Some(value) = reg_query_value(&key, value_name) {
+                if let Ok(value) = key.get_value::<String, _>(value_name) {
                     if let Some(path) = normalize_windows_candidate_path(&value) {
                         crate::modules::logger::log_info(&format!(
                             "[Path Detect] vscode registry hit: {}",
@@ -849,7 +769,7 @@ fn detect_vscode_exec_path_by_registry() -> Option<std::path::PathBuf> {
                     }
                 }
             }
-            if let Some(install_root) = reg_query_value(&key, "InstallLocation") {
+            if let Ok(install_root) = key.get_value::<String, _>("InstallLocation") {
                 for exe in exe_names {
                     let candidate = std::path::PathBuf::from(&install_root).join(exe);
                     if candidate.exists() {
@@ -1087,14 +1007,6 @@ fn log_managed_proxy_injection(mode: &str, cmd: &Command, pairs: &[(&'static str
         return;
     }
 
-    let proxy_url = pairs
-        .iter()
-        .find_map(|(key, value)| (*key == "http_proxy").then_some(value.as_str()))
-        .unwrap_or("");
-    let no_proxy = pairs
-        .iter()
-        .find_map(|(key, value)| (*key == "no_proxy").then_some(value.as_str()))
-        .unwrap_or("");
     let keys = pairs
         .iter()
         .map(|(key, _)| *key)
@@ -1102,15 +1014,9 @@ fn log_managed_proxy_injection(mode: &str, cmd: &Command, pairs: &[(&'static str
         .join(",");
 
     crate::modules::logger::log_info(&format!(
-        "[Proxy] 已注入全局代理 mode={} program={} proxy_url={} no_proxy={} keys={}",
+        "[Proxy] 已注入全局代理 mode={} program={} keys={}",
         mode,
         cmd.get_program().to_string_lossy(),
-        proxy_url,
-        if no_proxy.is_empty() {
-            "<empty>"
-        } else {
-            no_proxy
-        },
         keys
     ));
 }

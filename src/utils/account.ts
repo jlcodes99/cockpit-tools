@@ -1,3 +1,4 @@
+import { getLocalOffsetMinutes } from './localTimeZone';
 import getAntigravityTierBadge, { type AntigravitySubscriptionTier, type AntigravityTierBadge } from './antigravityTier.mjs';
 import type { TFunction } from 'i18next';
 import { Account, AgyCliDiagnostic, QuotaData } from '../types/account';
@@ -150,11 +151,12 @@ export function formatResetTimeAbsolute(resetTime: string): string {
   if (!resetTime) return '';
   const reset = new Date(resetTime);
   if (Number.isNaN(reset.getTime())) return '';
+  const shifted = new Date(reset.getTime() + getLocalOffsetMinutes(reset) * 60_000);
   const pad = (value: number) => String(value).padStart(2, '0');
-  const month = pad(reset.getMonth() + 1);
-  const day = pad(reset.getDate());
-  const hours = pad(reset.getHours());
-  const minutes = pad(reset.getMinutes());
+  const month = pad(shifted.getUTCMonth() + 1);
+  const day = pad(shifted.getUTCDate());
+  const hours = pad(shifted.getUTCHours());
+  const minutes = pad(shifted.getUTCMinutes());
   return `${month}/${day} ${hours}:${minutes}`;
 }
 

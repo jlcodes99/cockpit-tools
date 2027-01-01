@@ -83,3 +83,22 @@ pub(super) fn normalize(body: &mut Value) {
     }
     *items = retained;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orca_mail_does_not_borrow_a_pending_tool_call_id() {
+        let mail = json!({"type":"function_call_output","namespace":"agent","name":"orca_mail",
+            "output":"Synthetic worker status"});
+        let mut body = json!({"input":[
+            {"type":"function_call","call_id":"real","name":"lookup","arguments":"{}"},
+            mail.clone(),
+            {"type":"function_call_output","call_id":"real","output":"lookup result"}
+        ]});
+        normalize(&mut body);
+        assert_eq!(body["input"][1], mail);
+        assert_eq!(body["input"][2]["call_id"], "real");
+    }
+}

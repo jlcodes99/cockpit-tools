@@ -236,13 +236,43 @@ pub(crate) async fn run_ssh(
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+// A Windows OpenSSH login can be healthy while the POSIX agent helpers
+// cannot run. Probe only that case, never retry an SSH/authentication failure.
+fn missing_remote_sh(error: &str) -> bool {
+    let Some(stderr) = error.strip_prefix("ssh_connection_failed: ") else { return false };
+    let lower = stderr.trim().to_ascii_lowercase();
+    lower.starts_with("'sh' ") || lower.starts_with("\"sh\" ")
+        || (lower.starts_with("sh :") && lower.contains("commandnotfoundexception"))
+}
+
+fn windows_shell_result(output: &str) -> Option<RemoteConnectionTestResult> {
+    let version = output.lines().map(str::trim).find(|line| {
+        line.starts_with("Microsoft Windows [") && line.ends_with(']')
+            && line.contains(|c: char| c.is_ascii_digit())
+    })?;
+    Some(RemoteConnectionTestResult {
+        ok: true,
+        hostname: None,
+        os: Some("Windows".to_string()),
+        arch: None,
+        message: version.to_string(),
+    })
+}
+
 pub(crate) async fn test_connection(
     env: &RemoteEnvironment,
 ) -> Result<RemoteConnectionTestResult, String> {
     let script = r#"set -eu
 printf 'OK\t%s\t%s\t%s\n' "$(hostname 2>/dev/null || echo unknown)" "$(uname -s 2>/dev/null || echo unknown)" "$(uname -m 2>/dev/null || echo unknown)"
 "#;
-    let output = run_ssh(env, TEST_TIMEOUT_SECS, &["sh", "-s"], Some(script.to_string())).await?;
+    let output = match run_ssh(env, TEST_TIMEOUT_SECS, &["sh", "-s"], Some(script.to_string())).await {
+        Ok(output) => output,
+        Err(error) if missing_remote_sh(&error) => {
+            let version = run_ssh(env, CONNECTION_TIMEOUT_SECS, &["cmd.exe", "/d", "/c", "ver"], None).await?;
+            return windows_shell_result(&version).ok_or(error);
+        }
+        Err(error) => return Err(error),
+    };
     let line = output
         .lines()
         .find(|line| line.starts_with("OK\t"))
@@ -356,6 +386,10 @@ pub(crate) async fn write_remote_files_atomic(
     Ok(())
 }
 
+pub(crate) fn normalize_remote_script_newlines(script: &str) -> String {
+    script.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 fn build_upload_script(uploads: &[RemoteFileUpload]) -> (String, Vec<(usize, String, String)>) {
     let mut spec = String::new();
     let mut expected_hashes = Vec::with_capacity(uploads.len());
@@ -370,7 +404,8 @@ fn build_upload_script(uploads: &[RemoteFileUpload]) -> (String, Vec<(usize, Str
         ));
     }
 
-    let script = include_str!("write_files.sh").replace("__UPLOAD_ROWS__", &spec);
+    let script = normalize_remote_script_newlines(include_str!("write_files.sh"))
+        .replace("__UPLOAD_ROWS__", &spec);
 
     (script, expected_hashes)
 }
@@ -382,6 +417,42 @@ mod upload_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_connection_test_distinguishes_the_remote_shell_from_authentication() {
+        assert!(missing_remote_sh("ssh_connection_failed: 'sh' is not recognized as an internal or external command"));
+        assert!(missing_remote_sh("ssh_connection_failed: 'sh' 不是内部或外部命令"));
+        assert!(missing_remote_sh("ssh_connection_failed: sh : missing\nCommandNotFoundException"));
+        assert!(!missing_remote_sh("ssh_auth_failed: Permission denied"));
+        assert!(!missing_remote_sh("ssh_connection_failed: SSH command timed out"));
+        assert!(!missing_remote_sh("ssh_connection_failed: host key verification failed"));
+        assert!(windows_shell_result("Windows SSH welcome").is_none());
+        let result = windows_shell_result("\r\nMicrosoft Windows [Version 10.0.26100.1]\r\n").unwrap();
+        assert_eq!(result.os.as_deref(), Some("Windows"));
+        assert!(result.ok && result.arch.is_none());
+    }
+
+    #[test]
+    fn normalizes_crlf_remote_shell_scripts() {
+        assert_eq!(
+            normalize_remote_script_newlines("set -eu\r\numask 077\r\n"),
+            "set -eu\numask 077\n"
+        );
+        assert_eq!(normalize_remote_script_newlines("a\rb\r\nc"), "a\nb\nc");
+    }
+
+    #[test]
+    fn build_upload_script_contains_no_carriage_returns() {
+        let uploads = [RemoteFileUpload {
+            path: "~/.codex/auth.json".into(),
+            content: "{\"ok\":true}\r\n".into(),
+            mode: 0o600,
+        }];
+        let (script, hashes) = build_upload_script(&uploads);
+        assert_eq!(hashes.len(), 1);
+        assert!(script.starts_with("set -eu\n"));
+        assert!(!script.contains('\r'));
+    }
 
     #[test]
     fn redacts_tokens_and_keys_in_errors() {

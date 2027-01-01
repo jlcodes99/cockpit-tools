@@ -1,4 +1,5 @@
 @import './styles/base.css';
+@import './styles/releaseMarkdown.css';
 @import './styles/layout.css';
 @import './styles/components.css';
 @import './styles/motion.css';
@@ -9,6 +10,7 @@
 @import './styles/pages.css';
 @import './components/ResponsiveDisclosure.css';
 @import './components/AccountOverviewToolbar.css';
+@import './components/quick-actions/QuickActions.css';
 @import './components/platform/AccountAppearance.css';
 
 .quota-alert-modal-content {

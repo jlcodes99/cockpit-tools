@@ -1,10 +1,15 @@
 [package]
 name = "cockpit-tools"
-version = "1.6.6"
+version = "1.7.2"
 description = "Cockpit Tools"
 authors = ["jlcodes"]
 license = "CC-BY-NC-SA-4.0"
 edition = "2021"
+
+[features]
+# Explicit local build: only the pinned stand-alone CLI may serve WorkBuddy.
+# Stock builds never load the adjacent preview config.
+workbuddy-cli-preview = []
 
 [lib]
 name = "antigravity_cockpit_tools_lib"
@@ -40,6 +45,8 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-deep-link = "2"
 serde = { version = "1", features = ["derive"] }
+fontdue = "0.9.5"
+png = "0.18"
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
 toml_edit = "0.20"
@@ -136,6 +143,7 @@ objc2-app-kit = "0.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["async-secret-service", "async-io", "crypto-rust"] }
+backhand = { version = "0.25", default-features = false, features = ["gzip", "zstd", "lz4"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-process = "2.3.1"

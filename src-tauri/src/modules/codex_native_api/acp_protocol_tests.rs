@@ -41,6 +41,32 @@ fn acp_same_turn_agent_steering_requires_a_verified_append() {
         continuation::appended_agent_message(saved, &items, body, &source)
     };
     assert!(!accepts(&saved, &body));
+
+    // A restored tool result can already be part of the interrupted history.
+    let mut after_tool = body.clone();
+    after_tool["input"].as_array_mut().unwrap().extend([
+        json!({"type":"function_call","call_id":"b","name":"view_image","arguments":"{}"}),
+        json!({"type":"function_call_output","call_id":"b","output":"image result"}),
+        json!({"type":"reasoning","summary":[]}),
+        agent("steer"),
+    ]);
+    let receipt_items = protocol::input_items(&after_tool).unwrap();
+    let mut restored = saved.clone();
+    assert!(!accepts(&restored, &after_tool));
+    restored
+        .history
+        .extend(receipt_items[5..7].iter().map(|v| history_item(&semantic(v))));
+    assert!(!continuation::independent_message(&receipt_items));
+    assert!(accepts(&restored, &after_tool));
+    let (_, prompt) = protocol::recovery_turn(&receipt_items).unwrap();
+    assert_eq!(protocol::user_prompt(prompt).unwrap(), "steer");
+    assert!(protocol::tool_results(prompt).unwrap().is_empty());
+    let mut changed = after_tool.clone();
+    changed["input"][6]["output"] = json!("different");
+    assert!(!accepts(&restored, &changed));
+    after_tool["input"].as_array_mut().unwrap().remove(6);
+    assert!(!accepts(&restored, &after_tool));
+
     body["input"].as_array_mut().unwrap().extend([
         agent("steer"),
         json!({"role":"developer","content":"runtime update"}),
@@ -163,7 +189,7 @@ async fn antigravity_accepts_one_appended_agent_message_after_cancellation() {
     service.shutdown().await;
 }
 
-fn tools() -> Value {
+pub(super) fn tools() -> Value {
     json!([
         {"type":"function","name":"update_plan","parameters":{"type":"object","properties":{"plan":{"type":"array"}},"required":["plan"]}},
         {"type":"function","name":"exec_command","parameters":{"type":"object","properties":{"cmd":{"type":"string"}},"required":["cmd"]}},
@@ -242,6 +268,7 @@ fn acp_interrupted_usage_is_captured_when_the_pending_request_is_dropped() {
     let (cancel, _) = watch::channel(false);
     let (outgoing, _) = mpsc::channel(1);
     let actor = Arc::new(Actor {
+        standalone_cli: None,
         core: Mutex::new(Core::default()),
         notify: Notify::new(),
         outgoing,
@@ -403,7 +430,7 @@ async fn acp_profile_pressure_evicts_only_a_committed_idle_thread() {
     let pending = json!({"model":"workbuddy/fixture-model","input":"use a tool","tools":tools()});
     let call = exchange(&reg, &source, &pending, &stop).await;
     let mut first = None;
-    for i in 0..MAX_ACTORS {
+    for i in 0..reg.capacity_status(false).limits.max_resident {
         let owner = Owner { caller_id:"key".into(), thread_id:format!("thread-{i}") };
         let doc = reg.respond(owner.clone(), source.clone(), &json!({
             "input":"work", "model":"workbuddy/fixture-model",
@@ -471,21 +498,23 @@ async fn long_session(platform: &str) -> String {
 fn acp_idle_limits_distinguish_tool_wait_from_generation() {
     let mut core = Core::default();
     let start = core.last_activity;
-    assert!(!core.expired_at(start + Duration::from_secs(600)));
-    assert!(core.expired_at(start + READY_IDLE));
+    assert!(!core.expired_at(start + Duration::from_secs(3599), true));
+    assert!(core.expired_at(start + Duration::from_secs(3600), true));
+    assert!(!core.expired_at(start + Duration::from_secs(899), false));
+    assert!(core.expired_at(start + Duration::from_secs(900), false));
     core.ready = false;
     core.turn_idle_timeout = Duration::from_secs(300);
-    assert!(!core.expired_at(start + Duration::from_secs(124)));
-    assert!(core.expired_at(start + Duration::from_secs(300)));
+    assert!(!core.expired_at(start + Duration::from_secs(299), true));
+    assert!(core.expired_at(start + Duration::from_secs(300), true));
     core.compacting = true;
-    assert!(!core.expired_at(start + Duration::from_secs(301)));
-    assert!(core.expired_at(start + COMPACT_TIMEOUT));
+    assert!(!core.expired_at(start + Duration::from_secs(599), true));
+    assert!(core.expired_at(start + COMPACT_TIMEOUT, true));
     core.compacting = false;
     core.pending.insert("call".into(), Pending {
         rpc_id: json!("rpc"), item: Value::Null, announced: true, delivered: None, sequence: 0,
     });
-    assert!(!core.expired_at(start + Duration::from_secs(1200)));
-    assert!(core.expired_at(start + TOOL_IDLE));
+    assert!(!core.expired_at(start + Duration::from_secs(1799), true));
+    assert!(core.expired_at(start + TOOL_IDLE, true));
 }
 
 #[test]
@@ -1123,7 +1152,7 @@ fn acp_image_stream_keeps_the_text_budget_for_other_fields() {
     for items in [vec![message.clone()], vec![image, message]] {
         let document = protocol::response_document("resp_image", "fixture", items);
         let err = protocol::response_events(&document).unwrap_err();
-        assert_eq!(err.code, "workbuddy_delegate_limit");
+        assert_eq!(err.code, protocol::LIMIT_CODE);
     }
 }
 

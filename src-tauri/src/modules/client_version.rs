@@ -115,22 +115,17 @@ fn candidates(product: &str, configured_path: Option<&str>) -> Vec<PathBuf> {
 
 #[cfg(target_os = "windows")]
 fn windows_file_version(path: &Path) -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
     let script = r#"$p=[Environment]::GetEnvironmentVariable('COCKPIT_CLIENT_EXE','Process'); if ([string]::IsNullOrWhiteSpace($p)) { exit 2 }; $v=(Get-Item $p).VersionInfo; $value=$v.ProductVersion; if ([string]::IsNullOrWhiteSpace($value)) { $value=$v.FileVersion }; [Console]::Write($value)"#;
-    let out = std::process::Command::new("powershell")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-        ])
-        .env("COCKPIT_CLIENT_EXE", path)
-        .output()
-        .ok()?;
+    let mut command = super::process_timeout::build_powershell_command(
+        "powershell",
+        &["-ExecutionPolicy", "Bypass", "-Command", script],
+    );
+    command.env("COCKPIT_CLIENT_EXE", path);
+    let out = super::process_timeout::output_with_timeout(
+        &mut command,
+        std::time::Duration::from_secs(5),
+    )
+    .ok()?;
     if out.status.success() {
         normalize(Some(&String::from_utf8_lossy(&out.stdout)))
     } else {

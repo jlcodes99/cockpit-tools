@@ -7,7 +7,16 @@ const { prepareCockpitCliBundle } = require('../cockpit-cli-bundle.cjs');
 
 function fixture(t) {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-cli-bundle-'));
-  t.after(() => fs.rmSync(repoRoot, { recursive: true, force: true }));
+  // These tests write their own CLI under the fixture root. A developer's
+  // shared Cargo cache may contain real binaries, including an intentionally
+  // missing input in the prebuilt-bundle test.
+  const previousTarget = process.env.CARGO_TARGET_DIR;
+  delete process.env.CARGO_TARGET_DIR;
+  t.after(() => {
+    if (previousTarget === undefined) delete process.env.CARGO_TARGET_DIR;
+    else process.env.CARGO_TARGET_DIR = previousTarget;
+    fs.rmSync(repoRoot, { recursive: true, force: true });
+  });
   return repoRoot;
 }
 
@@ -33,10 +42,11 @@ test('stages the selected Windows CLI and inserts its Tauri config before Cargo 
   assert.equal(fs.readFileSync(path.resolve(repoRoot, 'src-tauri', `${sidecar}-${target}.exe`), 'utf8'), 'arm64 CLI');
 });
 
-test('bundles the existing Universal CLI without rebuilding', (t) => {
+test('bundles the existing Universal CLI from a custom Cargo target without rebuilding', (t) => {
   const repoRoot = fixture(t);
   const target = 'universal-apple-darwin';
-  const release = path.join(repoRoot, 'target', target, 'release');
+  process.env.CARGO_TARGET_DIR = path.join(repoRoot, 'custom cache');
+  const release = path.join(process.env.CARGO_TARGET_DIR, target, 'release');
   fs.mkdirSync(release, { recursive: true });
   fs.writeFileSync(path.join(release, 'cockpit-cli'), 'universal CLI');
   const args = prepareCockpitCliBundle({

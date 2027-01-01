@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { SessionNavigator } from '../workspace/features/SessionNavigator';
 import { useTranslation } from 'react-i18next';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
@@ -85,6 +86,7 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
   // Data
   const [sessions, setSessions] = useState<CodebuddySessionRecord[]>([]);
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
+  const folderHeadings = useRef(new Map<string, HTMLButtonElement>());
 
   // Filter — keywordInput is the immediate input value; keyword is debounced
   const [keywordInput, setKeywordInput] = useState('');
@@ -271,6 +273,7 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
               <Search size={14} />
               <input
                 type="text"
+                aria-label={t('codebuddy.sessionManager.searchPlaceholder')}
                 value={keywordInput}
                 onChange={(e) => handleKeywordChange(e.target.value)}
                 placeholder={t('codebuddy.sessionManager.searchPlaceholder')}
@@ -310,6 +313,8 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
         </div>
       </div>
 
+      <SessionNavigator groups={groupedSessions} headings={folderHeadings}
+              expanded={expandedGroups} setExpanded={setExpandedGroups} resolveLabel={resolveGroupLabel} />
       {/* Session list */}
       <div className="codex-session-manager__list">
         <ModalErrorMessage message={loadError ? t('messages.actionFailed', { action: t('common.refresh'), error: loadError }) : null} />
@@ -339,11 +344,20 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
               {/* Group header */}
               <div className="codex-session-folder__row">
                 <div className="codex-session-folder__left">
-                  <button type="button" className="codex-session-folder__expand" onClick={() => toggleGroupExpanded(group.cwd)}>
+                  <button
+                    type="button" className="codex-session-folder__expand"
+                    aria-expanded={isExpanded}
+                    aria-label={`${isExpanded ? t('common.collapse') : t('common.expand')} · ${resolveGroupLabel(group.cwd)}`}
+                    onClick={() => toggleGroupExpanded(group.cwd)}
+                  >
                     {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                   </button>
                   <Folder size={14} className="codex-session-folder__icon" />
-                  <button type="button" className="codex-session-folder__label" onClick={() => toggleGroupExpanded(group.cwd)}>
+                  <button type="button" className="codex-session-folder__label" aria-expanded={isExpanded}
+                    ref={node => {
+                        if (node) folderHeadings.current.set(group.cwd, node);
+                        else folderHeadings.current.delete(group.cwd);
+                      }} title={group.cwd} onClick={() => toggleGroupExpanded(group.cwd)}>
                     {resolveGroupLabel(group.cwd)}
                   </button>
                   <span className="codex-session-group__count">{group.sessions.length}</span>

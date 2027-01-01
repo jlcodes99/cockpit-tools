@@ -110,24 +110,32 @@ export function isCodexGroupQuotaRefreshInherit(
   return resolveCodexGroupQuotaAutoRefreshMinutes(group) === null;
 }
 
-/**
- * 解析账号在自动刷新中的有效间隔（分钟）。
- * 分组策略最高优先级；无分组则使用平台间隔。
- * 返回 <=0 表示不自动刷新。
- */
+// 多组共存时，不刷新优先，其次取最长的自定义间隔。没有覆盖项的账号继承平台设置。
+function groupRefreshOverrides(groups: readonly CodexAccountGroup[]): Map<string, number> {
+  const overrides = new Map<string, number>();
+  for (const group of groups) {
+    const minutes = resolveCodexGroupQuotaAutoRefreshMinutes(group);
+    if (minutes === null) continue;
+    for (const id of group.accountIds) {
+      const accountId = id.trim();
+      if (!accountId) continue;
+      const previous = overrides.get(accountId);
+      if (previous !== -1 && (minutes === -1 || minutes > (previous ?? 0))) {
+        overrides.set(accountId, minutes);
+      }
+    }
+  }
+  return overrides;
+}
+
+/** 解析账号在自动刷新中的有效间隔（分钟），返回 -1 表示不自动刷新。 */
 export function resolveCodexAccountAutoRefreshMinutes(
   accountId: string,
   groups: CodexAccountGroup[],
   platformMinutes: number,
 ): number {
-  const group = groups.find((item) => item.accountIds.includes(accountId));
-  const policy = resolveCodexGroupQuotaAutoRefreshMinutes(group);
-  if (policy === -1) {
-    return -1;
-  }
-  if (typeof policy === 'number' && policy > 0) {
-    return policy;
-  }
+  const policy = groupRefreshOverrides(groups).get(accountId.trim());
+  if (policy !== undefined) return policy;
   const platform = Number(platformMinutes);
   if (!Number.isFinite(platform) || platform <= 0) {
     return -1;
@@ -157,6 +165,23 @@ function normalizeCodexGroup(
 // ─── 内存缓存 ───────────────────────────────────────
 let cachedGroups: CodexAccountGroup[] | null = null;
 let cachedRevision: number | undefined;
+// 缓存失效时保留上次的策略，重新加载后可判断是否需要重建任务。
+let refreshOverrides: ReadonlyMap<string, number> | undefined;
+
+function cacheGroups(groups: CodexAccountGroup[]): ReadonlyMap<string, number> {
+  const previous = refreshOverrides;
+  const next = groupRefreshOverrides(groups);
+  cachedGroups = groups;
+  refreshOverrides = next;
+  // 换组、删组和外部写入也可能改变定时任务。改名、重排和首次加载无需重建。
+  if (
+    previous && typeof window !== 'undefined' &&
+    (previous.size !== next.size || Array.from(next).some(([id, minutes]) => previous.get(id) !== minutes))
+  ) {
+    window.dispatchEvent(new Event('config-updated'));
+  }
+  return next;
+}
 
 // All legacy and shared UI entry points serialize the entire read-modify-write.
 let groupsOperation: Promise<unknown> = Promise.resolve();
@@ -213,14 +238,22 @@ async function saveGroupsToDisk(groups: CodexAccountGroup[]): Promise<void> {
 
 async function loadGroups(): Promise<CodexAccountGroup[]> {
   if (cachedGroups !== null) return cloneGroups(cachedGroups);
-  cachedGroups = await loadGroupsFromDisk();
-  return cloneGroups(cachedGroups);
+  const groups = await loadGroupsFromDisk();
+  cacheGroups(groups);
+  return cloneGroups(groups);
+}
+
+function loadRefreshOverrides(): Promise<ReadonlyMap<string, number>> {
+  return enqueue(async () => {
+    if (cachedGroups && refreshOverrides) return refreshOverrides;
+    return cacheGroups(await loadGroupsFromDisk());
+  });
 }
 
 async function saveGroups(groups: CodexAccountGroup[]): Promise<void> {
   const nextGroups = cloneGroups(groups);
   await saveGroupsToDisk(nextGroups);
-  cachedGroups = nextGroups;
+  cacheGroups(nextGroups);
 }
 
 // ─── 公开 API ───────────────────────────────────────
@@ -291,10 +324,6 @@ export async function setCodexGroupQuotaAutoRefreshMinutes(
     if (!group) return null;
     group.quotaAutoRefreshMinutes = normalizeCodexGroupQuotaAutoRefreshMinutes(minutes);
     await saveGroups(groups);
-    // 触发自动刷新调度重建（与设置页变更一致）
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('config-updated'));
-    }
     return group;
   });
 }
@@ -315,17 +344,11 @@ export async function setCodexGroupQuotaRefreshEnabled(
  * 未分组账号不在集合中（允许刷新）。
  */
 export async function getCodexQuotaRefreshDisabledAccountIds(): Promise<Set<string>> {
-  return enqueue(async () => {
-    const groups = await loadGroups();
-    const disabled = new Set<string>();
-    for (const group of groups) {
-      if (isCodexGroupQuotaRefreshEnabled(group)) continue;
-      for (const accountId of group.accountIds) {
-        disabled.add(accountId);
-      }
-    }
-    return disabled;
-  });
+  const disabled = new Set<string>();
+  for (const [id, minutes] of await loadRefreshOverrides()) {
+    if (minutes === -1) disabled.add(id);
+  }
+  return disabled;
 }
 
 /**
@@ -335,42 +358,22 @@ export async function getCodexQuotaRefreshDisabledAccountIds(): Promise<Set<stri
 export async function getCodexCustomQuotaRefreshAccountIdsByMinutes(): Promise<
   Map<number, string[]>
 > {
-  return enqueue(async () => {
-    const groups = await loadGroups();
-    const map = new Map<number, string[]>();
-    for (const group of groups) {
-      const minutes = resolveCodexGroupQuotaAutoRefreshMinutes(group);
-      if (typeof minutes !== 'number' || minutes <= 0) continue;
-      const list = map.get(minutes) ?? [];
-      for (const accountId of group.accountIds) {
-        if (accountId && !list.includes(accountId)) {
-          list.push(accountId);
-        }
-      }
-      map.set(minutes, list);
-    }
-    return map;
-  });
+  const map = new Map<number, string[]>();
+  for (const [id, minutes] of await loadRefreshOverrides()) {
+    if (minutes <= 0) continue;
+    const list = map.get(minutes) ?? [];
+    list.push(id);
+    map.set(minutes, list);
+  }
+  return map;
 }
 
 /** 继承平台策略的账号 ID（含未分组） */
 export async function getCodexInheritPlatformQuotaRefreshAccountIds(
   allAccountIds: string[],
 ): Promise<string[]> {
-  return enqueue(async () => {
-    const groups = await loadGroups();
-    const grouped = new Map<string, CodexAccountGroup>();
-    for (const group of groups) {
-      for (const accountId of group.accountIds) {
-        grouped.set(accountId, group);
-      }
-    }
-    return allAccountIds.filter((accountId) => {
-      const group = grouped.get(accountId);
-      if (!group) return true;
-      return resolveCodexGroupQuotaAutoRefreshMinutes(group) === null;
-    });
-  });
+  const overrides = await loadRefreshOverrides();
+  return allAccountIds.filter(id => !overrides.has(id.trim()));
 }
 
 export async function addAccountsToCodexGroup(groupId: string, accountIds: string[]): Promise<CodexAccountGroup | null> {

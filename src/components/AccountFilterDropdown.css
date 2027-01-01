@@ -234,3 +234,13 @@
   margin-top: 10px;
   width: 100%;
 }
+
+.account-filter-surface :is(.tag-filter-btn, .single-filter-option):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.account-filter-surface .single-filter-option:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

@@ -1,8 +1,12 @@
+import type { CodexApiKeyUsageState } from '../services/codexApiKeyUsageRefreshService';
 import { getCodexQuotaWindows, type CodexAccount } from '../types/codex';
 import type { CodexLocalAccessAccountWindowQuery, CodexLocalAccessAccountWindowStats } from '../types/codexLocalAccess';
 import { buildCodexAccountWindowStatQueries, CODEX_WINDOW_FALLBACK_MINUTES, type CodexWindowStats } from './codexWindowStats';
 
-type Window = { id: string; resetTime: number | null; windowMinutes: number | null };
+type Window = {
+  id: string; resetTime: number | null; windowMinutes: number | null;
+  sampleAt?: number | null; remainingPercent?: number | null;
+};
 export interface CodexAccountWindowStatsScope {
   key: string;
   nowSeconds: number;
@@ -12,22 +16,53 @@ export interface CodexAccountWindowStatsSnapshot {
   scope: string | null;
   sourceScope: CodexAccountWindowStatsScope | null;
   ready: boolean;
-  byAccountId: Record<string, { primary?: CodexWindowStats; secondary?: CodexWindowStats }>;
+  byAccountId: Record<string, Partial<Record<string, CodexWindowStats>>>;
 }
 export const EMPTY_CODEX_ACCOUNT_WINDOW_STATS: CodexAccountWindowStatsSnapshot = {
   scope: null, sourceScope: null, ready: false, byAccountId: {},
 };
 
-/** Quota percentages, token refreshes and list ordering do not change a usage window. */
+// The API supplies the next reset, not the start. Use the preceding calendar
+// month at the same UTC time, clamping the day for shorter months.
+function kimiWindows(details: { key: string; value: string }[], now: number, sampleAt: number | null): Window[] {
+  return ['interval', 'weekly', 'monthly', 'codeMonthly'].flatMap((id) => {
+    const resetTime = Number(details.find((item) => item.key === id + 'ExpiresAt')?.value);
+    if (!Number.isFinite(resetTime) || resetTime <= now) return [];
+    let windowMinutes: number;
+    if (id === 'interval' || id === 'weekly') {
+      windowMinutes = id === 'interval' ? CODEX_WINDOW_FALLBACK_MINUTES.primary : CODEX_WINDOW_FALLBACK_MINUTES.secondary;
+    } else {
+      const start = new Date(resetTime * 1000);
+      const day = start.getUTCDate();
+      start.setUTCDate(0);
+      start.setUTCDate(Math.min(day, start.getUTCDate()));
+      windowMinutes = (resetTime * 1000 - start.getTime()) / 60000;
+    }
+    if (!Number.isFinite(windowMinutes) || resetTime - windowMinutes * 60 > now) return [];
+    const raw = details.find((item) => item.key === id + 'RemainingPercent')?.value.trim();
+    const percent = raw ? Number(raw) : NaN;
+    const remainingPercent = Number.isFinite(percent) && percent >= 0 && percent <= 100 ? percent : null;
+    return [{ id, resetTime, windowMinutes, sampleAt, remainingPercent }];
+  });
+}
+
+/** A quota sample changes the cutoff, even if the window bounds have not moved. */
 export function buildCodexAccountWindowStatsScope(
   accounts: readonly CodexAccount[], memberIds: readonly string[], nowSeconds: number,
+  usage?: Readonly<Record<string, CodexApiKeyUsageState>>,
 ): CodexAccountWindowStatsScope | null {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const finiteOrNull = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value) ? value : null;
   const members = [...new Set(memberIds)].sort().flatMap((id) => {
     const account = byId.get(id);
     if (!account) return [];
-    const windows = getCodexQuotaWindows(account.quota)
+    const state = usage?.[id];
+    const summary = state?.summary;
+    // A failed refresh can retain the last summary and update the attempt timestamp.
+    const sampleAt = !state?.unavailable && !state?.error ? state?.updatedAt ?? null : null;
+    const windows: Window[] = summary?.mode === 'token_plan' && summary.planName === 'Kimi Code'
+      ? kimiWindows(summary.details ?? [], nowSeconds, sampleAt)
+      : getCodexQuotaWindows(account.quota)
       .filter((window) => window.id === 'primary' || window.id === 'secondary')
       .map((window) => ({ id: window.id, resetTime: finiteOrNull(window.resetTime), windowMinutes: finiteOrNull(window.windowMinutes) }));
     return windows.length ? [{ id, windows }] : [];
@@ -35,7 +70,7 @@ export function buildCodexAccountWindowStatsScope(
   if (!members.length) return null;
   // A reset crossing changes startAt even when the server has not sent its next quota snapshot.
   const key = JSON.stringify(members.map((account) => [account.id, account.windows.map((window) => [
-    window.id, window.resetTime, window.windowMinutes,
+    window.id, window.resetTime, window.windowMinutes, window.sampleAt, window.remainingPercent,
     window.resetTime !== null && window.resetTime <= nowSeconds,
   ])]));
   return { key, nowSeconds, accounts: members };
@@ -53,7 +88,7 @@ export function retainCodexAccountWindowStats(
     ? window.windowMinutes : CODEX_WINDOW_FALLBACK_MINUTES[window.id as 'primary' | 'secondary']) * 60));
   for (const account of next.accounts) {
     for (const window of account.windows) {
-      const id = window.id as 'primary' | 'secondary';
+      const id = window.id;
       const stats = snapshot.byAccountId[account.id]?.[id];
       const old = previous.get(account.id)?.find((value) => value.id === id);
       if (!stats || !old || duration(old) !== duration(window)) continue;
@@ -71,7 +106,12 @@ export function retainCodexAccountWindowStats(
               Math.min(old.resetTime, window.resetTime)) continue;
         }
       }
-      (byAccountId[account.id] ??= {})[id] = stats;
+      // Keep live totals while reading the new sample. Never divide a previous
+      // sample's cost by a new percentage or a corrected window start.
+      (byAccountId[account.id] ??= {})[id] = window.sampleAt === undefined
+        || (old.sampleAt === window.sampleAt && old.remainingPercent === window.remainingPercent
+          && old.resetTime === window.resetTime)
+        ? stats : { ...stats, sampleAt: null, sampleCostUsd: null };
     }
   }
   return { ...snapshot, scope: next.key, ready: Object.keys(byAccountId).length > 0, byAccountId };
@@ -118,11 +158,13 @@ export function createCodexAccountWindowStatsReader(options: {
       const rows = await options.read(queries);
       if (disposed || startedRevision !== revision) return;
       const byAccountId: CodexAccountWindowStatsSnapshot['byAccountId'] = {};
-      const allowed = new Set(queries.map((query) => JSON.stringify([query.accountId, query.windowKey])));
+      const allowed = new Map(queries.map((query) => [JSON.stringify([query.accountId, query.windowKey]), query]));
       for (const row of rows) {
-        if ((row.windowKey !== 'primary' && row.windowKey !== 'secondary') || !allowed.has(JSON.stringify([row.accountId, row.windowKey]))) continue;
+        const query = allowed.get(JSON.stringify([row.accountId, row.windowKey]));
+        if (!query) continue;
         const windows = byAccountId[row.accountId] ??= {};
         windows[row.windowKey] = {
+          ...(query.sampleAt !== undefined ? { sampleAt: query.sampleAt, sampleCostUsd: row.sampleCostUsd ?? null } : {}),
           requestCount: row.requestCount, inputTokens: row.inputTokens, cachedInputTokens: row.cachedTokens,
           outputTokens: row.outputTokens, totalTokens: row.totalTokens, estimatedCostUsd: row.estimatedCostUsd,
         };

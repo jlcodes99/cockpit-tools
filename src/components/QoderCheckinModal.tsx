@@ -1,3 +1,5 @@
+import { CheckinAccountIdentity } from './codebuddy-suite/CheckinAccountIdentity';
+import { DialogSurface } from './DialogFrame';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -12,13 +14,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { getQoderAccountDisplayEmail, type QoderAccount } from '../types/qoder';
-import { getQoderPlanPresentation } from '../presentation/providerPlanBadge';
 import {
   QoderCheckinStatus,
   claimQoderCnCheckin,
   getQoderCnCheckinStatus,
 } from '../services/qoderCnService';
-import { useEscClose } from '../hooks/useEscClose';
 
 type CheckinUiState = 'loading' | 'available' | 'claimed' | 'inactive' | 'error';
 
@@ -65,7 +65,6 @@ export function QoderCheckinModal({
   onCheckinComplete,
 }: QoderCheckinModalProps) {
   const { t } = useTranslation();
-  useEscClose(true, onClose);
   const [accountStates, setAccountStates] = useState<Record<string, AccountCheckinState>>({});
   const [checkAllLoading, setCheckAllLoading] = useState(false);
   const [refreshLoading, setRefreshLoading] = useState(false);
@@ -228,9 +227,9 @@ export function QoderCheckinModal({
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content checkin-modal" onClick={(event) => event.stopPropagation()}>
+      <DialogSurface onDismiss={onClose} aria-labelledby="qoder-checkin-title" className="modal-content checkin-modal" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
-          <h2>
+          <h2 id="qoder-checkin-title">
             <CalendarCheck size={20} /> {t('workbuddy.checkin.modalTitle', '每日签到')} -{' '}
             {platformLabel}
           </h2>
@@ -300,7 +299,6 @@ export function QoderCheckinModal({
               {accounts.map((account) => {
                 const state = accountStates[account.id] || emptyAccountState();
                 const displayEmail = getQoderAccountDisplayEmail(account);
-                const { label: plan, className: planClass } = getQoderPlanPresentation(account);
                 const uiState = state.uiState;
 
                 return (
@@ -310,16 +308,7 @@ export function QoderCheckinModal({
                       uiState === 'inactive' ? 'inactive' : ''
                     }`}
                   >
-                    <div className="checkin-account-info">
-                      <div className="checkin-account-name-row">
-                        <span className="checkin-account-name" title={displayEmail}>
-                          {displayEmail}
-                        </span>
-                        <span className={`tier-badge account-picker-plan raw-value ${planClass}`} title={plan}>
-                          {plan}
-                        </span>
-                      </div>
-                    </div>
+                    <CheckinAccountIdentity platform="qoder_cn" account={account} name={displayEmail} />
 
                     <div className="checkin-account-status">
                       {uiState === 'loading' && (
@@ -367,18 +356,13 @@ export function QoderCheckinModal({
 
                     <div className="checkin-account-action">
                       {state.checkingIn ? (
-                        <button className="btn btn-primary btn-sm" disabled>
+                        <button className="btn btn-secondary btn-sm" disabled>
                           <Loader2 size={14} className="animate-spin" />
                           {t('workbuddy.checkin.button.loading', '签到中...')}
                         </button>
-                      ) : uiState === 'claimed' ? (
-                        <button className="btn btn-ghost btn-sm" disabled>
-                          <CheckCircle size={14} />
-                          {t('workbuddy.checkin.claimed', '已领取')}
-                        </button>
                       ) : uiState === 'available' ? (
                         <button
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-secondary btn-sm"
                           onClick={() => void handleCheck(account.id)}
                         >
                           <Gift size={14} />
@@ -392,12 +376,7 @@ export function QoderCheckinModal({
                           <RefreshCw size={14} />
                           {t('workbuddy.checkin.retry', '重试')}
                         </button>
-                      ) : (
-                        <button className="btn btn-ghost btn-sm" disabled>
-                          <Ban size={14} />
-                          {t('workbuddy.checkin.inactive', '不可用')}
-                        </button>
-                      )}
+                      ) : null}
                     </div>
 
                     {state.error && uiState !== 'claimed' && (
@@ -417,7 +396,7 @@ export function QoderCheckinModal({
             {t('common.close', '关闭')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

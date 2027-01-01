@@ -118,6 +118,12 @@ pub struct DesktopAccountUsage {
 
 #[tauri::command]
 pub async fn antigravity_legacy_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("antigravity_legacy", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::antigravity_legacy_instance::load_instance_store()?;
     let default_settings = store.default_settings.clone();
     let process_entries = modules::process::collect_antigravity_legacy_process_entries();

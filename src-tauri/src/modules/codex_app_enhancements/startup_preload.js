@@ -93,7 +93,8 @@
       }
     }
     if (root.__cockpitEnhancements?.nativePredictions === true
-      && (root.__cockpitEnhancements?.apiKeyAuthVerified === true || root.__cockpitEnhancements?.apiService === true)) {
+      && (root.__cockpitEnhancements?.apiKeyAuthVerified === true || root.__cockpitEnhancements?.apiService === true
+        || root.__cockpitEnhancements?.sshPredictions === true)) {
       try {
         const prediction = fast.preparePredictionGraphSync(initial.patchedSource, initialUrl, read,
           [{url: initialUrl, source: initialSource}, ...predictionSeeds]);

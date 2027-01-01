@@ -1,0 +1,32 @@
+.refresh-settings:is(.settings-row,.qs-section) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+.refresh-settings .refresh-settings-toggle { max-width: 100%; gap: 6px; white-space: normal; }
+.refresh-settings .refresh-settings-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.refresh-settings .refresh-settings-list {
+  grid-column: 1/-1; min-width: 0;
+  max-height: min(310px,45vh); overflow: auto;
+  border-top: 1px solid var(--border-light);
+  overscroll-behavior: contain;
+}
+.refresh-settings .refresh-settings-item {
+  display: grid; align-items: center;
+  grid-template-columns: minmax(0,1fr) minmax(112px, 148px);
+  min-width: 0; gap: 10px; padding: 6px 0;
+}
+.refresh-settings .refresh-settings-item + .refresh-settings-item { border-block-start: 1px solid var(--border-light); }
+.refresh-settings .refresh-settings-account { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.refresh-settings .refresh-settings-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.refresh-settings .refresh-settings-item :is(.settings-inline-input,.qs-inline-input,.single-select-dropdown,.single-select-dropdown-trigger) {
+  min-width: 0; width: 100%; max-width: 100%;
+}
+.refresh-settings-error { color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .refresh-settings:is(.settings-row,.qs-section) { grid-template-columns: minmax(0,1fr); justify-items: start; }
+  .refresh-settings .refresh-settings-list { width: 100%; }
+  .refresh-settings .refresh-settings-item { gap: 6px; grid-template-columns: minmax(0,1fr) 108px; }
+}

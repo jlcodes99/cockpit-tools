@@ -247,8 +247,46 @@ pub(crate) fn list_after_cli_index_batches<T>(
     }
 }
 
+/// Validate an account ID before using it as a `<id>.json` filename component.
+pub(crate) fn validate_account_id(account_id: &str) -> Result<&str, String> {
+    if account_id.is_empty()
+        || account_id == "."
+        || account_id == ".."
+        || account_id.contains('/')
+        || account_id.contains('\\')
+        || account_id.contains(':')
+        || account_id.contains('\0')
+    {
+        return Err("INVALID_ACCOUNT_ID".to_string());
+    }
+    Ok(account_id)
+}
+
+pub(crate) fn validate_account_ids(ids: &[String]) -> Result<(), String> {
+    for id in ids {
+        validate_account_id(id)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod account_id_validation_tests {
+    use super::validate_account_id;
+
+    #[test]
+    fn rejects_invalid_or_escaping_account_ids_and_accepts_normal_ids() {
+        for id in ["acct_123-abc.def", "legacy..name"] {
+            assert_eq!(validate_account_id(id).unwrap(), id);
+        }
+        for bad in ["", ".", "..", "a/b", "a\\b", "../config", "D:config", "a\0b"] {
+            assert!(validate_account_id(bad).is_err(), "expected rejection for {bad:?}");
+        }
+    }
+}
+
 /// 加载账号数据
 pub fn load_account(account_id: &str) -> Result<Account, String> {
+    let account_id = validate_account_id(account_id)?;
     let accounts_dir = get_accounts_dir()?;
     let account_path = accounts_dir.join(format!("{}.json", account_id));
 
@@ -312,7 +350,7 @@ pub(crate) fn storage_value(account: &Account) -> Result<serde_json::Value, Stri
 /// 保存账号数据
 pub fn save_account(account: &Account) -> Result<(), String> {
     let accounts_dir = get_accounts_dir()?;
-    let account_path = accounts_dir.join(format!("{}.json", account.id));
+    let account_path = accounts_dir.join(format!("{}.json", validate_account_id(&account.id)?));
     let persisted = storage_value(account)?;
 
     crate::modules::secure_account_storage::write_account_file_preserving_fields(
@@ -597,6 +635,7 @@ pub fn upsert_account(
 
 /// 删除账号
 pub fn delete_account(account_id: &str) -> Result<(), String> {
+    let account_id = validate_account_id(account_id)?;
     let _lock = lock_account_index()?;
     let mut index = load_account_index_locked()?;
 
@@ -625,6 +664,7 @@ pub fn delete_account(account_id: &str) -> Result<(), String> {
 
 /// 批量删除账号
 pub fn delete_accounts(account_ids: &[String]) -> Result<(), String> {
+    validate_account_ids(account_ids)?;
     let _lock = lock_account_index()?;
     let mut index = load_account_index_locked()?;
 

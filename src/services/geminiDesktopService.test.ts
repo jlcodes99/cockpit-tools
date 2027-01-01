@@ -49,7 +49,7 @@ for (const [platform, userAgent, available] of [
       const { isMainWindowNavigablePage } = await import('./src/types/navigation.ts');
       const { PROXY_ACCOUNT_PLATFORMS } = await import('./src/utils/proxyManagementNavigation.ts');
       const { resolvePlatformIdFromPage } = await import('./src/utils/accountSyncEvents.ts');
-      const { resolveClassicPlatformSections } = await import('./src/utils/sideNavPlatformEntries.ts');
+      const { partitionWorkspaceCatalog } = await import('./src/components/workspace/workspaceNavigation.ts');
       const { useGeminiAccountStore } = await import('./src/stores/useGeminiAccountStore.ts');
       const id = 'gemini_desktop';
       const available = ${available};
@@ -60,14 +60,10 @@ for (const [platform, userAgent, available] of [
       assert.equal(PROXY_ACCOUNT_PLATFORMS.includes(id), available);
       assert.equal(useGeminiAccountStore.getState().accounts.length, available ? 1 : 0);
       assert.equal(useGeminiAccountStore.getState().currentAccountId, available ? 'cached-account' : null);
-      const existing = { sidebar: ['antigravity', 'codex'], more: [id, 'zed'] };
-      const sections = resolveClassicPlatformSections(MENU_VISIBLE_PLATFORM_IDS, new Set(), existing);
-      assert.deepEqual(sections.sidebar, existing.sidebar);
-      assert.equal(sections.more.includes(id), available);
-      const legacy = resolveClassicPlatformSections(MENU_VISIBLE_PLATFORM_IDS, new Set(), {
-        ...existing, more: ['zed'],
-      });
-      assert.equal(legacy.more.includes(id), available);
+      const entries = MENU_VISIBLE_PLATFORM_IDS.map(id => ({ id }));
+      const sections = partitionWorkspaceCatalog(entries, ['antigravity', 'codex']);
+      assert.deepEqual(sections.pinned.map(item => item.id), ['antigravity', 'codex']);
+      assert.equal(sections.others.some(entry => entry.id === id), available);
     `], { stdio: 'pipe' });
   });
 }

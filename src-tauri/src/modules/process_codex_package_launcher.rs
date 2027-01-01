@@ -1,8 +1,11 @@
 //! Early, windowless package launcher. It never initializes Tauri or account data.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
+
+#[path = "process_codex_package_spawn.rs"]
+mod package_spawn;
 
 pub const HELPER_ARG: &str = "--cockpit-codex-package-launch";
 pub const PAYLOAD_ENV: &str = "COCKPIT_CODEX_PACKAGE_LAUNCH_PAYLOAD";
@@ -124,10 +127,6 @@ impl LaunchRequest {
             }
         }
         command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        command
     }
 
     fn reply(&self, reply: LaunchReply) -> std::io::Result<()> {
@@ -220,9 +219,9 @@ fn launch(request: &LaunchRequest) -> LaunchReply {
             helper_has_console,
         };
     }
-    match request.child_command().spawn() {
-        Ok(child) => LaunchReply::Spawned {
-            pid: child.id(),
+    match package_spawn::spawn_client(&request.child_command()) {
+        Ok(pid) => LaunchReply::Spawned {
+            pid,
             validation_us,
             helper_has_console,
         },

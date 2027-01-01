@@ -1,8 +1,8 @@
+import { DialogSurface } from './DialogFrame';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { FolderOpen, X } from 'lucide-react';
-import { useEscClose } from '../hooks/useEscClose';
 
 export interface FileCorruptedError {
   error_type: 'file_corrupted';
@@ -52,14 +52,11 @@ export function FileCorruptedModal({ error, onClose }: FileCorruptedModalProps) 
   const { t } = useTranslation();
   const [actionError, setActionError] = useState<string | null>(null);
 
-  useEscClose(true, onClose);
 
   const handleOpenFolder = async () => {
     try {
       setActionError(null);
-      // 获取文件所在目录
-      const folderPath = error.file_path.substring(0, error.file_path.lastIndexOf('/'));
-      await invoke('open_folder', { path: folderPath });
+      await invoke('open_data_folder');
     } catch (e) {
       console.error('Failed to open folder:', e);
       setActionError(
@@ -73,13 +70,13 @@ export function FileCorruptedModal({ error, onClose }: FileCorruptedModalProps) 
 
   return (
     <div className="modal-overlay">
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+      <DialogSurface onDismiss={onClose} aria-labelledby="file-corrupted-title" className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
         <div className="modal-header">
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <h2 id="file-corrupted-title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span>⚠️</span>
             {t('error.fileCorrupted.title', '文件读取失败')}
           </h2>
-          <button className="modal-close" onClick={onClose}><X size={20} /></button>
+          <button aria-label={t('common.close')} className="modal-close" onClick={onClose}><X size={20} /></button>
         </div>
 
         <div className="modal-body">
@@ -133,7 +130,7 @@ export function FileCorruptedModal({ error, onClose }: FileCorruptedModalProps) 
             {t('common.close', '关闭')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

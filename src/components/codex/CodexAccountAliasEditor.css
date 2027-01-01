@@ -7,12 +7,21 @@
   container-type: inline-size;
 }
 
-.codex-alias-toolbar > span {
+.codex-instance-signin {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.codex-instance-signin strong {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .codex-alias-editor {

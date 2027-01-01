@@ -1,0 +1,46 @@
+.codex-wakeup-sessions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.codex-wakeup-session-owner, .codex-wakeup-session-chosen, .codex-wakeup-session-search {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  align-items: center;
+}
+.codex-wakeup-session-owner strong, .codex-wakeup-sessions .btn > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.codex-wakeup-session-chosen { flex-wrap: wrap; max-height: 106px; overflow-y: auto; }
+.codex-wakeup-session-chosen .btn { max-width: 100%; min-width: 0; font-size: 12px; }
+.codex-wakeup-sessions .btn :is(svg, small) { flex: none; }
+.codex-wakeup-session-search input.wakeup-input { width: 0; min-width: 0; flex: 1; height: 34px; }
+.codex-wakeup-session-search .btn { height: 34px; }
+.codex-wakeup-session-list {
+  max-height: min(27vh, 220px);
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.codex-wakeup-session-list .btn {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  border-color: transparent;
+  background: var(--bg-secondary);
+  padding: 6px 8px;
+}
+.codex-wakeup-session-list .btn:hover:not(:disabled) { background: var(--bg-hover); }
+.codex-wakeup-session-list .btn[aria-pressed="false"] svg { visibility: hidden; }
+.codex-wakeup-session-list .btn[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--bg-secondary));
+}
+.codex-wakeup-session-list small { margin-left: auto; color: var(--text-secondary); }

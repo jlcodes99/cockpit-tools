@@ -1,0 +1,58 @@
+.codex-service-details-heading { display: flex; align-items: baseline; min-width: 0; gap: 12px; }
+.codex-service-details-heading > h2 { flex: none; }
+.codex-service-details-heading > span { color: var(--ws-quiet); font-size: 14px; }
+.codex-service-details .cockpit-api-connection-card {
+  min-width: 0; padding: 0; gap: 8px; background: transparent; border: 0;
+}
+.codex-service-details .cockpit-api-connection-row {
+  grid-template-columns: minmax(60px, max-content) minmax(0, 1fr) auto;
+}
+.codex-service-details .cockpit-api-connection-row code {
+  border-color: transparent; border-radius: var(--radius-sm); background: var(--ws-ground);
+  padding: 8px 10px;
+}
+.codex-service-details .cockpit-api-connection-row > span { color: var(--ws-quiet); grid-column: auto; }
+.codex-service-details .openai-official-usage.detailed {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 6px 10px;
+  background: transparent; text-align: start;
+  margin: 8px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--ws-edge); border-radius: 0;
+}
+.codex-service-details .openai-official-usage-label,
+.codex-service-details .codex-service-fields h3 {
+  margin: 0; color: var(--text-primary); font-size: 14px; font-weight: 600;
+}
+.codex-service-details .openai-usage-actions { grid-column: 2; grid-row: 1; margin: 0; }
+.codex-service-details .openai-usage-actions .btn { font-size: 12px; min-height: 30px; }
+.codex-service-details .openai-official-usage-note {
+  grid-column: 1/-1; margin: 0; color: var(--ws-quiet); font-size: 12px; line-height: 1.6; text-align: start;
+}
+.codex-service-details .openai-official-usage .codex-daily-usage-grid,
+.codex-service-details .codex-service-detail-totals {
+  display: grid; grid-column: 1/-1; gap: 8px;
+  grid-template-columns: repeat(auto-fit,minmax(min(132px,100%),1fr));
+  min-width: 0; padding: 10px; margin: 4px 0; background: var(--ws-ground); border-radius: var(--radius-sm);
+}
+.codex-service-details .codex-service-detail-totals { margin-top: 16px; }
+.codex-service-details .openai-official-usage .codex-daily-usage-grid > div,
+.codex-service-details .codex-service-detail-totals > div {
+  display: grid; gap: 4px; padding: 0 4px; align-content: start; min-width: 0;
+  background: transparent; border: 0; text-align: start;
+}
+.codex-service-details :is(.codex-daily-usage-grid,.codex-service-detail-totals) :is(span,small) {
+  font-size: 12px; color: var(--ws-quiet); overflow-wrap: anywhere;
+}
+.codex-service-details :is(.codex-daily-usage-grid,.codex-service-detail-totals) strong {
+  font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.codex-service-details .codex-service-fields { margin-top: 18px; border-top: 1px solid var(--ws-edge); padding-top: 14px; }
+.codex-service-fields dl { margin: 8px 0 0; display: grid; font-size: 13px; line-height: 1.5; }
+.codex-service-fields dl > div {
+  display: grid; grid-template-columns: minmax(108px, 27%) minmax(0,1fr);
+  align-items: baseline; gap: 16px; padding: 8px 0; overflow-wrap: anywhere;
+}
+.codex-service-fields dl > div + div { border-top: 1px solid var(--ws-edge); }
+.codex-service-fields dt { color: var(--ws-quiet); }
+.codex-service-fields dd { margin: 0; font-weight: 550; color: var(--text-primary); }
+.codex-service-details .modal-footer { gap: 8px; flex-wrap: wrap; }
+.codex-service-details .modal-footer .btn { min-height: var(--ws-control); font-size: 13px; white-space: normal; }

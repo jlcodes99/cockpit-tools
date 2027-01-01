@@ -8,6 +8,8 @@ import type { UsePlatformAccountGroupsReturn } from '../hooks/usePlatformAccount
 export interface AccountSelectionToolbarProps {
   selectedCount: number;
   allSelected: boolean;
+  /** Present only when the action includes matches across all pages. */
+  filteredCount?: number;
   /** Whether any account covered by onToggleSelectAll is selected. */
   hasSelectedInScope: boolean;
   disabled?: boolean;
@@ -23,11 +25,13 @@ export interface AccountSelectionToolbarProps {
   accounts?: Array<{ id: string; [key: string]: any }>;
   /** 当前选中的账号 ID 列表，用于加入/移出分组 */
   selectedIds?: string[];
+  comparison?: ReactNode;
 }
 
 export function AccountSelectionToolbar({
   selectedCount,
   allSelected,
+  filteredCount,
   hasSelectedInScope,
   disabled = false,
   onToggleSelectAll,
@@ -38,8 +42,12 @@ export function AccountSelectionToolbar({
   grouping,
   accounts,
   selectedIds,
+  comparison,
 }: AccountSelectionToolbarProps) {
   const { t } = useTranslation();
+  const selectLabel = filteredCount === undefined
+    ? t('common.selectPage')
+    : t('messages.selectAllFilteredAccounts', { count: filteredCount });
   const hasSelection = selectedCount > 0;
   const partiallySelected = !disabled && !allSelected && hasSelectedInScope;
 
@@ -88,17 +96,18 @@ export function AccountSelectionToolbar({
     <>
       <div className={`codex-overview-selection-bar account-selection-toolbar ${middleContent ? 'has-middle' : ''}`}>
         <div className="codex-overview-selection-left">
-          <label className="codex-overview-select-all">
+          <label className="codex-overview-select-all" title={selectLabel}>
             <input
               type="checkbox"
               ref={(input) => {
                 if (input) input.indeterminate = partiallySelected;
               }}
+              aria-label={selectLabel}
               checked={allSelected}
               disabled={disabled}
               onChange={onToggleSelectAll}
             />
-            <span>{t('common.selectAll', '全选')}</span>
+            <span>{filteredCount === undefined ? selectLabel : t('common.selectAll')}</span>
           </label>
           {hasSelection && (
             <>
@@ -128,6 +137,7 @@ export function AccountSelectionToolbar({
         )}
       </div>
 
+      {comparison}
       {grouping && (
         <>
           <AccountGroupModal

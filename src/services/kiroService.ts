@@ -1,5 +1,7 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { KiroAccount } from '../types/kiro';
+import type { AccountRefreshSummary } from '../utils/accountRefreshBatch';
 import i18n from '../i18n';
 import { formatKiroImportError } from './kiroImportErrors';
 
@@ -43,22 +45,32 @@ export async function importKiroFromLocal(): Promise<KiroAccount[]> {
 }
 
 /** 导出 Kiro 账号 */
-export async function exportKiroAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_kiro_accounts', { accountIds });
-}
+export const exportKiroAccounts = accountExporter('export_kiro_accounts');
 
 /** 刷新单个账号 token/usage */
+function refreshIssue(message: string) {
+  if (message === 'KIRO_ACCOUNT_UNREADABLE') return i18n.t('common.shared.accountUnreadable');
+  const http = /^KIRO_(?:USAGE|EXTERNAL_IDP_REFRESH)_HTTP:(\d+)$/.exec(message);
+  return http ? `HTTP ${http[1]}` : formatKiroImportError(message, i18n.t.bind(i18n));
+}
+
 export async function refreshKiroToken(accountId: string): Promise<KiroAccount> {
   try {
-    return await invoke('refresh_kiro_token', { accountId });
+    const account = await invoke<KiroAccount>('refresh_kiro_token', { accountId });
+    // Keep the HTTP detail for the caller's localized refresh-failure message.
+    const usageError = account.quota_query_last_error?.trim();
+    if (usageError) throw new Error(usageError);
+    return account;
   } catch (error) {
-    throw new Error(formatKiroImportError(error instanceof Error ? error.message : String(error), i18n.t.bind(i18n)));
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(refreshIssue(message));
   }
 }
 
-/** 刷新全部账号 token/usage */
-export async function refreshAllKiroTokens(): Promise<number> {
-  return await invoke('refresh_all_kiro_tokens');
+export async function refreshAllKiroTokens(): Promise<AccountRefreshSummary> {
+  const result = await invoke<AccountRefreshSummary>('refresh_all_kiro_quotas');
+  if (!result.firstError) return result;
+  return { ...result, firstError: refreshIssue(result.firstError) };
 }
 
 export function openKiroOfficialLogin(): Promise<void> {

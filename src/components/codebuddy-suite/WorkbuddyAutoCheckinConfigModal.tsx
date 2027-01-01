@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { AutoCheckinLogHeader } from './AutoCheckinLogHeader';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../../hooks/useLocalHistory';
 import {
@@ -9,13 +10,10 @@ import {
   History,
   Trash2,
   Play,
-  CheckCircle,
-  XCircle,
   Loader2,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
-import { useEscClose } from '../../hooks/useEscClose';
+import { useEscCloseTopmost } from '../../hooks/useEscClose';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import {
   WorkbuddyAutoCheckinConfig,
   WorkbuddyAutoCheckinLogRecord,
@@ -26,6 +24,12 @@ import {
   runWorkbuddyAutoCheckinCycleIfNeeded,
   WORKBUDDY_AUTO_CHECKIN_LOGS_CHANGED_EVENT,
 } from '../../services/workbuddyAutoCheckinService';
+import { Switch } from '../ui/Switch';
+import {
+  isPrivacyModeEnabledByDefault,
+  maskSensitiveValue,
+  PRIVACY_MODE_CHANGED_EVENT,
+} from '../../utils/privacy';
 
 export interface AutoCheckinConfigModalService {
   getLogsAsync: (
@@ -61,7 +65,9 @@ export function WorkbuddyAutoCheckinConfigModal({
   service,
 }: WorkbuddyAutoCheckinConfigModalProps) {
   const { t } = useTranslation();
-  useEscClose(true, onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscCloseTopmost(true, onClose, dialogRef);
+  useModalFocusTrap(dialogRef, true);
   const activeService = service ?? WORKBUDDY_CONFIG_MODAL_SERVICE;
 
   const [activeTab, setActiveTab] = useState<'settings' | 'history'>('settings');
@@ -78,6 +84,13 @@ export function WorkbuddyAutoCheckinConfigModal({
     activeService.stageLegacyLogs,
   );
   const [saving, setSaving] = useState(false);
+  const [privacyMode, setPrivacyMode] = useState(isPrivacyModeEnabledByDefault);
+
+  useEffect(() => {
+    const syncPrivacy = () => setPrivacyMode(isPrivacyModeEnabledByDefault());
+    window.addEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+    return () => window.removeEventListener(PRIVACY_MODE_CHANGED_EVENT, syncPrivacy);
+  }, []);
   const [manualTesting, setManualTesting] = useState(false);
   const [expandedLogIds, setExpandedLogIds] = useState<Record<string, boolean>>({});
 
@@ -162,22 +175,21 @@ export function WorkbuddyAutoCheckinConfigModal({
     }));
   };
 
-  const formatDuration = (ms: number): string => {
-    if (ms < 1000) {
-      return `${ms} 毫秒`;
-    }
-    return `${(ms / 1000).toFixed(2)} 秒`;
-  };
-
   return (
     <div className="modal-overlay auto-checkin-config-overlay">
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('common.shared.checkin.tabSettings')}
+        tabIndex={-1}
         className="modal-content auto-checkin-config-modal"
       >
         <div className="modal-header auto-checkin-modal-header">
           <div className="auto-checkin-tabs-nav">
             <button
               className={`auto-checkin-tab-item ${activeTab === 'settings' ? 'active' : ''}`}
+              aria-current={activeTab === 'settings' ? 'page' : undefined}
               onClick={() => setActiveTab('settings')}
             >
               <Settings size={14} />
@@ -185,6 +197,7 @@ export function WorkbuddyAutoCheckinConfigModal({
             </button>
             <button
               className={`auto-checkin-tab-item ${activeTab === 'history' ? 'active' : ''}`}
+              aria-current={activeTab === 'history' ? 'page' : undefined}
               onClick={() => setActiveTab('history')}
             >
               <History size={14} />
@@ -193,7 +206,7 @@ export function WorkbuddyAutoCheckinConfigModal({
             </button>
           </div>
 
-          <button className="modal-close" onClick={onClose}>
+          <button aria-label={t('common.close')} className="modal-close" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -213,14 +226,7 @@ export function WorkbuddyAutoCheckinConfigModal({
                     )}
                   </span>
                 </div>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)}
-                  />
-                  <span className="slider round"></span>
-                </label>
+                <Switch checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
               </div>
 
               <div className={`config-form-section ${!enabled ? 'disabled' : ''}`}>
@@ -330,52 +336,24 @@ export function WorkbuddyAutoCheckinConfigModal({
                 <div className="auto-checkin-history-list">
                   {logs.map((log) => {
                     const isExpanded = !!expandedLogIds[log.id];
-                    const isSuccess = log.status === 'success';
-                    const isPartial = log.status === 'partial';
 
                     return (
                       <div key={log.id} className="history-log-item">
-                        <div className="history-log-header" onClick={() => toggleExpand(log.id)}>
-                          <div className="history-log-main-info">
-                            <span className="log-timestamp">{log.timestamp}</span>
-                            <span className="log-duration-badge" title="累计签到耗时">
-                              <Clock size={11} />
-                              {formatDuration(log.durationMs)}
-                            </span>
-                          </div>
-
-                          <div className="history-log-meta">
-                            <span
-                              className={`log-status-badge ${
-                                isSuccess ? 'success' : isPartial ? 'partial' : 'failed'
-                              }`}
-                            >
-                              {isSuccess ? (
-                                <CheckCircle size={12} />
-                              ) : (
-                                <XCircle size={12} />
-                              )}
-                              {isSuccess
-                                ? `成功 (${log.successCount + log.alreadyCheckedCount}/${log.totalAccounts})`
-                                : isPartial
-                                  ? `部分成功 (${log.successCount + log.alreadyCheckedCount}/${log.totalAccounts})`
-                                  : `未完成`}
-                            </span>
-                            {log.details && log.details.length > 0 && (
-                              <button className="btn-icon-toggle">
-                                {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                        <AutoCheckinLogHeader
+                          log={log}
+                          expanded={isExpanded}
+                          onToggle={() => toggleExpand(log.id)}
+                        />
 
                         {isExpanded && log.details && log.details.length > 0 && (
                           <div className="history-log-details">
-                            {log.details.map((item, idx) => (
+                            {log.details.map((item, idx) => {
+                              const maskedEmail = maskSensitiveValue(item.email, privacyMode);
+                              return (
                               <div key={idx} className="log-detail-row">
                                 <div className="detail-account-info">
-                                  <span className="detail-account" title={item.email}>
-                                    {item.email}
+                                  <span className="detail-account" title={maskedEmail}>
+                                    {maskedEmail}
                                   </span>
                                   {item.time && <span className="detail-time">{item.time}</span>}
                                 </div>
@@ -387,13 +365,14 @@ export function WorkbuddyAutoCheckinConfigModal({
                                   }`}
                                 >
                                   {item.status === 'success'
-                                    ? `签到成功 ${item.credit ? `(+${item.credit})` : ''}`
+                                    ? `${t('common.shared.checkin.detailSuccess')}${item.credit ? ` (+${item.credit})` : ''}`
                                     : item.status === 'already_checked'
-                                      ? '今日已领'
-                                      : item.message || '签到异常'}
+                                      ? t('common.shared.checkin.detailAlreadyClaimed')
+                                      : item.message || t('common.shared.checkin.detailError')}
                                 </span>
                               </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>

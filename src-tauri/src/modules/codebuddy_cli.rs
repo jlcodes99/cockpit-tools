@@ -28,7 +28,7 @@ pub(crate) enum Region {
 }
 
 impl Region {
-    fn account_dir(self) -> &'static str {
+    pub(super) fn account_dir(self) -> &'static str {
         match self {
             Self::International => "codebuddy_accounts",
             Self::China => "codebuddy_cn_accounts",

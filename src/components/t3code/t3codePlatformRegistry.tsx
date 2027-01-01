@@ -60,7 +60,7 @@ export const T3CODE_PLATFORM_SPECS: readonly T3codePlatformSpec[] = [
   },
   {
     driver: 'codebuddy_cn',
-    label: 'CodeBuddy CN',
+    label: 'WorkBuddy Code CN',
     platformId: 'codebuddy_cn',
     navPage: 'codebuddy-cn',
     getAccounts: (workspace) => workspace?.extraAccounts?.codebuddy_cn ?? [],

@@ -129,15 +129,6 @@ pub fn touch_last_used(account_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn delete_account_file(account_id: &str) -> Result<(), String> {
-    let path = resolve_account_file_path(account_id)?;
-    if path.exists() {
-        crate::modules::atomic_write::remove_file_locked(&path)
-            .map_err(|e| format!("删除账号文件失败: {}", e))?;
-    }
-    Ok(())
-}
-
 fn load_account_index_checked() -> Result<CodebuddyAccountIndex, String> {
     crate::modules::provider_account_index::checked(
         &get_accounts_index_path()?,
@@ -554,36 +545,28 @@ pub async fn refresh_all_tokens(
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
-    let _lock = CODEBUDDY_ACCOUNT_INDEX_LOCK
-        .lock()
-        .map_err(|_| "获取 CodeBuddy 账号锁失败".to_string())?;
-    let _writer = index_store()?.lock_writes()?;
-    let mut index = load_account_index_checked()?;
-    index.accounts.retain(|item| item.id != account_id);
-    index.identity_revision = index.identity_revision.wrapping_add(1);
-    index.identity_maintenance_version = 0;
-    save_account_index(&index)?;
-    delete_account_file(account_id)?;
-    // Only clear the pointer when the deleted account is the exact one the
-    // pointer selected (region + id). Deleting the *other* region's current
-    // account must not disturb the user's terminal-follow selection.
-    if crate::modules::codebuddy_terminal_follow::pointer_points_to(
-        crate::modules::codebuddy_cli::Region::International,
-        account_id,
-    ) {
-        let _ = crate::modules::codebuddy_terminal_follow::sync_current_account(
-            crate::modules::codebuddy_cli::Region::International,
-            None,
-        );
-    }
-    Ok(())
+    remove_accounts(&[account_id.to_string()])
 }
 
 pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
-    for id in account_ids {
-        remove_account(id)?;
-    }
-    Ok(())
+    let account_ids = account_ids
+        .iter()
+        .map(|id| normalize_account_id(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    crate::modules::provider_account_deletion::remove(
+        &CODEBUDDY_ACCOUNT_INDEX_LOCK,
+        index_store()?,
+        &account_ids,
+        |ids| {
+            let mut index = load_account_index_checked()?;
+            index
+                .accounts
+                .retain(|item| !ids.contains(item.id.as_str()));
+            index.identity_revision = index.identity_revision.wrapping_add(1);
+            index.identity_maintenance_version = 0;
+            Ok(index)
+        },
+    )
 }
 
 pub fn update_account_tags(
@@ -700,12 +683,12 @@ fn payload_from_import_value(raw: Value) -> Result<CodebuddyOAuthCompletePayload
     })
 }
 
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<CodebuddyAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account(id))
-        .collect();
-    serde_json::to_string_pretty(&accounts).map_err(|e| format!("导出失败: {}", e))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account, |account| {
+        (&account.id, true)
+    })
 }
 
 pub fn get_default_codebuddy_data_dir() -> Option<PathBuf> {

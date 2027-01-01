@@ -67,9 +67,17 @@ fn resolve_running_pid(last_pid: Option<u32>, user_data_dir: Option<&str>) -> Op
     modules::process::resolve_workbuddy_pid(last_pid, user_data_dir)
 }
 
-async fn close_workbuddy_instance(user_data_dir: &str) -> Result<(), String> {
+async fn close_workbuddy_instance(user_data_dir: &str, next_account: Option<&str>) -> Result<(), String> {
     let user_data_dir = user_data_dir.to_string();
+    let next_account = next_account.map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned);
     tauri::async_runtime::spawn_blocking(move || {
+        // A known revoked target must not close a working desktop. The login
+        // transaction reads it again immediately before writing the profile.
+        if let Some(id) = next_account {
+            let account = modules::workbuddy_account::load_account(&id)
+                .ok_or_else(|| format!("绑定账号不存在: {id}"))?;
+            modules::workbuddy_account::ensure_switch_credentials_usable(&account)?;
+        }
         modules::process::close_workbuddy_instances(&[user_data_dir], 20)
     })
     .await
@@ -84,17 +92,28 @@ pub async fn workbuddy_get_instance_defaults() -> Result<modules::instance::Inst
 
 #[tauri::command]
 pub async fn workbuddy_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("workbuddy", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::workbuddy_instance::load_instance_store()?;
     let default_dir = modules::workbuddy_instance::get_default_workbuddy_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();
 
     let default_settings = store.default_settings.clone();
+    let entries = modules::process::collect_workbuddy_process_entries();
 
     let mut result: Vec<InstanceProfileView> = store
         .instances
         .into_iter()
         .map(|instance| {
-            let running_pid = resolve_running_pid(instance.last_pid, Some(&instance.user_data_dir));
+            let running_pid = modules::process::resolve_workbuddy_pid_from_entries(
+                instance.last_pid,
+                Some(&instance.user_data_dir),
+                &entries,
+            );
             let running = running_pid.is_some();
             let initialized = is_profile_initialized(&instance.user_data_dir);
             let mut view = InstanceProfileView::from_profile(instance, running, initialized);
@@ -103,7 +122,11 @@ pub async fn workbuddy_list_instances() -> Result<Vec<InstanceProfileView>, Stri
         })
         .collect();
 
-    let default_pid = resolve_running_pid(default_settings.last_pid, None);
+    let default_pid = modules::process::resolve_workbuddy_pid_from_entries(
+        default_settings.last_pid,
+        None,
+        &entries,
+    );
     result.push(InstanceProfileView {
         id: DEFAULT_INSTANCE_ID.to_string(),
         name: String::new(),
@@ -231,7 +254,7 @@ pub(super) async fn start_workbuddy_instance_with_account(
             .map(str::to_owned)
             .or(default_settings.bind_account_id);
 
-        close_workbuddy_instance(&default_dir_str).await?;
+        close_workbuddy_instance(&default_dir_str, bind_account_id.as_deref()).await?;
         let _ = modules::workbuddy_instance::update_default_pid(None)?;
 
         inject_bound_account_for_instance_start(&default_dir_str, bind_account_id.as_deref())
@@ -269,7 +292,7 @@ pub(super) async fn start_workbuddy_instance_with_account(
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
 
-    close_workbuddy_instance(&instance.user_data_dir).await?;
+    close_workbuddy_instance(&instance.user_data_dir, instance.bind_account_id.as_deref()).await?;
     let _ = modules::workbuddy_instance::update_instance_pid(&instance.id, None)?;
 
     inject_bound_account_for_instance_start(
@@ -302,7 +325,7 @@ pub async fn workbuddy_stop_instance(instance_id: String) -> Result<InstanceProf
         let default_dir = modules::workbuddy_instance::get_default_workbuddy_user_data_dir()?;
         let default_dir_str = default_dir.to_string_lossy().to_string();
         let default_settings = modules::workbuddy_instance::load_default_settings()?;
-        close_workbuddy_instance(&default_dir_str).await?;
+        close_workbuddy_instance(&default_dir_str, None).await?;
         let _ = modules::workbuddy_instance::update_default_pid(None)?;
         return Ok(InstanceProfileView {
             id: DEFAULT_INSTANCE_ID.to_string(),
@@ -328,7 +351,7 @@ pub async fn workbuddy_stop_instance(instance_id: String) -> Result<InstanceProf
         .find(|item| item.id == instance_id)
         .ok_or("实例不存在")?;
 
-    close_workbuddy_instance(&instance.user_data_dir).await?;
+    close_workbuddy_instance(&instance.user_data_dir, None).await?;
     let updated = modules::workbuddy_instance::update_instance_pid(&instance.id, None)?;
     let initialized = is_profile_initialized(&updated.user_data_dir);
     Ok(InstanceProfileView::from_profile(

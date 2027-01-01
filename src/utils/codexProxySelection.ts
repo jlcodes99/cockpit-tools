@@ -32,6 +32,23 @@ export function sourceDefaultDraft(source?: ProxyCatalogSource | null): { itemId
     : { itemId: saved.itemId, groupId: proxySelectionGroup(source, saved.itemId, saved.groupId), selections };
 }
 
+/** Never infer a replacement for a missing default, dependency or manual policy. */
+export function singleManualNode(source?: ProxyCatalogSource | null) {
+  if (!source || source.kind !== 'manual' || source.nativeProfile || source.groups.length
+    || source.nodes.length !== 1 || source.error || source.needsRefresh || source.defaultInvalidated) return null;
+  const node = source.nodes[0];
+  if (!node.supported || node.error || node.insecure || node.dialerProxy || !node.id
+    || (source.default && source.default.itemId !== node.id)) return null;
+  return defaultProxySelections(source, node.id) === null ? null : node;
+}
+
+/** Called only when making a new choice, never when restoring a saved binding. */
+export function accountSourceDraft(source?: ProxyCatalogSource) {
+  if (source?.default) return sourceDefaultDraft(source);
+  const node = singleManualNode(source);
+  return node ? { itemId: node.id, groupId: '', selections: {} } : null;
+}
+
 /** A saved root selector exposes its member name without revealing proxy credentials. */
 export function savedRootProxySelections(source: ProxyCatalogSource, saved: CodexAccount['egress_proxy']): ProxyCatalogSelections {
   if (source.nativeProfile && saved?.selections) return { ...saved.selections };

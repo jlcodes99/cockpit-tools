@@ -196,3 +196,26 @@ fn planned_index_repair_does_not_revert_a_newer_title_or_changed_history() {
     assert!(upsert_session_index_entries(&b.data_dir, &plan).is_err());
     assert!(!index.exists());
 }
+
+#[test]
+fn targeted_restore_selects_complete_history_without_merging_forks() {
+    let temp = tempfile::tempdir().unwrap();
+    let short = fixture(temp.path(), "metadata", META, EVENT_MS + 1000);
+    let full = format!("{META}{}\n", json!({"type":"event_msg","payload":{"message":"body"}}));
+    let long = fixture(temp.path(), "full", &full, EVENT_MS);
+    let short = snapshot(&short);
+    let path = snapshot(&long).rollout_path;
+    let compressed = zstd::encode_all(full.as_bytes(), 1).unwrap();
+    fs::write(path.with_extension("jsonl.zst"), compressed).unwrap();
+    fs::remove_file(&path).unwrap();
+    let long = snapshot(&long);
+    for candidates in [vec![short.clone(), long.clone()], vec![long.clone(), short.clone()]] {
+        let selected = select_restore_source(candidates).unwrap();
+        assert_eq!(rollout_snapshot_bytes(&selected).unwrap(), full.as_bytes());
+    }
+    let fork = fixture(temp.path(), "fork", &format!("{META}{}\n", json!({"type":"event_msg","payload":{"message":"different branch"}})), EVENT_MS + 2000);
+    let selected = select_restore_source(vec![long, snapshot(&fork)]).unwrap();
+    assert_eq!(rollout_snapshot_bytes(&selected).unwrap(), full.as_bytes());
+    let ids = HashSet::from(["unrelated".into()]);
+    assert!(load_selected_snapshots(&fork, Some(&ids)).unwrap().is_empty());
+}

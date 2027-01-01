@@ -168,4 +168,9 @@ test("retry classification includes transport disconnects and timeouts", () => {
   }
   assert.equal(isRetryableFailure({ status: null, error: { code: "ETIMEDOUT", message: "timed out" } }), true);
   assert.equal(isRetryableFailure({ status: null, error: { code: "ENOENT", message: "gh not found" } }), false);
+  // Also cover execFileSync-shaped thrown errors (code/message directly on the error object).
+  assert.equal(isRetryableFailure(Object.assign(new Error("timed out"), { code: "ETIMEDOUT" })), true);
+  assert.equal(isRetryableFailure(Object.assign(new Error("reset"), { code: "ECONNRESET" })), true);
+  assert.equal(isRetryableFailure(Object.assign(new Error("gh not found"), { code: "ENOENT" })), false);
+  assert.equal(isRetryableFailure(Object.assign(new Error("HTTP 404: missing"), { code: "ETIMEDOUT" })), false);
 });

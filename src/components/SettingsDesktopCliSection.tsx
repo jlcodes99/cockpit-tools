@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Bot, ChevronDown, Download, Blocks, Cable, Copy, RefreshCw, SquareTerminal } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +18,14 @@ interface CliStatus {
   skillCommand: string | null;
 }
 
+const tools = [
+  { id: 'title', Icon: SquareTerminal },
+  { id: 'aiSetup', Icon: Bot },
+  { id: 'mcpTitle', Icon: Cable },
+  { id: 'skillTitle', Icon: Blocks },
+] as const;
+
+type ToolId = (typeof tools)[number]['id'];
 type CliAction = 'desktop_cli_status' | 'desktop_cli_install' | 'desktop_cli_add_to_path';
 type McpConfigFormat = 'codex' | 'json';
 type ExportAction = 'verify' | McpConfigFormat | 'skill' | 'skillPrompt' | 'mcpPrompt' | 'setupPrompt';
@@ -24,6 +33,7 @@ type ExportAction = 'verify' | McpConfigFormat | 'skill' | 'skillPrompt' | 'mcpP
 export function SettingsDesktopCliSection() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<CliStatus>();
+  const [expanded, setExpanded] = useState<ToolId>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [completed, setCompleted] = useState<ExportAction>();
@@ -92,110 +102,130 @@ export function SettingsDesktopCliSection() {
   const verificationCommand = status?.verificationCommand;
   const canCopyMcp = status?.installed && !status.updateAvailable;
 
-  return (
-    <section className="settings-group settings-desktop-cli" aria-labelledby="settings-desktop-cli-title">
-      <div className="settings-row settings-desktop-cli-summary">
-        <div className="settings-desktop-cli-info">
-          <h3 id="settings-desktop-cli-title" className="row-title">{t('settings.commandLine.title')}</h3>
-          <p className="row-desc">{t('settings.commandLine.description')}</p>
-          <div className="settings-desktop-cli-status" aria-live="polite">
-            {busy && !status && <span>{t('common.loading')}</span>}
-            {status && (
-              <>
-                {!status.installed && <span>{status.bundled ? t('settings.commandLine.notInstalled') : t('settings.commandLine.notBundled')}</span>}
-                {status.installed && (
-                  <span>{status.onPath === true ? t('settings.commandLine.onPath') : status.onPath === false ? t('settings.commandLine.offPath') : t('settings.commandLine.pathUnknown')}</span>
-                )}
-                <span>{status.hostReady ? t('settings.commandLine.hostReady') : t('settings.commandLine.hostUnavailable')}</span>
-              </>
-            )}
+  const pathState = !status?.installed
+    ? t(status?.bundled ? 'settings.commandLine.notInstalled' : 'settings.commandLine.notBundled')
+    : status.onPath === null
+      ? t('settings.commandLine.pathUnknown')
+      : t(status.onPath ? 'settings.commandLine.onPath' : 'settings.commandLine.offPath');
+  const hostState = t(status?.hostReady ? 'settings.commandLine.hostReady' : 'settings.commandLine.hostUnavailable');
+  const summary = !status ? (busy ? t('common.loading') : t('common.failed'))
+    : status.updateAvailable ? t('settings.commandLine.updateAvailable')
+    : !status.onPath ? pathState : hostState;
+  const ready = status?.onPath && status.hostReady && !status.updateAvailable;
+  const install = showInstall && (
+    <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => void run('desktop_cli_install')}>
+      <Download size={14} />{t(status.updateAvailable ? 'settings.commandLine.update' : 'settings.commandLine.install')}
+    </button>
+  );
+
+  function exportButton(action: ExportAction, label: string) {
+    const exported = action === 'skill';
+    return (
+      <button className="btn btn-sm btn-secondary" type="button" disabled={busy} onClick={() => void exportIntegration(action)}>
+        {exported ? <Download size={14} /> : <Copy size={14} />}
+        {completed === action ? t(exported ? 'settings.commandLine.skillExported' : 'common.copied') : label}
+      </button>
+    );
+  }
+
+  function renderTool(id: ToolId) {
+    if (id === 'title') return (
+      <>
+        <p>{t('settings.commandLine.description')}</p>
+        {status && (
+          <div className="settings-cli-state">
+            <span>{pathState}</span><span>{hostState}</span>
           </div>
-          {status?.installed && status.installPath && (
-            <code className="settings-desktop-cli-text" title={status.installPath}>{status.installPath}</code>
-          )}
-          {status?.shadowedBy && (
-            <p className="row-desc settings-desktop-cli-text" title={t('settings.commandLine.shadowed', { path: status.shadowedBy })}>
-              {t('settings.commandLine.shadowed', { path: status.shadowedBy })}
-            </p>
-          )}
-        </div>
-        <div className="settings-desktop-cli-actions">
-          {showInstall && (
-            <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => void run('desktop_cli_install')}>
-              {status.updateAvailable ? t('settings.commandLine.update') : t('settings.commandLine.install')}
-            </button>
-          )}
+        )}
+        {status?.installed && status.installPath && <code dir="ltr">{status.installPath}</code>}
+        {status?.shadowedBy && (
+          <p className="settings-cli-warning">{t('settings.commandLine.shadowed', { path: status.shadowedBy })}</p>
+        )}
+        <div className="settings-cli-actions">
+          {install}
           {showAddPath && (
-            <button className="btn btn-sm btn-primary" type="button" disabled={busy} onClick={() => void run('desktop_cli_add_to_path')}>
+            <button className="btn btn-sm btn-secondary" type="button" disabled={busy} onClick={() => void run('desktop_cli_add_to_path')}>
               {t('settings.commandLine.addToPath')}
             </button>
           )}
           <button className="btn btn-sm btn-secondary" type="button" disabled={busy} onClick={() => void run('desktop_cli_status')}>
-            {busy ? t('common.loading') : t('common.refresh')}
+            <RefreshCw size={14} />{busy ? t('common.loading') : t('common.refresh')}
           </button>
         </div>
-      </div>
-      {verificationCommand && (
-        <div className="settings-row settings-desktop-cli-verify">
-          <div className="settings-desktop-cli-info">
-            <p className="row-desc">{t('settings.commandLine.verify')}</p>
-            <code className="settings-desktop-cli-text" title={verificationCommand}>{verificationCommand}</code>
-          </div>
-          <button className="btn btn-sm btn-secondary" type="button" disabled={busy} onClick={() => void exportIntegration('verify')}>
-            {completed === 'verify' ? t('common.copied') : t('common.copy')}
-          </button>
+        {verificationCommand && (
+          <>
+            <p>{t('settings.commandLine.verify')}</p>
+            <div className="settings-cli-verify">
+              <code dir="ltr">{verificationCommand}</code>
+              {exportButton('verify', t('common.copy'))}
+            </div>
+          </>
+        )}
+      </>
+    );
+
+    const descriptions = {
+      aiSetup: t('settings.commandLine.setupDesc'),
+      mcpTitle: t('settings.commandLine.mcpDesc'),
+      skillTitle: t('settings.commandLine.skillDesc'),
+    };
+    return (
+      <>
+        <p>{descriptions[id]}</p>
+        <div className="settings-cli-actions">
+          {id === 'skillTitle' && exportButton('skill', t('settings.commandLine.exportSkill'))}
+          {!canCopyMcp ? (
+            <>
+              <span className="settings-cli-warning">{summary}</span>
+              {install}
+            </>
+          ) : (
+            <>
+              {id === 'aiSetup' && status?.skillCommand && exportButton('setupPrompt', t('settings.commandLine.copySetupPrompt'))}
+              {id === 'mcpTitle' && (
+                <>
+                  {exportButton('mcpPrompt', t('settings.commandLine.copyMcpPrompt'))}
+                  {exportButton('codex', t('settings.commandLine.copyCodexMcp'))}
+                  {exportButton('json', t('settings.commandLine.copyJsonMcp'))}
+                </>
+              )}
+              {id === 'skillTitle' && status?.skillCommand && exportButton('skillPrompt', t('settings.commandLine.copySkillPrompt'))}
+            </>
+          )}
         </div>
-      )}
-      {status && (
-        <div className="settings-row settings-desktop-cli-integration">
-          <div className="settings-desktop-cli-info">
-            <p className="row-title">{t('settings.commandLine.aiSetup')}</p>
-          </div>
-          <div className="settings-desktop-cli-actions">
-            <button className="btn btn-sm btn-primary" type="button" disabled={busy || !canCopyMcp || !status.skillCommand} onClick={() => void exportIntegration('setupPrompt')}>
-              {completed === 'setupPrompt' ? t('common.copied') : t('settings.commandLine.copySetupPrompt')}
+      </>
+    );
+  }
+
+  return (
+    <section className="settings-desktop-cli" aria-labelledby="settings-desktop-cli-title">
+      <h3 id="settings-desktop-cli-title">{t('workspaceUi.developerTools')}</h3>
+      {tools.map(({ id, Icon }) => {
+        const isCli = id === 'title';
+        if (!status && !isCli) return null;
+        const isOpen = expanded === id;
+        const panel = 'settings-cli-' + id;
+        return (
+          <div className="settings-cli-item" key={id}>
+            <button type="button" className="workspace-plain-btn settings-cli-trigger"
+              data-workspace-field={'settings.commandLine.' + id}
+              aria-expanded={isOpen} aria-controls={panel}
+              onClick={() => {
+                setExpanded(isOpen ? undefined : id);
+                setCompleted(undefined);
+              }}>
+              <Icon size={17} aria-hidden />
+              <span className="settings-cli-name">{t(`settings.commandLine.${id}`)}</span>
+              {isCli && <span className={`settings-cli-summary${ready ? ' ready' : ''}`} aria-live="polite">{summary}</span>}
+              <ChevronDown size={15} aria-hidden />
             </button>
+            <div id={panel} className="settings-cli-body" hidden={!isOpen}>
+              {isOpen && renderTool(id)}
+            </div>
           </div>
-        </div>
-      )}
-      {status && (
-        <div className="settings-row settings-desktop-cli-integration">
-          <div className="settings-desktop-cli-info">
-            <p className="row-title">{t('settings.commandLine.mcpTitle')}</p>
-          </div>
-          <div className="settings-desktop-cli-actions">
-            {canCopyMcp && (
-              <>
-                <button className="btn btn-sm btn-secondary" type="button" disabled={busy} onClick={() => void exportIntegration('codex')}>
-                  {completed === 'codex' ? t('common.copied') : t('settings.commandLine.copyCodexMcp')}
-                </button>
-                <button className="btn btn-sm btn-secondary" type="button" disabled={busy} onClick={() => void exportIntegration('json')}>
-                  {completed === 'json' ? t('common.copied') : t('settings.commandLine.copyJsonMcp')}
-                </button>
-              </>
-            )}
-            <button className="btn btn-sm btn-secondary" type="button" disabled={busy || !canCopyMcp} onClick={() => void exportIntegration('mcpPrompt')}>
-              {completed === 'mcpPrompt' ? t('common.copied') : t('settings.commandLine.copyMcpPrompt')}
-            </button>
-          </div>
-        </div>
-      )}
-      {status && (
-        <div className="settings-row settings-desktop-cli-integration">
-          <div className="settings-desktop-cli-info">
-            <p className="row-title">{t('settings.commandLine.skillTitle')}</p>
-          </div>
-          <div className="settings-desktop-cli-actions">
-            <button className="btn btn-sm btn-secondary" type="button" disabled={busy} onClick={() => void exportIntegration('skill')}>
-              {completed === 'skill' ? t('settings.commandLine.skillExported') : t('settings.commandLine.exportSkill')}
-            </button>
-            <button className="btn btn-sm btn-secondary" type="button" disabled={busy || !canCopyMcp || !status.skillCommand} onClick={() => void exportIntegration('skillPrompt')}>
-              {completed === 'skillPrompt' ? t('common.copied') : t('settings.commandLine.copySkillPrompt')}
-            </button>
-          </div>
-        </div>
-      )}
-      {error && <p className="settings-desktop-cli-error" role="alert">{t('settings.commandLine.error', { error })}</p>}
+        );
+      })}
+      {error && <p className="settings-cli-error" role="alert">{t('settings.commandLine.error', { error })}</p>}
     </section>
   );
 }

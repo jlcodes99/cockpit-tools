@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "workbuddy_login_source_tests.rs"]
+mod login_source;
+
 fn shared(platform: &str, member: &str) -> LaunchConfig {
     let mut config = platform_config(platform);
     config.shared_pool = true;
@@ -1521,6 +1524,31 @@ async fn acp_removed_member_releases_the_choice_and_transfers_the_same_thread() 
         let saved = thread_choice::read(&db, "fixture-key", &thread).unwrap();
         assert_eq!((saved.account, saved.revision), (None, 2));
     }
+    // An explicit choice waiting for capacity must not use a stale grant.
+    let settings = serde_json::from_value(json!({
+        "enabled":true,"port":1401,"apiKey":"fixture-key","accountIds":[],
+        "maxAccountConcurrency":1,"accountConcurrencyWaitMs":8000,"createdAt":1,"updatedAt":1
+    })).unwrap();
+    gateway.set_acp_limits(&settings);
+    pool.removed.store(false, Ordering::SeqCst);
+    let mut send = |thread:String| {
+        thread_choice::set(&mut db, "fixture-key", &thread, 0, Some("workbuddy-oauth:fixture-account")).unwrap().unwrap();
+        client.post(format!("http://{}/v1/responses", gateway.addr)).bearer_auth("fixture-key")
+            .header("thread-id",thread).json(&json!({"model":"workbuddy/fixture-model","input":"acp idle probe quiet"})).send()
+    };
+    let first = tokio::spawn(send(uuid::Uuid::new_v4().to_string()));
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while gateway.acp_status(false).executing == 0 { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.unwrap();
+    let queued = tokio::spawn(send(uuid::Uuid::new_v4().to_string()));
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while gateway.acp_status(false).waiting == 0 { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.unwrap();
+    pool.removed.store(true, Ordering::SeqCst);
+    assert!(first.await.unwrap().unwrap().status().is_success());
+    assert_eq!(queued.await.unwrap().unwrap().status().as_u16(), 403);
+    assert_eq!(gateway.acp_status(false).executing, 0);
+    assert_eq!(gateway.acp_status(false).waiting, 0);
     gateway.shutdown(Duration::from_secs(3)).await.unwrap();
 }
 

@@ -9,17 +9,20 @@ import { codexProxyCardPresentation } from '../../utils/codexProxyDisplay';
 import { proxySummary } from '../../utils/codexProxyPresentation';
 import { proxyRuntimeLabelKey } from '../../utils/codexProxyPreview';
 import { useCodexProxyCardData } from './useCodexProxyCardData';
+import { CodexAccountProxyButton } from './CodexAccountProxyButton';
 import '../../styles/pages/codex-proxy-display.css';
 
 export function CodexAccountProxyCard({ account, placement }: {
-  account: CodexAccount; placement: 'summary' | 'detailed';
+  account: CodexAccount; placement: 'summary' | 'detailed' | 'service';
 }) {
   const display = useCodexProxyDisplay();
-  if (display !== placement || !canUseCodexAccountProxy(account)) return null;
-  return <ProxyCard key={account.id} account={account} detailed={display === 'detailed'} />;
+  const service = placement === 'service';
+  if ((!service && display !== placement) || !canUseCodexAccountProxy(account)) return null;
+  if (display === 'compact') return <CodexAccountProxyButton account={account} />;
+  return <ProxyCard key={account.id} account={account} detailed={display === 'detailed'} service={service} />;
 }
 
-function ProxyCard({ account: sourceAccount, detailed }: { account: CodexAccount; detailed: boolean }) {
+function ProxyCard({ account: sourceAccount, detailed, service }: { account: CodexAccount; detailed: boolean; service: boolean }) {
   const { t } = useTranslation();
   const [account] = useCodexProxyTargets([sourceAccount]);
   const data = useCodexProxyCardData(account, detailed);
@@ -36,7 +39,10 @@ function ProxyCard({ account: sourceAccount, detailed }: { account: CodexAccount
       title={t('codex.proxy.previewTitle')} onClick={(event) => {
         event.stopPropagation(); requestCodexAccountProxy(account.id);
       }}>
-      <span className="codex-account-proxy-card-emblem"><Icon size={16} aria-hidden="true" /></span>
+      <span className="codex-account-proxy-card-emblem">
+        <Icon size={16} aria-hidden="true" />
+        {service && <span className="workspace-truncate" title={t('codex.proxy.action')}>{t('codex.proxy.action')}</span>}
+      </span>
       <span className="codex-account-proxy-card-heading">
         <span className="codex-account-proxy-card-mode" title={t(modeKey)}>{t(modeKey)}</span>
         {detailed && saved?.sourceName && <small title={`${t('codex.proxy.catalog.sources')}: ${saved.sourceName}`}>{saved.sourceName}</small>}

@@ -430,28 +430,73 @@ pub fn encode_with_group(
 ) -> Result<String, String> {
     let group_id = group_id.filter(|id| !id.is_empty());
     if let Some(profile) = &catalog.native {
-        let catalog_selections: BTreeMap<String,String> = catalog.groups.iter().filter(|g| g.kind == "select").filter_map(|g| {
-            selections.get(&g.id).cloned().or_else(|| g.native.as_ref().and_then(|v| v["default-selected"].as_str()).map(str::to_owned))
-                .map(|value| (g.id.clone(),value))
-        }).collect();
-        let (mut target, selections) = super::codex_proxy_subscription_parser::native::binding_target(catalog, item_id, selections)?;
-        if let Some(group_id) = group_id.filter(|_| target.get("name").is_some() && catalog.nodes.iter().any(|n| n.id == item_id)) {
-            let group = catalog.groups.iter().find(|g| g.id == group_id).ok_or(INVALID)?;
-            let member = target["name"].as_str().ok_or(INVALID)?;
-            if !group.members.iter().any(|n| n == member) { return Err(INVALID.into()); }
+        let catalog_selections: BTreeMap<String, String> = catalog
+            .groups
+            .iter()
+            .filter(|g| g.kind == "select")
+            .filter_map(|g| {
+                selections
+                    .get(&g.id)
+                    .cloned()
+                    .or_else(|| {
+                        g.native
+                            .as_ref()
+                            .and_then(|v| v["default-selected"].as_str())
+                            .map(str::to_owned)
+                    })
+                    .map(|value| (g.id.clone(), value))
+            })
+            .collect();
+        let (mut target, selections) =
+            super::codex_proxy_subscription_parser::native::binding_target(
+                catalog, item_id, selections,
+            )?;
+        let node = catalog.nodes.iter().find(|n| n.id == item_id);
+        if let (Some(group_id), Some(member)) =
+            (group_id, node.filter(|_| target.get("name").is_some()))
+        {
+            let group = catalog
+                .groups
+                .iter()
+                .find(|g| g.id == group_id)
+                .ok_or(INVALID)?;
+            // Group membership uses the picker label, including unnamed
+            // provider entries whose actual controller name is empty.
+            if !group.members.contains(&member.name) {
+                return Err(INVALID.into());
+            }
             target["context"] = json!(group.name);
         }
-        let name = catalog.nodes.iter().find(|n| n.id == item_id).map(|n| n.name.clone())
-            .or_else(|| catalog.groups.iter().find(|g| g.id == item_id).map(|g| g.name.clone())).ok_or(INVALID)?;
-        let mut outbound = super::codex_proxy_subscription_parser::native::envelope(profile,target,selections);
+        let name = node
+            .map(|n| n.name.clone())
+            .or_else(|| {
+                catalog
+                    .groups
+                    .iter()
+                    .find(|g| g.id == item_id)
+                    .map(|g| g.name.clone())
+            })
+            .ok_or(INVALID)?;
+        let mut outbound =
+            super::codex_proxy_subscription_parser::native::envelope(profile, target, selections);
         outbound["catalogSelections"] = json!(catalog_selections);
-        let binding = Binding { version:3, network:Default::default(), insecure_tags:BTreeSet::new(), source_id:source_id.into(),
-            source_name:source_name.into(), item_id:item_id.into(), group_id:group_id.map(str::to_owned), name:name.clone(),
-            outbounds:vec![outbound],
-            names:BTreeMap::from([("account-node".into(),name)]) };
+        let binding = Binding {
+            version: 3,
+            network: Default::default(),
+            insecure_tags: BTreeSet::new(),
+            source_id: source_id.into(),
+            source_name: source_name.into(),
+            item_id: item_id.into(),
+            group_id: group_id.map(str::to_owned),
+            name: name.clone(),
+            outbounds: vec![outbound],
+            names: BTreeMap::from([("account-node".into(), name)]),
+        };
         validate(&binding)?;
         let bytes = serde_json::to_vec(&binding).map_err(|_| INVALID)?;
-        if bytes.len() > MAX_BYTES { return Err(INVALID.into()); }
+        if bytes.len() > MAX_BYTES {
+            return Err(INVALID.into());
+        }
         return Ok(format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes)));
     }
     if let Some(id) = group_id {
@@ -591,6 +636,7 @@ pub fn encode_with_group(
                     value["url"] = json!(g
                         .url
                         .as_deref()
+                        .filter(|url| !url.trim().is_empty())
                         .unwrap_or("https://www.gstatic.com/generate_204"));
                     value["interval"] = json!(g.interval.unwrap_or(180));
                     if g.kind == "url-test" {

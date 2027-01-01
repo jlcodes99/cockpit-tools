@@ -53,6 +53,7 @@ export function useOrcaWorkspaceController() {
 
   const [isFlowNoticeCollapsed, setIsFlowNoticeCollapsed] = useDurableUiBooleanSetting(
     ORCA_FLOW_NOTICE_COLLAPSED_KEY,
+    Boolean(workspace?.bindings.length),
   );
   const [privacyModeEnabled, setPrivacyModeEnabled] = useState<boolean>(() =>
     isPrivacyModeEnabledByDefault(),

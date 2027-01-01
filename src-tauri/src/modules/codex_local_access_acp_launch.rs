@@ -394,7 +394,7 @@ fn write_acp_instance_catalog(profile: &Path, account: &CodexAccount) -> Result<
         !settings.image_account_ids.is_empty(),
     )?;
     if codex_account::has_saved_experimental_model_definitions(profile) {
-        let overrides = codex_account::read_enabled_profile_model_definitions(profile);
+        let overrides = codex_account::read_enabled_profile_model_definitions(profile)?;
         codex_account::apply_model_context_config_to_catalog(&mut catalog, &overrides);
     }
     let catalog_path = profile.join(CODEX_PROVIDER_MODEL_CATALOG_FILE);

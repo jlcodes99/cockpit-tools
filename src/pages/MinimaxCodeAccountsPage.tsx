@@ -1,3 +1,4 @@
+import { buildMiniMaxCodeAccountPresentation } from '../presentation/platformAccountPresentation';
 import { useMemo, useState } from 'react';
 import { MiniMaxCodeQuota } from '../components/minimax/MiniMaxCodeQuota';
 import { PlatformOverviewTabsHeader, PlatformOverviewTab } from '../components/platform/PlatformOverviewTabsHeader';
@@ -22,6 +23,7 @@ const MINIMAX_CODE_FLOW_NOTICE_COLLAPSED_KEY = 'agtools.minimaxcode.flow_notice_
 const minimaxCodePlatformConfig: CodebuddySuiteAccountsPlatformConfig<MinimaxCodeAccount> = {
   pageClassName: 'minimax-code-accounts-page',
   quickSettingsType: 'minimaxcode',
+  presentForComparison: buildMiniMaxCodeAccountPresentation,
   canUseAccountProxy: isInternationalMinimaxCodeAccount,
   checkinModalTitleKey: 'minimaxCode.checkin.modalTitle',
   checkinModalTitleDefault: '每日签到',

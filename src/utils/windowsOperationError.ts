@@ -69,6 +69,15 @@ export function isWindowsRuntime(platform = currentPlatform()): boolean {
   return platform.toLowerCase().includes("win");
 }
 
+export function isMacOSRuntime(platform = currentPlatform()): boolean {
+  const normalized = platform.trim().toLowerCase();
+  if (!normalized || /iphone|ipad|ipod|ios/.test(normalized)) {
+    return false;
+  }
+  return /^(mac(intosh|intel|ppc|68k|os|arm)?|darwin)\b/.test(normalized)
+    || /\b(macintosh|mac os x|macos)\b/.test(normalized);
+}
+
 export function redactWindowsOperationError(raw: string): string {
   return raw
     .replace(

@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import i18n from '../i18n';
 import type { WorkbuddyAccount } from '../types/workbuddy';
@@ -11,8 +12,7 @@ export const deleteAccount = (accountId: string) => deleteAccounts([accountId]);
 export const importFromJson = (jsonContent: string) =>
   invoke<WorkbuddyAccount[]>('import_workbuddy_ai_from_json', { jsonContent });
 export const importFromLocal = () => invoke<WorkbuddyAccount[]>('import_workbuddy_ai_from_local');
-export const exportAccounts = (accountIds: string[]) =>
-  invoke<string>('export_workbuddy_ai_accounts', { accountIds });
+export const exportAccounts = accountExporter('export_workbuddy_ai_accounts');
 function oauthError(error: unknown): never {
   const code = String(error);
   if (code === 'WORKBUDDY_AI_NETWORK_TIMEOUT' || code === 'WORKBUDDY_AI_LOGIN_TIMEOUT') {

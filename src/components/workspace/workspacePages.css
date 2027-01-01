@@ -1,0 +1,490 @@
+@import './workspaceTools.css';
+
+@import './workspacePlatformAccounts.css';
+
+/* Keep the page registry on its own row only where space is limited. */
+.workspace-shell :is(.codex-accounts-page, .ghcp-accounts-page, .instances-page, .codex-api-service-page,
+  .accounts-page, .wakeup-page, .account-page-header, .account-page-header + main) {
+  min-width: 0;
+  max-width: 100%;
+  animation: none;
+}
+
+.workspace-shell :is(.codex-accounts-page, .ghcp-accounts-page, .instances-page, .accounts-page) {
+  gap: 12px;
+}
+
+.workspace-shell .workspace-platform-header .page-tabs-row.page-tabs-row-with-leading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(36px, auto) auto;
+  align-items: center;
+  justify-items: start;
+  gap: 9px 0;
+  padding: 0 0 10px;
+  border-block-end: 1px solid var(--ws-edge);
+  min-width: 0;
+}
+
+.workspace-platform-header .page-tabs-row-with-leading > .page-tabs-leading {
+  grid-row: 1;
+  grid-column: 1;
+  justify-self: start;
+  max-width: 100%;
+}
+
+.workspace-platform-header .page-tabs-leading .platform-group-switcher-trigger {
+  height: 36px;
+  padding-inline: 2px 8px;
+  gap: 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+.workspace-platform-header .page-tabs-leading .platform-group-switcher-trigger:is(:hover, .is-open) {
+  background: var(--bg-hover);
+  color: var(--ws-ink);
+}
+
+.workspace-platform-header .platform-group-switcher-trigger .platform-group-switcher-trigger-label {
+  font: 700 21px/1.35 var(--font-sans);
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.workspace-platform-header .platform-group-switcher-trigger .platform-group-switcher-trigger-icon {
+  color: var(--text-primary);
+  flex: none;
+  width: 23px;
+  height: 23px;
+}
+
+.workspace-platform-header .platform-group-switcher-trigger-icon > :is(svg, img) {
+  width: 100%;
+  height: 100%;
+}
+
+.workspace-platform-header .workspace-platform-utilities {
+  display: flex;
+  align-items: center;
+  grid-column: 2 / -1;
+  grid-row: 1;
+  justify-self: end;
+  justify-content: flex-end;
+  max-width: 100%;
+  gap: 4px;
+  min-width: 0;
+  margin-inline-start: 10px;
+}
+
+.workspace-platform-header .page-tabs-row-with-leading > .page-tabs.filter-tabs {
+  grid-column: 1 / -2;
+  grid-row: 2;
+  justify-self: start;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.workspace-platform-header .page-tabs-row-with-leading:not(:has(> .page-tabs-trailing)) > .page-tabs.filter-tabs {
+  grid-column: 1 / -1;
+}
+
+.workspace-shell .workspace-platform-header .page-tabs.filter-tabs > .filter-tab,
+.workspace-shell .workspace-platform-header .page-more-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: var(--ws-control);
+  padding-inline: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  font: 550 13px/1.4 var(--font-sans);
+  letter-spacing: normal;
+  color: var(--ws-quiet);
+}
+
+.workspace-shell .workspace-platform-header .page-tabs.filter-tabs > .filter-tab:hover:not(:disabled),
+.workspace-shell .workspace-platform-header .page-more-trigger:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  transform: none;
+}
+
+.workspace-shell .workspace-platform-header .page-tabs.filter-tabs > .filter-tab.active,
+.workspace-shell .workspace-platform-header .page-more-trigger:is(.is-open, .is-active) {
+  color: var(--ws-ink);
+  background: var(--ws-active);
+  font-weight: 650;
+  box-shadow: none;
+}
+
+.workspace-shell .workspace-platform-header .page-tabs-trailing {
+  grid-column: -2 / -1;
+  grid-row: 2;
+  justify-self: end;
+  padding-inline-start: 6px;
+}
+
+.workspace-shell .workspace-platform-header .page-tabs .tab-icon {
+  display: inline-flex;
+  align-items: center;
+  width: 15px;
+  height: 15px;
+}
+
+.workspace-platform-header .page-tabs-row-with-leading > .page-tabs.workspace-antigravity-tabs {
+  container: workspace-ag-tabs / inline-size;
+  flex-wrap: wrap;
+}
+
+@container workspace-ag-tabs (max-width: 920px) {
+  .workspace-shell .workspace-platform-header .workspace-antigravity-tabs.filter-tabs > .filter-tab {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+}
+
+@container account-header (min-width: 980px) {
+  .workspace-shell .workspace-platform-header .page-tabs-row.page-tabs-row-with-leading {
+    grid-template-columns: fit-content(24%) minmax(0, 1fr) auto auto;
+    grid-template-rows: minmax(38px, auto);
+    gap: 0 10px;
+    padding-block-end: 12px;
+  }
+  .workspace-shell .workspace-platform-header .page-tabs-row-with-leading > .page-tabs-leading {
+    margin-inline-end: 10px;
+    min-width: 0;
+  }
+  .workspace-shell .workspace-platform-header .page-tabs-row-with-leading > .page-tabs.filter-tabs,
+  .workspace-shell .workspace-platform-header .page-tabs-row-with-leading:not(:has(> .page-tabs-trailing)) > .page-tabs.filter-tabs {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .workspace-shell .workspace-platform-header .page-tabs-row-with-leading > .page-tabs-trailing {
+    grid-column: 3;
+    grid-row: 1;
+    padding: 0;
+  }
+  .workspace-shell .workspace-platform-header .workspace-platform-utilities {
+    grid-column: 4;
+    grid-row: 1;
+    margin: 0;
+  }
+}
+
+@container account-header (max-width: 860px) {
+  .workspace-shell .workspace-platform-header .page-tabs.filter-tabs > .filter-tab {
+    padding-inline: 9px;
+  }
+}
+
+@container account-header (max-width: 680px) {
+  .workspace-shell .workspace-platform-header .page-tabs .tab-icon { display: none; }
+  .workspace-platform-header .platform-group-switcher-trigger .platform-group-switcher-trigger-label { font-size: 18px; }
+}
+
+@container account-header (max-width: 480px) {
+  .workspace-shell .workspace-platform-header .page-tabs-row.page-tabs-row-with-leading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
+    row-gap: 6px;
+  }
+  .workspace-shell .workspace-platform-header .page-tabs-leading { grid-column: 1 / -1; }
+  .workspace-shell .workspace-platform-header .workspace-platform-utilities {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    justify-self: start;
+  }
+  .workspace-shell .workspace-platform-header .page-tabs-row-with-leading > .page-tabs.filter-tabs,
+  .workspace-shell .workspace-platform-header .page-tabs-trailing { grid-row: 3; }
+}
+
+/* One control height, including the overflow measuring surface. */
+.workspace-shell .toolbar.account-overview-toolbar {
+  --account-control-size: var(--ws-control);
+  --account-search-basis: 156px;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  padding: 10px;
+  border: 1px solid var(--ws-edge);
+  background: var(--ws-paper);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  margin: 0;
+}
+
+.workspace-shell .toolbar.account-overview-toolbar .search-box input,
+.workspace-shell .toolbar.account-overview-toolbar .view-switcher,
+.workspace-shell .toolbar.account-overview-toolbar :is(.tag-filter-btn, .sort-direction-btn, .btn.btn-secondary, .single-select-dropdown-trigger),
+.workspace-shell .account-selection-toolbar .btn.btn-secondary {
+  border-radius: var(--radius-sm);
+  background-color: var(--ws-ground);
+  border-color: var(--ws-edge);
+  box-shadow: none;
+  color: var(--ws-quiet);
+}
+
+.workspace-shell .toolbar.account-overview-toolbar .search-box input {
+  font-size: 13px;
+  color: var(--text-primary);
+  max-width: 100%;
+}
+
+.workspace-shell .toolbar.account-overview-toolbar .search-box input:focus {
+  outline: 2px solid var(--primary-light);
+  border-color: var(--primary);
+  background: var(--bg-surface);
+}
+
+.workspace-shell .toolbar.account-overview-toolbar .view-switcher .view-btn {
+  border-radius: calc(var(--radius-sm) * .75);
+  color: var(--ws-quiet);
+}
+.workspace-shell .toolbar.account-overview-toolbar .view-switcher .view-btn.active {
+  background: var(--ws-paper);
+  color: var(--ws-ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.workspace-shell .toolbar.account-overview-toolbar :is(.tag-filter-btn, .sort-direction-btn, .btn.btn-secondary):hover:not(:disabled) {
+  color: var(--text-primary);
+  background-color: var(--bg-hover);
+  border-color: var(--border-hover);
+}
+
+.workspace-shell .toolbar.account-overview-toolbar :is(.tag-filter-btn.active, .btn.btn-secondary.active, .btn.btn-filter-active,
+  .single-select-dropdown-trigger.open, .btn.responsive-disclosure-trigger[aria-expanded="true"]) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+
+.workspace-shell .account-selection-toolbar.codex-overview-selection-bar {
+  --account-control-size: var(--ws-control);
+  padding: 2px 0;
+  border: 0;
+  gap: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.workspace-shell .account-selection-toolbar.codex-overview-selection-bar:has(.codex-overview-selected-count) {
+  background: var(--ws-active);
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+}
+
+.workspace-shell :is(.account-group-tabs, .platform-group-tabs) {
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+
+.workspace-shell :is(.accounts-page, .codex-accounts-page, .ghcp-accounts-page) .account-table-container,
+.workspace-shell .instances-page .instances-list {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ws-edge);
+  overflow-x: auto;
+  background: var(--ws-paper);
+  box-shadow: none;
+  min-width: 0;
+  max-width: 100%;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workspace-shell :is(.accounts-page, .codex-accounts-page, .ghcp-accounts-page) .account-table thead th,
+.workspace-shell .instances-list .instances-list-header {
+  background: var(--bg-tertiary);
+  color: var(--ws-quiet);
+  letter-spacing: normal;
+  font: 600 12px/1.45 var(--font-sans);
+  padding-block: 11px;
+  border-bottom: 1px solid var(--ws-edge);
+  text-transform: none;
+}
+
+.workspace-shell .account-table :is(td, th) { font-variant-numeric: tabular-nums; }
+
+.workspace-shell :is(.account-table tr, .instances-list .instance-item):hover:not(.current, .selected) {
+  background-color: var(--bg-hover);
+}
+
+.workspace-shell .account-table tr.current,
+.workspace-shell .account-table tr.selected,
+.workspace-shell .instances-list .instance-item.selected { background-color: var(--ws-active); }
+
+.workspace-shell :is(.accounts-grid, .codex-accounts-grid, .ghcp-accounts-grid):has(> [data-account-card]) {
+  gap: 12px;
+}
+
+[data-workspace-ui] .workspace-shell :is(.account-card, .ghcp-account-card, .codex-account-card)[data-account-card] {
+  min-width: 0;
+  padding: 16px;
+  gap: 12px;
+  box-shadow: none;
+  border-radius: var(--radius-md);
+}
+
+.workspace-shell [data-account-card]:not(.disabled, .current, .selected, .sponsor-api-account, .new-api-exclusive, .api-key-usage-account) {
+  background: var(--ws-paper);
+  border-color: var(--ws-edge);
+}
+
+.workspace-shell [data-account-card].current:not(.disabled),
+.workspace-shell [data-account-card].selected:not(.disabled) {
+  background-color: var(--ws-active);
+  border-color: var(--primary);
+}
+
+.workspace-shell [data-account-card] .card-footer { border-top: 1px solid var(--ws-edge); }
+
+.workspace-shell .instances-list .instance-name,
+.workspace-shell .account-main-line .account-email { font-size: 14px; font-weight: 600; }
+
+.workspace-shell .instances-list .instance-actions { gap: 4px; }
+.workspace-shell .instances-list .instance-actions .icon-button { border-radius: var(--radius-sm); }
+
+.workspace-shell :is(.ghcp-flow-notice, .flow-notice, .antigravity-overview-settings, .wakeup-toolbar) {
+  box-shadow: none;
+  background-color: var(--ws-paper);
+  border-color: var(--ws-edge);
+  border-radius: var(--radius-md);
+}
+
+.workspace-shell .ghcp-flow-notice.collapsed { border-radius: var(--radius-sm); }
+.workspace-shell .wakeup-toolbar { padding: 10px; }
+
+@media (max-width: 1120px) {
+  .workspace-shell .toolbar.account-overview-toolbar { --account-search-basis: 120px; gap: 6px; }
+}
+@media (max-width: 720px) {
+  .workspace-shell .toolbar.account-overview-toolbar { padding: 8px; --account-search-basis: 115px; }
+  .workspace-shell :is(.account-selection-toolbar, .instances-page) { max-width: 100%; min-width: 0; }
+}
+
+.workspace-shell .workspace-platform-header .page-more-trigger {
+  max-width: min(210px, 36cqi);
+}
+.workspace-shell .workspace-platform-header .page-more-trigger:disabled {
+  background: transparent;
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+.workspace-platform-header .page-more-trigger > svg,
+.workspace-platform-header .page-more-menu-item > svg { flex: none; }
+.workspace-platform-header :is(.page-more-trigger, .page-more-menu-item) > span:last-child {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.workspace-platform-header .page-more-menu {
+  inset-inline-end: 0;
+  inset-inline-start: auto;
+  max-height: min(390px, 48vh);
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border-color: var(--ws-edge);
+  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-md);
+  backdrop-filter: none;
+}
+.workspace-platform-header .page-more-menu-item {
+  color: var(--ws-quiet);
+  border-radius: var(--radius-sm);
+  text-align: start;
+}
+.workspace-platform-header .page-more-menu-item.active { color: var(--ws-ink); background-color: var(--ws-active); }
+.workspace-platform-header .page-more-menu-item:hover:not(:disabled) { color: var(--text-primary); background-color: var(--bg-hover); }
+.workspace-platform-header .page-more-menu-item:disabled { color: var(--text-disabled); cursor: not-allowed; }
+
+/* Add is the primary action across providers. It stays in the measured part of the toolbar. */
+@media (min-width: 940px) {
+  .workspace-shell .toolbar.account-overview-toolbar .toolbar-right > .btn.btn-primary.icon-only[data-guide-add][title] {
+    width: auto;
+    flex: 0 0 auto;
+    max-width: min(172px, 100%);
+    gap: 6px;
+    padding-inline: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    margin-inline-start: auto;
+  }
+  .workspace-shell .toolbar.account-overview-toolbar .toolbar-right > .btn.btn-primary.icon-only[data-guide-add][title]::after {
+    content: attr(title);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.workspace-shell .account-table .sticky-action-cell { background-color: var(--bg-surface); }
+.workspace-shell .account-table tr:is(.current, .selected) .sticky-action-cell { background-color: var(--ws-active); }
+.workspace-shell .account-table tr:hover:not(.selected, .current) .sticky-action-cell {
+  background-color: color-mix(in srgb, var(--text-primary) 6%, var(--bg-surface));
+}
+
+.workspace-shell :is(.t3code-overview-list, .orca-overview-group, .ag-token-summary-container .ag-token-summary) {
+  border-color: var(--ws-edge);
+  border-radius: var(--radius-md);
+  background: var(--ws-paper);
+  box-shadow: none;
+  min-width: 0;
+}
+.workspace-shell :is(.t3code-overview-columns, .orca-overview-columns) {
+  color: var(--ws-quiet);
+  font-size: 12px;
+  letter-spacing: normal;
+}
+.workspace-shell .t3code-overview-columns { background: var(--ws-ground); }
+.workspace-shell :is(.t3code-overview-list, .orca-overview-list) :is(.t3code-overview-group-header, .orca-overview-group-header) {
+  border-color: var(--ws-edge);
+  background: var(--ws-ground);
+  padding-block: 8px;
+}
+.workspace-shell :is(.t3code-overview-entry, .orca-overview-row) {
+  background: transparent;
+  border-color: var(--border-light);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-shell :is(.t3code-overview-entry, .orca-overview-row):hover { background: var(--bg-hover); }
+.workspace-shell :is(.t3code-overview-entry.is-default, .orca-overview-row.is-active-default) { background: var(--ws-active); }
+.workspace-shell .t3code-overview-entry.is-default::before { display: none; }
+.workspace-shell :is(.t3code-overview-count, .orca-overview-count, .orca-overview-empty, .gemini-desktop-card-time) {
+  color: var(--ws-quiet);
+}
+.workspace-shell :is(.t3code-overview-count, .orca-overview-count) {
+  background: var(--ws-paper);
+  border-color: transparent;
+}
+.workspace-shell .orca-overview-list .orca-overview-row.orca-overview-aligned > * { min-width: 0; }
+.workspace-shell .orca-overview-list .orca-row-actions { flex-wrap: wrap; }

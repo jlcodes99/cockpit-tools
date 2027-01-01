@@ -526,6 +526,8 @@ pub struct AntigravityRehydrateStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AntigravityTokenUsageSettings {
+    #[serde(default)]
+    pub retain_deleted: bool,
     pub custom_data_dir: Option<String>,
     pub effective_data_dir: String,
     pub default_data_dir: String,

@@ -144,6 +144,8 @@ test("trusted main CI and release jobs share caches, with correct platform separ
   const ci = fs.readFileSync(path.join(__dirname, "../../.github/workflows/build-matrix.yml"), "utf8");
   const cache = fs.readFileSync(path.join(__dirname, "../../.github/actions/host-build-cache/action.yml"), "utf8");
   assert.match(ci, /push:\s+branches:[\s\S]*?- "main"/);
+  assert.ok(ci.includes("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}"),
+    "main builds need their post-job cache save, PR builds may be superseded");
   assert.match(ci, /uses: \.\/.github\/actions\/host-build-cache\s+with:\s+target: \$\{\{ matrix.cache_target \}\}/);
   for (const target of ["windows", "windows-aarch64", "macos-aarch64", "macos-x86_64", "linux-x86_64", "linux-aarch64"]) {
     assert.ok(ci.includes(`cache_target: "${target}"`));

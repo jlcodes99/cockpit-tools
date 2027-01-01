@@ -4,7 +4,108 @@ use super::{
     ServiceError, Value, WebSocket,
 };
 use futures_util::{SinkExt, StreamExt};
+use serde_json::json;
 use std::{collections::VecDeque, sync::Arc};
+
+// After a model switch Codex sends additional_tools in the full history, then
+// only the new input on each response.create. Keep the declarations on that
+// exact continuation. The normal ACP promotion and member filters still apply.
+fn inherit_tool_declarations(
+    headers: &HeaderMap,
+    previous: &Value,
+    body: &mut Value,
+    completed: &str,
+) {
+    if body["previous_response_id"].as_str() != Some(completed)
+        || !super::super::antigravity_acp::is_model(body)
+        || body["model"] != previous["model"]
+    {
+        return;
+    }
+    let mut declarations = previous["input"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| super::super::workbuddy_delegate_protocol::additional_tools(item))
+        .peekable();
+    if declarations.peek().is_none()
+        || !body["tools"]
+            .as_array()
+            .is_some_and(|tools| !tools.is_empty())
+        || body["tools"] != previous["tools"]
+    {
+        return;
+    }
+    let (Ok((prior, _)), Ok((current, _))) = (
+        super::super::identity::acp_ids(headers, previous),
+        super::super::identity::acp_ids(headers, body),
+    ) else {
+        return;
+    };
+    if prior != current {
+        return;
+    }
+    let Some(input) = body["input"].as_array_mut() else {
+        return;
+    };
+    if input.iter().any(|item| item["type"] == "additional_tools") {
+        return;
+    }
+    // Do not copy old messages, identifiers or receipts. Keep the current
+    // instruction last for summary detection and queued tool follow-ups.
+    input.splice(
+        ..0,
+        declarations.map(|item| json!({"type":"additional_tools","tools":item["tools"]})),
+    );
+}
+
+#[test]
+fn antigravity_acp_only_carries_declarations_on_the_matching_response_and_thread() {
+    let headers = HeaderMap::new();
+    let base = json!([{"type":"function","name":"exec_command"}]);
+    let extra = json!([{"type":"function","name":"inspect"}]);
+    let mut previous = json!({
+        "model":"antigravity/fixture-model", "tools":base,
+        "client_metadata":{"thread_id":"first","turn_id":"one"},
+        "input":[
+            {"type":"additional_tools","id":"old","role":"developer","tools":extra},
+            {"type":"function_call_output","call_id":"finished","output":"done"},
+            {"role":"user","content":"old question"}
+        ]
+    });
+    let question = json!({"role":"user","content":"current question"});
+    let delta = json!({
+        "model":previous["model"], "tools":base, "previous_response_id":"resp_wb_current",
+        "client_metadata":{"thread_id":"first","turn_id":"two"}, "input":[question]
+    });
+    let mut continued = delta.clone();
+    inherit_tool_declarations(&headers, &previous, &mut continued, "resp_wb_current");
+    assert_eq!(
+        continued["input"],
+        json!([{"type":"additional_tools","tools":extra}, question])
+    );
+    for (field, change) in [
+        ("previous_response_id", json!("resp_wb_stale")),
+        ("client_metadata", json!({"thread_id":"other"})),
+        ("model", json!("antigravity/fixture-second")),
+        ("tools", json!([{"type":"function","name":"other"}])),
+        ("tools", json!([])),
+        (
+            "input",
+            json!([{"type":"additional_tools","tools":[]},question]),
+        ),
+    ] {
+        let mut request = delta.clone();
+        request[field] = change;
+        let original = request.clone();
+        inherit_tool_declarations(&headers, &previous, &mut request, "resp_wb_current");
+        assert_eq!(request, original, "{field}");
+    }
+    previous["input"][0]["call_id"] = json!("unresolved");
+    let mut request = delta.clone();
+    inherit_tool_declarations(&headers, &previous, &mut request, "resp_wb_current");
+    assert_eq!(request, delta);
+}
 
 pub(super) async fn run(
     state: &Arc<AppState>,
@@ -23,6 +124,7 @@ pub(super) async fn run(
     let mut history = history::History::default();
     let mut previous = None;
     let mut last_response = None;
+    let mut previous_completed = false;
     let mut headers = headers.clone();
     // A new socket can continue an HTTP request by response ID alone.
     // A generated thread would hide its original response-to-thread lookup.
@@ -98,6 +200,7 @@ pub(super) async fn run(
             }
             current.complete_local().await;
             previous = Some(body);
+            previous_completed = false;
             continue;
         }
         if let Err(error) = current
@@ -110,6 +213,12 @@ pub(super) async fn run(
             return;
         }
         current.start_response_clock();
+        if previous_completed {
+            if let (Some(prior), Some(id)) = (&previous, last_response.as_deref()) {
+                inherit_tool_declarations(&headers, prior, &mut body, id);
+            }
+        }
+        previous_completed = false;
         previous = Some(body.clone());
         body["stream"] = Value::Bool(true);
         let input = super::super::http::Input {
@@ -202,6 +311,7 @@ pub(super) async fn run(
                     active_response = None;
                     if kind == "response.completed" {
                         last_response = event["response"]["id"].as_str().map(str::to_owned);
+                        previous_completed = true;
                     }
                 }
                 sequence += 1;

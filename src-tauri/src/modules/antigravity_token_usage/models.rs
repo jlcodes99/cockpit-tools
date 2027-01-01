@@ -72,6 +72,9 @@ pub fn is_builtin_enum_u64(raw_num: u64) -> bool {
             | 1528
             | 1530
             | 1531
+            | 1532
+            | 1533
+            | 1537
             | 1556
             | 1557
             | 1558
@@ -122,7 +125,10 @@ pub fn lookup_builtin_enum_model(raw_key: &str) -> Option<&'static str> {
         "1427" | "1670" | "MODEL_PLACEHOLDER_M427" | "MODEL_PLACEHOLDER_M670" => {
             Some("gemini-4-carbon-high")
         }
-        "1437" | "MODEL_PLACEHOLDER_M437" => Some("gemini-4-neon-high"),
+        "1437" | "MODEL_PLACEHOLDER_M437" => Some("gemini-4-carbon-medium"),
+        "1532" | "MODEL_PLACEHOLDER_M532" => Some("gemini-4-neon-high"),
+        "1533" | "MODEL_PLACEHOLDER_M533" => Some("gemini-4-neon-medium"),
+        "1537" | "MODEL_PLACEHOLDER_M537" => Some("gemini-pro-orchestrator-neon"),
         "1438" | "MODEL_PLACEHOLDER_M438" => Some("gemini-4-neon-medium"),
         "1525" | "1530" | "MODEL_PLACEHOLDER_M525" | "MODEL_PLACEHOLDER_M530" => {
             Some("gemini-4-hydrogen-high")
@@ -153,7 +159,13 @@ pub fn lookup_response_model(response_model: &str) -> Option<&'static str> {
         }
         "gemini-3.8-flash-tiered" => Some("gemini-3.8-flash-tiered"),
         "gemini-4-argon" => Some("gemini-4-argon-high"),
-        "gemini-4-carbon" => Some("gemini-4-carbon-high"),
+        "gemini-4-carbon" | "gemini carbon (high)" | "gemini 4 carbon (high)" => Some("gemini-4-carbon-high"),
+        "gemini carbon (medium)" | "gemini 4 carbon (medium)" => Some("gemini-4-carbon-medium"),
+        "gemini-4-neon" => Some("gemini-4-neon"),
+        "gemini neon (high)" | "gemini 4 neon (high)" => Some("gemini-4-neon-high"),
+        "gemini neon (medium)" | "gemini 4 neon (medium)" => Some("gemini-4-neon-medium"),
+        "orchestrator (neon)" | "gemini-pro-orchestrator-neon" => Some("gemini-pro-orchestrator-neon"),
+        "gemini hydrogen (medium)" | "gemini 4 hydrogen (medium)" => Some("gemini-4-hydrogen-medium"),
         "gemini-4-hydrogen-extra-high"
         | "gemini-4-hydrogen-tiered-xhigh"
         | "gemini 4 hydrogen extra high"
@@ -314,6 +326,7 @@ pub fn format_model_display_name(model_id: &str) -> String {
         "gemini-3.8-flash-high" => return "Gemini 3.8 Flash (High)".to_string(),
         "gemini-3.8-flash-tiered" => return "Gemini 3.8 Flash (Tiered)".to_string(),
         "gemini-4-argon-high" => return "Gemini 4 Argon (High)".to_string(),
+        "gemini-pro-orchestrator-neon" => return "Orchestrator (Neon)".to_string(),
         "gemini-4-carbon-high" => return "Gemini 4 Carbon (High)".to_string(),
         "claude-opus-5-5-high" => return "Claude Opus 5.5 (High)".to_string(),
         "claude-opus-5-5-medium" => return "Claude Opus 5.5 (Medium)".to_string(),
@@ -422,6 +435,13 @@ pub fn resolve_api_provider(raw_provider: Option<&str>, model_id: &str) -> Strin
     }
 }
 
+fn gemini_family(id: &str) -> Option<&str> {
+    if id == "gemini-pro-orchestrator-neon" {
+        return Some(id);
+    }
+    id.strip_prefix("gemini-4-")?.split('-').next()
+}
+
 pub fn resolve_model_info(input: ModelResolutionInput<'_>) -> ResolvedModelInfo {
     let friendly_trimmed = input
         .friendly_model
@@ -433,37 +453,30 @@ pub fn resolve_model_info(input: ModelResolutionInput<'_>) -> ResolvedModelInfo 
         .filter(|s| !s.is_empty())
         .or_else(|| friendly_trimmed.filter(|s| is_placeholder_or_numeric(s)));
 
-    let model_id = if let Some(friendly) =
-        friendly_trimmed.filter(|s| !is_placeholder_or_numeric(s))
-    {
-        canonicalize_model_id(friendly)
-    } else if let Some(mapped_dyn) = effective_raw_enum.and_then(|raw| {
-        input
-            .dynamic_enum_map
-            .and_then(|m| lookup_dynamic_enum_map(raw, m))
-    }) {
-        mapped_dyn
-    } else if let Some(mapped_builtin) = effective_raw_enum.and_then(lookup_builtin_enum_model) {
-        mapped_builtin.to_string()
-    } else if let Some(resp) = input
-        .response_model
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        if let Some(mapped_resp) = lookup_response_model(resp) {
-            mapped_resp.to_string()
-        } else if !is_placeholder_or_numeric(resp) {
-            canonicalize_model_id(resp)
-        } else {
-            effective_raw_enum
-                .and_then(fallback_enum_slug)
-                .unwrap_or_else(|| "unknown".to_string())
+    // A generation can report a different family after a CLI enum reassignment.
+    // Keep the precise tier within that family, even when f19 is only a base ID.
+    let response = input.response_model
+        .filter(|name| !is_placeholder_or_numeric(name))
+        .map(canonicalize_model_id);
+    let compatible = |model: &String| {
+        let Some(actual) = response.as_deref() else { return true };
+        match (gemini_family(actual), gemini_family(model)) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
         }
-    } else if let Some(slug) = effective_raw_enum.and_then(fallback_enum_slug) {
-        slug
-    } else {
-        "unknown".to_string()
     };
+    let model_id = friendly_trimmed
+        .filter(|s| !is_placeholder_or_numeric(s))
+        .map(canonicalize_model_id)
+        .filter(compatible)
+        .or_else(|| effective_raw_enum.and_then(|raw| {
+            input.dynamic_enum_map.and_then(|m| lookup_dynamic_enum_map(raw, m))
+        }).filter(compatible))
+        .or_else(|| effective_raw_enum.and_then(lookup_builtin_enum_model)
+            .map(str::to_owned).filter(compatible))
+        .or(response)
+        .or_else(|| effective_raw_enum.and_then(fallback_enum_slug))
+        .unwrap_or_else(|| "unknown".to_string());
 
     let display_name = format_model_display_name(&model_id);
     let api_provider = resolve_api_provider(input.api_provider, &model_id);
@@ -478,6 +491,36 @@ pub fn resolve_model_info(input: ModelResolutionInput<'_>) -> ResolvedModelInfo 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carbon_and_neon_use_generation_evidence_over_stale_enum_families() {
+        for (number, name, expected) in [
+            (1437, "Gemini Carbon (Medium)", "gemini-4-carbon-medium"),
+            (1532, "Gemini 4 Neon (High)", "gemini-4-neon-high"),
+            (1533, "Gemini Neon (Medium)", "gemini-4-neon-medium"),
+            (1537, "Orchestrator (Neon)", "gemini-pro-orchestrator-neon"),
+            (1526, "Gemini Hydrogen (Medium)", "gemini-4-hydrogen-medium"),
+        ] {
+            assert!(is_builtin_enum_u64(number));
+            assert_eq!(lookup_builtin_enum_model(&number.to_string()), Some(expected));
+            assert_eq!(lookup_builtin_enum_model(&format!("MODEL_PLACEHOLDER_M{}", number - 1000)), Some(expected));
+            assert_eq!(canonicalize_model_id(name), expected);
+        }
+        let stale = HashMap::from([("1437".to_owned(), "gemini-4-neon-high".to_owned())]);
+        let input = ModelResolutionInput {
+            raw_model_enum: Some("1437"),
+            response_model: Some("gemini-4-carbon"),
+            dynamic_enum_map: Some(&stale),
+            ..Default::default()
+        };
+        assert_eq!(resolve_model_info(input).model_id, "gemini-4-carbon-medium");
+        let conflict = ModelResolutionInput {
+            raw_model_enum: Some("1427"),
+            response_model: Some("gemini-4-neon"),
+            ..Default::default()
+        };
+        assert_eq!(resolve_model_info(conflict).model_id, "gemini-4-neon");
+    }
 
     #[test]
     fn resolves_gemini_helium_enum_placeholder_and_aliases() {

@@ -1,14 +1,11 @@
 //! Windows launcher for the Cockpit worker (the first hop, before the hidden desktop).
 //! Stable CommandExt can set creation flags but not STARTUPINFO.dwFlags.
 use super::super::Input;
-use super::{command_line, wide};
+use crate::modules::windows_command::{command_line, environment, wide};
 use std::{
-    collections::BTreeMap,
-    ffi::{OsStr, OsString},
     fs::File,
     io,
     os::windows::{
-        ffi::OsStrExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
         process::ExitStatusExt,
     },
@@ -112,39 +109,6 @@ impl Drop for Child {
     fn drop(&mut self) {
         let _ = self.start_kill();
     }
-}
-
-// Command::get_envs exposes only changes. Merge the worker's ASCII overrides
-// case-insensitively so a removed credential cannot survive under a different case.
-fn environment(command: &Command) -> io::Result<Vec<u16>> {
-    let key = |name: &OsStr| {
-        let mut key = name.to_owned();
-        key.make_ascii_uppercase();
-        key
-    };
-    let mut vars: BTreeMap<OsString, _> = std::env::vars_os()
-        .map(|(name, value)| (key(&name), (name, value)))
-        .collect();
-    for (name, value) in command.get_envs() {
-        if let Some(value) = value {
-            vars.insert(key(name), (name.to_owned(), value.to_owned()));
-        } else {
-            vars.remove(&key(name));
-        }
-    }
-    let mut block = Vec::new();
-    for (name, value) in vars.into_values() {
-        let start = block.len();
-        block.extend(name.encode_wide());
-        block.push(b'=' as u16);
-        block.extend(value.encode_wide());
-        if block[start..].contains(&0) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        block.push(0);
-    }
-    block.push(0);
-    Ok(block)
 }
 
 pub(in super::super) fn spawn(command: &Command, input: Input) -> io::Result<Child> {

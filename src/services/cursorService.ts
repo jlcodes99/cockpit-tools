@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import i18n from '../i18n';
 import { CursorAccount } from '../types/cursor';
@@ -44,9 +45,7 @@ export async function importCursorFromLocal(): Promise<CursorAccount[]> {
   return await invoke('import_cursor_from_local');
 }
 
-export async function exportCursorAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_cursor_accounts', { accountIds });
-}
+export const exportCursorAccounts = accountExporter('export_cursor_accounts');
 
 export async function refreshCursorToken(accountId: string): Promise<CursorAccount> {
   return await invoke('refresh_cursor_token', { accountId });

@@ -11,6 +11,9 @@ use std::sync::{Mutex, OnceLock, RwLock};
 mod antigravity_launch_preferences;
 pub use antigravity_launch_preferences::{AntigravityDesktopLayout, AntigravityDesktopPermission};
 
+#[path = "codex_prediction_policy.rs"]
+pub(crate) mod prediction;
+
 pub(crate) fn deserialize_enum_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -100,6 +103,15 @@ pub enum CodexSwitchCriterion {
     Plan,
     Expiry,
     Remaining,
+    ResetCredit,
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CodexResetCreditPreference {
+    #[default]
+    WithCreditFirst,
+    WithoutCreditFirst,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -107,6 +119,8 @@ pub enum CodexSwitchCriterion {
 pub struct CodexSwitchOrder {
     pub rules: Vec<CodexSwitchCriterion>,
     pub plans: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_credit_preference: Option<CodexResetCreditPreference>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,6 +134,8 @@ pub struct UserConfig {
     /// 网页查询服务是否启用
     #[serde(default = "default_report_enabled")]
     pub report_enabled: bool,
+    #[serde(default)]
+    pub report_allow_lan: bool,
     /// 网页查询服务首选端口
     #[serde(default = "default_report_port")]
     pub report_port: u16,
@@ -181,6 +197,9 @@ pub struct UserConfig {
     /// OAuth 套餐范围；旧配置默认全部，显式空数组关闭套餐额度轮询。
     #[serde(default = "default_codex_auto_refresh_plan_types")]
     pub codex_auto_refresh_plan_types: Vec<String>,
+    /// 是否每小时自动刷新 Codex 订阅状态（关闭后仅保留手动刷新）
+    #[serde(default = "default_codex_subscription_refresh_enabled")]
+    pub codex_subscription_refresh_enabled: bool,
     /// Codex 切号时是否同步覆盖 WSL 配置 (Windows Only)
     #[serde(default = "default_codex_sync_wsl")]
     pub codex_sync_wsl: bool,
@@ -193,6 +212,11 @@ pub struct UserConfig {
     /// 本地 API 模式下的原生下一步预测；额外消耗供应商额度，默认开启。
     #[serde(default = "default_codex_app_native_predictions_enabled")]
     pub codex_app_native_predictions_enabled: bool,
+    /// Only verified SSH API routes may opt into next-message suggestions.
+    #[serde(default)]
+    pub codex_app_ssh_predictions_enabled: bool,
+    #[serde(default)]
+    pub(crate) codex_pool_predictions: prediction::Policy,
     /// 旧配置首次升级后开启预测，之后保留用户偏好。
     #[serde(default)]
     pub(crate) codex_app_native_predictions_default_on_migrated: bool,
@@ -241,6 +265,8 @@ pub struct UserConfig {
     /// WorkBuddy 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_workbuddy_auto_refresh")]
     pub workbuddy_auto_refresh_minutes: i32,
+    #[serde(default = "default_workbuddy_auto_refresh")]
+    pub workbuddy_ai_auto_refresh_minutes: i32,
     /// MiniMax Code 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_minimax_code_auto_refresh")]
     pub minimax_code_auto_refresh_minutes: i32,
@@ -763,9 +789,13 @@ pub struct UserConfig {
     /// 是否启用 WorkBuddy 配额预警通知
     #[serde(default = "default_workbuddy_quota_alert_enabled")]
     pub workbuddy_quota_alert_enabled: bool,
+    #[serde(default = "default_workbuddy_quota_alert_enabled")]
+    pub workbuddy_ai_quota_alert_enabled: bool,
     /// WorkBuddy 配额预警阈值（百分比）
     #[serde(default = "default_workbuddy_quota_alert_threshold")]
     pub workbuddy_quota_alert_threshold: i32,
+    #[serde(default = "default_workbuddy_quota_alert_threshold")]
+    pub workbuddy_ai_quota_alert_threshold: i32,
     /// 是否启用 MiniMax Code 配额预警通知
     #[serde(default = "default_minimax_code_quota_alert_enabled")]
     pub minimax_code_quota_alert_enabled: bool,
@@ -853,7 +883,19 @@ fn default_report_port() -> u16 {
     DEFAULT_REPORT_PORT
 }
 fn default_report_token() -> String {
-    "change-this-token".to_string()
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+pub(crate) fn valid_report_token(token: &str) -> bool {
+    !matches!(token.trim(), "" | "change-this-token")
+}
+
+pub(crate) fn replace_legacy_report_token(config: &mut UserConfig) -> bool {
+    if config.report_token.trim() != "change-this-token" {
+        return false;
+    }
+    config.report_token = default_report_token();
+    true
 }
 fn default_global_proxy_enabled() -> bool {
     false
@@ -926,6 +968,9 @@ fn default_codex_auto_refresh() -> i32 {
 fn default_codex_auto_refresh_plan_types() -> Vec<String> {
     ["free", "go", "plus", "pro", "team", "business", "enterprise", "edu_k12", "unknown"]
         .into_iter().map(str::to_string).collect()
+}
+fn default_codex_subscription_refresh_enabled() -> bool {
+    true
 }
 fn default_codex_sync_wsl() -> bool {
     false
@@ -1483,6 +1528,7 @@ impl Default for UserConfig {
             ws_enabled: true,
             ws_port: DEFAULT_WS_PORT,
             report_enabled: default_report_enabled(),
+            report_allow_lan: false,
             report_port: default_report_port(),
             report_token: default_report_token(),
             global_proxy_enabled: default_global_proxy_enabled(),
@@ -1504,10 +1550,13 @@ impl Default for UserConfig {
             auto_refresh_minutes: default_auto_refresh(),
             codex_auto_refresh_minutes: default_codex_auto_refresh(),
             codex_auto_refresh_plan_types: default_codex_auto_refresh_plan_types(),
+            codex_subscription_refresh_enabled: default_codex_subscription_refresh_enabled(),
             codex_sync_wsl: default_codex_sync_wsl(),
             codex_app_ui_injection_enabled: default_codex_app_ui_injection_enabled(),
             codex_app_api_quota_compat_enabled: default_codex_app_enhancements_enabled(),
             codex_app_native_predictions_enabled: default_codex_app_native_predictions_enabled(),
+            codex_app_ssh_predictions_enabled: false,
+            codex_pool_predictions: Default::default(),
             codex_app_native_predictions_default_on_migrated: true,
             codex_wsl_config_dir: default_codex_wsl_config_dir(),
             gemini_desktop_auto_refresh_minutes: default_gemini_desktop_auto_refresh(),
@@ -1525,6 +1574,7 @@ impl Default for UserConfig {
             codebuddy_auto_refresh_minutes: default_codebuddy_auto_refresh(),
             codebuddy_cn_auto_refresh_minutes: default_codebuddy_cn_auto_refresh(),
             workbuddy_auto_refresh_minutes: default_workbuddy_auto_refresh(),
+            workbuddy_ai_auto_refresh_minutes: default_workbuddy_auto_refresh(),
             minimax_code_auto_refresh_minutes: default_minimax_code_auto_refresh(),
             qoder_auto_refresh_minutes: default_qoder_auto_refresh(),
             qoder_cn_auto_refresh_minutes: default_qoder_auto_refresh(),
@@ -1720,7 +1770,9 @@ impl Default for UserConfig {
             trae_solo_cn_quota_alert_enabled: default_trae_quota_alert_enabled(),
             trae_solo_cn_quota_alert_threshold: default_trae_quota_alert_threshold(),
             workbuddy_quota_alert_enabled: default_workbuddy_quota_alert_enabled(),
+            workbuddy_ai_quota_alert_enabled: default_workbuddy_quota_alert_enabled(),
             workbuddy_quota_alert_threshold: default_workbuddy_quota_alert_threshold(),
+            workbuddy_ai_quota_alert_threshold: default_workbuddy_quota_alert_threshold(),
             minimax_code_quota_alert_enabled: default_minimax_code_quota_alert_enabled(),
             minimax_code_quota_alert_threshold: default_minimax_code_quota_alert_threshold(),
         }
@@ -1780,9 +1832,7 @@ pub(crate) fn global_proxy_applies(config: &UserConfig, platform: Option<&str>) 
 
 impl UserConfig {
     pub(crate) fn allows_codex_active_switch(&self) -> bool {
-        self.codex_auto_switch_enabled
-            && self.codex_auto_switch_while_running
-            && self.codex_launch_on_switch
+        self.codex_auto_switch_enabled && self.codex_auto_switch_while_running
     }
 
     pub(crate) fn platform_proxy_override(&self, platform: &str) -> Option<&PlatformProxyConfig> {
@@ -1968,6 +2018,7 @@ pub fn load_user_config() -> Result<UserConfig, String> {
     };
 
     // 兼容旧配置：平台独立预警字段不存在时，继承历史全局预警配置
+    let missing_report_token = value.get("report_token").is_none();
     if let Some(obj) = value.as_object_mut() {
         split_legacy_antigravity_app_path(obj);
         if !obj.contains_key("kiro_auto_refresh_minutes") {
@@ -2004,6 +2055,13 @@ pub fn load_user_config() -> Result<UserConfig, String> {
             obj.insert(
                 "claude_auto_refresh_minutes".to_string(),
                 json!(inherited_refresh),
+            );
+        }
+
+        if !obj.contains_key("codex_subscription_refresh_enabled") {
+            obj.insert(
+                "codex_subscription_refresh_enabled".to_string(),
+                json!(default_codex_subscription_refresh_enabled()),
             );
         }
 
@@ -2766,10 +2824,11 @@ pub fn load_user_config() -> Result<UserConfig, String> {
         }
     });
 
-    if startup_minimized_migrated {
+    let rotated = replace_legacy_report_token(&mut config);
+    if startup_minimized_migrated || rotated || missing_report_token {
         if let Err(error) = persist_user_config(&config) {
             crate::modules::logger::log_warn(&format!(
-                "关闭启动后自动最小化失败，已在本次运行生效，下次启动将重试: {}",
+                "保存配置升级结果失败，已在本次运行生效，下次启动将重试: {}",
                 error
             ));
         }
@@ -3031,7 +3090,10 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
         automation_features: vec![
             super::automation_protocol::CLIENT_ACTIONS_FEATURE.into(),
             super::automation_protocol::PELICAN_TESTS_FEATURE.into(),
+            super::automation_protocol::PELICAN_FINGERPRINT_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_ORGANIZATION_FEATURE.into(),
+            super::automation_protocol::CODEX_ACCOUNT_PIN_FEATURE.into(),
+            super::automation_protocol::CODEX_ACCOUNT_IMPORT_FEATURE.into(),
         ],
     };
 
@@ -3074,5 +3136,28 @@ mod server_status_tests {
 
         // Missing file is a no-op
         clear_server_status_file(&path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod subscription_refresh_config_tests {
+    use super::UserConfig;
+    use serde_json::json;
+
+    #[test]
+    fn codex_subscription_refresh_enabled_defaults_on_and_can_be_disabled() {
+        let mut value = serde_json::to_value(UserConfig::default()).unwrap();
+        assert_eq!(value["codex_subscription_refresh_enabled"], json!(true));
+
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("codex_subscription_refresh_enabled");
+        let legacy: UserConfig = serde_json::from_value(value.clone()).unwrap();
+        assert!(legacy.codex_subscription_refresh_enabled);
+
+        value["codex_subscription_refresh_enabled"] = json!(false);
+        let disabled: UserConfig = serde_json::from_value(value).unwrap();
+        assert!(!disabled.codex_subscription_refresh_enabled);
     }
 }

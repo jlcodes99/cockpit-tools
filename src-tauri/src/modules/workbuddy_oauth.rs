@@ -391,7 +391,7 @@ pub async fn complete_login(login_id: &str) -> Result<WorkbuddyOAuthCompletePayl
                 }
             }
             Err(e) => {
-                logger::log_warn(&format!("[WorkBuddy OAuth] 轮询 token 请求失败:{}", e));
+                logger::log_warn(&format!("[WorkBuddy OAuth] 轮询 token 请求失败:{}", e.without_url()));
             }
         }
 
@@ -614,6 +614,27 @@ pub(super) fn billing_headers(
         );
     }
     Ok(headers)
+}
+
+/// The independent CLI authorizes one read of personal billing resources.
+/// Never refresh a token here, follow redirects, or persist a desktop login.
+pub(super) async fn read_cli_credits(
+    access_token: &str,
+    uid: &str,
+) -> Result<Value, String> {
+    let client = crate::utils::http::account_proxy_builder()
+        .user_agent(WORKBUDDY_HTTP_USER_AGENT)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|_| "BUDDY_RESOURCE_CLIENT")?;
+    let mut headers = billing_headers(access_token, Some(uid), None, None, "zh")?;
+    if let Some(auth) = headers.get_mut(reqwest::header::AUTHORIZATION) {
+        auth.set_sensitive(true);
+    }
+    crate::modules::buddy_resource_api::fetch(&client, WORKBUDDY_API_ENDPOINT, headers).await
 }
 
 async fn post_user_resource(
@@ -948,11 +969,12 @@ pub(super) fn quota_unauthorized(quota_error: &str) -> bool {
             && quota_error.ends_with(" (http=401)"))
 }
 
+pub(super) fn refresh_revoked(error: &str) -> bool {
+    error.contains("invalid_grant") && error.contains("refresh token revoked")
+}
+
 pub(super) fn classify_quota_refresh_error<'a>(token_refresh_error: Option<&str>, quota_error: &'a str) -> &'a str {
-    let refresh_revoked = token_refresh_error.is_some_and(|error| {
-        error.contains("invalid_grant") && error.contains("refresh token revoked")
-    });
-    if quota_unauthorized(quota_error) && refresh_revoked {
+    if quota_unauthorized(quota_error) && token_refresh_error.is_some_and(refresh_revoked) {
         REAUTH_REQUIRED
     } else {
         quota_error
@@ -999,10 +1021,12 @@ pub(super) async fn query_quota(
         match fetch_refreshed_profile(account, &account.access_token, account.domain.as_deref()).await {
             Ok(updated) => updated,
             Err(error) => {
-                logger::log_warn(&format!(
-                    "[WorkBuddy] 刷新账号资料失败，保留原身份并继续查询配额:{}",
-                    error
-                ));
+                // Upstream error bodies may contain private account details.
+                logger::log_warn(if error == "请求账号资料失败 (http=401)" {
+                    "[WorkBuddy] stage=profile status=401"
+                } else {
+                    "[WorkBuddy] stage=profile result=failed"
+                });
                 account.clone()
             }
         };
@@ -1032,12 +1056,6 @@ pub(super) async fn query_quota(
     .ok();
 
     let mut quota_refresh_error: Option<String> = None;
-    logger::log_info(&format!(
-        "[WorkBuddy][IDE Token] 尝试刷新 user_resource: has_uid={}, has_enterprise_id={}, has_domain={}",
-        resolved_uid.is_some(),
-        resolved_enterprise_id.is_some(),
-        account.domain.is_some()
-    ));
     let user_resource = match fetch_quota_resource_for_account(
         account.access_token.as_str(),
         resolved_uid.as_deref(),
@@ -1047,14 +1065,15 @@ pub(super) async fn query_quota(
     .await
     {
         Ok(payload) => {
-            logger::log_info("[WorkBuddy][IDE Token] 刷新额度成功");
+            logger::log_info("[WorkBuddy] stage=quota result=ok");
             Some(payload)
         }
         Err(err) => {
-            logger::log_warn(&format!(
-                "[WorkBuddy][IDE Token] 刷新 user_resource 失败:{}",
-                err
-            ));
+            logger::log_warn(if quota_unauthorized(&err) {
+                "[WorkBuddy] stage=quota status=401"
+            } else {
+                "[WorkBuddy] stage=quota result=failed"
+            });
             quota_refresh_error = Some(err);
             None
         }

@@ -1,11 +1,23 @@
+import { QuickActions } from "../quick-actions/QuickActions";
+import { CodexAccountPlanBadge } from "./CodexAccountPlanBadge";
 import { CodexConfigMaintenance } from './CodexConfigMaintenance';
 import type { CodexServiceModelScope } from "../../utils/codexModelRoutingValue";
-import { formatAcpCodexError } from "../../services/acpCodexService";
+import { acpSource, formatAcpCodexError } from "../../services/acpCodexService";
 import { useCodexPlatformLaunch } from "./useCodexPlatformLaunch";
 import { resolveCodexAccountDisplayName } from "../../utils/codexAccountDisplayName";
 import { isCodexLaunchCancelled } from '../../utils/codexLaunchCancellation';
 import {
   ArrowRight,
+  ArrowLeftRight,
+  Database,
+  CalendarClock,
+  PanelTopClose,
+  Power,
+  Pencil,
+  Tag,
+  FileText,
+  Upload,
+  UserPlus,
   BarChart3,
   Check,
   ChevronDown,
@@ -19,6 +31,7 @@ import {
   Save,
   Server,
   SlidersHorizontal,
+  Terminal,
   UserRound,
   Wrench,
   X,
@@ -117,11 +130,23 @@ import {
   resolveCodexContextOverridePreset,
 } from "./CodexContextOverrideEditor";
 import { CodexExperimentalModelEditor } from "./CodexExperimentalModelEditor";
-import { getCodexExperimentalModelErrorMessage } from "../../utils/codexExperimentalModel";
+import { getCodexExperimentalModelErrorMessage, resolveCodexLaunchModelSource } from "../../utils/codexExperimentalModel";
 import { CodexSessionVisibilityRepairModal } from "./CodexSessionVisibilityRepairModal";
 import { CodexSpeedControl } from "./CodexSpeedControl";
 import { useLaunchPreviewChildReturnFocus } from "./useLaunchPreviewChildReturnFocus";
 import "./CodexLaunchPreviewModal.css";
+
+const PREVIEW_ICONS: Partial<Record<string, typeof Terminal>> = {
+  provider: ArrowLeftRight, cli: Terminal, "local-cli": Terminal, "refresh-quota": RefreshCw,
+  members: UserPlus, "api-service-membership": Server, "edit-credentials": Pencil,
+  "service-panel": Database, "usage-detail": Database, dashboard: Database, tags: Tag,
+  "account-note": FileText, export: Upload, "api-key-visibility": KeyRound, "oauth-binding": Link2,
+  subscription: CalendarClock, "issue-detail": CircleAlert, "toggle-service": Power, "hide-entry": PanelTopClose,
+  "full-page": ArrowRight, "clear-port": Wrench, "reset-credits": RefreshCw,
+};
+const PREVIEW_PRIORITY = ["provider", "members", "cli", "local-cli", "refresh-quota", "dashboard",
+  "usage-detail", "service-panel", "api-service-membership", "edit-credentials", "account-note"];
+const PREVIEW_MORE = ["reset-credits", "api-key-visibility", "toggle-service", "hide-entry", "clear-port", "oauth-binding"];
 
 export const DEFAULT_CODEX_INSTANCE_ID = "__default__";
 
@@ -186,6 +211,9 @@ export interface CodexLaunchPreviewOAuthBinding {
 }
 
 interface CodexLaunchPreviewModalProps {
+  remoteLabel?: string;
+  localCliPreview?: boolean;
+  launchBlockedReason?: string | null;
   serviceModelScope?: CodexServiceModelScope;
   account?: CodexAccount | null;
   accountLabel: string;
@@ -222,6 +250,9 @@ interface ContextConfigSnapshot {
 }
 
 export function CodexLaunchPreviewModal({
+  remoteLabel,
+  localCliPreview = false,
+  launchBlockedReason,
   account: accountSnapshot,
   serviceModelScope,
   accountLabel,
@@ -531,7 +562,7 @@ export function CodexLaunchPreviewModal({
   configLoadInputs.current = { selectedInstance, accounts, loadedConfig, loadedInstanceKey };
 
   useEffect(() => {
-    if (isPlatform) { setLoading(false); setConfigLoadError(null); return; }
+    if (remoteLabel || isPlatform) { setLoading(false); setConfigLoadError(null); return; }
     let active = true;
     const session = ++configSession.current;
     contextReloadRequest.current += 1;
@@ -551,7 +582,7 @@ export function CodexLaunchPreviewModal({
       setLoadedInstanceKey(null);
     }
     setError(null);
-    const cached = getCachedCodexLaunchPreviewConfig(instanceId);
+    const cached = getCachedCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
     // A retry after a slow pre-save read keeps the user's draft. Only an
     // explicit reload after a conflict replaces it with the latest snapshot.
     if (!retained) {
@@ -583,7 +614,7 @@ export function CodexLaunchPreviewModal({
       setMixedCatalog(routing?.catalog);
     }
     const startedAt = performance.now();
-    void loadCodexLaunchPreviewConfig(instanceId, mode === "apiService")
+    void loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId)
       .then((config) => {
         if (active && session === configSession.current) {
           const latest = configLoadInputs.current;
@@ -618,7 +649,7 @@ export function CodexLaunchPreviewModal({
       active = false;
       configSession.current += 1;
     };
-  }, [previewTargetKey, configReload, applyLoadedConfig, instanceId, setError, isPlatform, resetManualRefresh]);
+  }, [previewTargetKey, accountId, usesServiceCatalog, configReload, applyLoadedConfig, instanceId, setError, isPlatform, remoteLabel, resetManualRefresh]);
 
   // An initially empty instance cache can arrive after the configuration read.
   // Initialize routing once; later runtime-only refreshes never replace drafts.
@@ -634,11 +665,13 @@ export function CodexLaunchPreviewModal({
 
   const configErrorMessage = configLoadError === "CODEX_LAUNCH_PREVIEW_CONFIG_CHANGED"
     ? t("codex.launchPreview.configChanged")
-    : configLoadError === CODEX_LAUNCH_PREVIEW_CONFIG_TIMEOUT
-      ? t("codex.launchPreview.configLoadTimeout")
-      : configLoadError
-        ? t("instances.form.codexQuickConfig.loadFailed", { error: configLoadError })
-        : null;
+    : configLoadError === "CODEX_PREVIEW_ACCOUNT_MISSING"
+      ? t("instances.quota.accountMissing")
+      : configLoadError === CODEX_LAUNCH_PREVIEW_CONFIG_TIMEOUT
+        ? t("codex.launchPreview.configLoadTimeout")
+        : configLoadError
+          ? t("instances.form.codexQuickConfig.loadFailed", { error: configLoadError })
+          : null;
 
   const normalizedRoutingRoutes = useMemo(
     () => normalizeCodexModelRoutingRoutes(routingRoutes, accounts),
@@ -753,10 +786,7 @@ export function CodexLaunchPreviewModal({
       // Check before a write, not during passive status refresh. Closing the
       // dialog while this read is pending invalidates the session and cancels
       // the write; merely abandoning the Promise would still apply it later.
-      const latest = await loadCodexLaunchPreviewConfig(
-        instanceId,
-        mode === "apiService",
-      );
+      const latest = await loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
       if (session !== configSession.current) return false;
       const currentInstance = configLoadInputs.current.selectedInstance;
       if (codexLaunchPreviewQuickConfigKey(latest) !== codexLaunchPreviewQuickConfigKey(loadedConfig) ||
@@ -768,7 +798,7 @@ export function CodexLaunchPreviewModal({
           return false;
         }
         // 启动/切号以当前配置为准：放弃过期草稿，不回写旧配置，也不要求手动重载。
-        rememberCodexLaunchPreviewConfig(instanceId, latest);
+        rememberCodexLaunchPreviewConfig(instanceId, latest, usesServiceCatalog, accountId);
         applyLoadedConfig(latest);
         setLoadedInstanceKey(currentInstance ? codexLaunchPreviewInstanceConfigKey(currentInstance) : null);
         const routes = normalizeCodexModelRoutingRoutes(currentInstance?.modelRouting?.routes ?? [], accounts);
@@ -907,7 +937,8 @@ export function CodexLaunchPreviewModal({
           experimental_model_catalog_reset_default_model_id: latest.experimental_model_catalog_reset_default_model_id,
         };
       }
-      rememberCodexLaunchPreviewConfig(instanceId, saved);
+      saved = { ...saved, preview_account_catalog_modes: latest.preview_account_catalog_modes };
+      rememberCodexLaunchPreviewConfig(instanceId, saved, usesServiceCatalog, accountId);
       // A dispatched write may finish after Close. Keep shared snapshots current,
       // but do not revive the dismissed preview or continue its launch/switch.
       if (session !== configSession.current) return false;
@@ -954,6 +985,8 @@ export function CodexLaunchPreviewModal({
     defaultModelId,
     dirty,
     quickConfigDirty,
+    accountId,
+    usesServiceCatalog,
     instanceConfigChanged,
     configLoadError,
     loadedConfig,
@@ -980,6 +1013,19 @@ export function CodexLaunchPreviewModal({
 
   const handleExecute = useCallback(
     async (launchAfterSwitch: boolean, cliAction?: CodexLaunchPreviewAction) => {
+      if (remoteLabel) {
+        if (busy || launchBlockedReason) return;
+        setExecuting("switch");
+        setError(null);
+        try {
+          await onExecute(false);
+        } catch (cause) {
+          setError(String(cause).replace(/^Error:\s*/, ""));
+        } finally {
+          setExecuting(null);
+        }
+        return;
+      }
       if (configBusy) return;
       if (platformLaunch) {
         setError(null);
@@ -1060,6 +1106,7 @@ export function CodexLaunchPreviewModal({
     },
     [
       accounts,
+      remoteLabel, busy, launchBlockedReason,
       platformLaunch,
       mode,
       configBusy,
@@ -1083,6 +1130,20 @@ export function CodexLaunchPreviewModal({
     loadedConfig &&
     !loadedConfig.experimental_model_catalog_available &&
     !loadedConfig.experimental_model_catalog_enabled;
+  const previewSource = resolveCodexLaunchModelSource(
+    loadedConfig, providerAccessMode, catalogEnabled, usesServiceCatalog, routingEnabledForSave,
+  );
+  const showInstanceModels = previewSource === "instance" || previewSource === "service" ||
+    previewSource === "routing";
+  const previewSourceDescription = previewSource === "account"
+    ? t("codex.modelManagement.previewAccount")
+    : previewSource === "service"
+      ? t("codex.modelManagement.previewService")
+      : previewSource === "instance"
+        ? t("codex.modelManagement.previewInstance")
+        : previewSource === "native"
+          ? t("codex.modelManagement.previewNative")
+          : previewSource === "routing" ? t("codex.modelManagement.routingManagedHint") : t("common.loading");
   const defaultModel = picker.defaultModelId
     ? picker.models.find((model) => model.model_id === picker.defaultModelId)
     : null;
@@ -1261,13 +1322,20 @@ export function CodexLaunchPreviewModal({
       buildFact("id_token", tokenAccount.tokens?.id_token, 10 * 60, false),
     ];
   }, [account, i18n.language, i18n.resolvedLanguage, manualRefreshedAccount, t]);
-  const displayFacts = [
-    ...(summary?.facts ?? fallbackFacts),
-    ...tokenExpiryFacts,
-  ];
+  const accountFacts = summary?.facts ?? fallbackFacts;
   const displayQuotaItems =
     summary?.quotaItems ?? accountPresentation?.quotaItems.slice(0, 3) ?? [];
-  const displayActions: CodexLaunchPreviewAction[] = platformLaunch ? [
+  const displayActions: CodexLaunchPreviewAction[] = remoteLabel
+    ? (actions ?? []).map(item => item.id === "cli" ? {
+        ...item,
+        // This opens the explicit local CLI preview. It must not be routed
+        // through handleExecute, which switches the selected SSH host.
+        id: "local-cli",
+        label: [t("remoteEnv.localShort"), item.label].join(" · "),
+        description: t("remoteEnv.localSub"),
+        disabled: item.disabled || Boolean(launchBlockedReason),
+      } : item)
+    : platformLaunch ? [
     ...(actions ?? []).filter(a => ["original", "tags", "account-note", "api-service-membership"].includes(a.id)),
     ...(mode === "instance" ? [] : [{ id: "cli", label: t("common.cliQuickLaunch"), description: t("codex.acpLaunch.terminalHint"), onAction: () => {} }]),
     { id: "refresh-quota", label: t("common.shared.refreshQuota"), description: platformLaunch.name, onAction: platformLaunch.refresh },
@@ -1277,7 +1345,10 @@ export function CodexLaunchPreviewModal({
     accountMetaLabel ||
     accountPresentation?.planLabel ||
     (mode === "apiService" ? "API Key" : "Codex");
-  const displayContextText = platformLaunch?.name || summary?.contextText || fallbackContextText;
+  const displayContextText = [
+    platformLaunch?.name || summary?.contextText || fallbackContextText,
+    summary?.footerText,
+  ].filter(Boolean).join(" · ");
   // API 服务的「启用生图」：在预览正文里单独成行，与 DeepSeek 启动预览保持一致。
   const imageForwardAction = displayActions.find(
     (action) => action.id === "image-forward",
@@ -1288,6 +1359,8 @@ export function CodexLaunchPreviewModal({
       action.id !== "speed" &&
       action.id !== "image-forward",
   );
+  const subject = account ? acpSource(account)?.platform ?? (isApiKeySubject ? "api" : "oauth") : "service";
+  const previewScope = `codex.preview.${subject}.${mode}${remoteLabel ? ".remote" : ""}`;
   const subjectIcon =
     mode === "apiService" ? (
       <Server size={19} />
@@ -1447,7 +1520,7 @@ export function CodexLaunchPreviewModal({
     setContextConfigReloading(true);
     setContextConfigError(null);
     try {
-      const config = await loadCodexLaunchPreviewConfig(instanceId, mode === "apiService");
+      const config = await loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
       if (session !== configSession.current || request !== contextReloadRequest.current) return;
       const latest = configLoadInputs.current;
       const routing = latest.selectedInstance?.modelRouting;
@@ -1478,7 +1551,7 @@ export function CodexLaunchPreviewModal({
         setContextConfigReloading(false);
       }
     }
-  }, [applyLoadedConfig, busy, checkingConfig, contextConfigSaving, instanceId, loading, mode, previewTargetKey, setError, t]);
+  }, [applyLoadedConfig, busy, checkingConfig, contextConfigSaving, instanceId, loading, accountId, usesServiceCatalog, previewTargetKey, setError, t]);
 
   /** 「应用上下文」直接落盘：立即写入 model_context_window / 自动压缩阈值，
    *  失败时保留弹框并在弹框内提示，避免用户以为已保存但 config.toml 没有变化。 */
@@ -1525,10 +1598,7 @@ export function CodexLaunchPreviewModal({
     try {
       // 与「保存」一致：写入前重读一次配置，外部已改动时拒绝应用，
       // 避免「应用上下文」绕过校验、静默覆盖别处的修改。
-      const latest = await loadCodexLaunchPreviewConfig(
-        instanceId,
-        mode === "apiService",
-      );
+      const latest = await loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
       if (session !== configSession.current) return;
       if (
         codexLaunchPreviewQuickConfigKey(latest) !==
@@ -1538,7 +1608,7 @@ export function CodexLaunchPreviewModal({
         return;
       }
       setCheckingConfig(false);
-      const saved = await saveCodexInstanceQuickConfig(
+      let saved = await saveCodexInstanceQuickConfig(
         instanceId,
         contextOverrideEnabled ? contextWindow : undefined,
         contextOverrideEnabled ? compactLimit : undefined,
@@ -1546,7 +1616,8 @@ export function CodexLaunchPreviewModal({
         models,
         defaultModelId,
       );
-      rememberCodexLaunchPreviewConfig(instanceId, saved);
+      saved = { ...saved, preview_account_catalog_modes: latest.preview_account_catalog_modes };
+      rememberCodexLaunchPreviewConfig(instanceId, saved, usesServiceCatalog, accountId);
       if (session !== configSession.current) return;
       applyLoadedConfig(saved);
       setContextConfigSnapshot(null);
@@ -1575,7 +1646,8 @@ export function CodexLaunchPreviewModal({
     defaultModelId,
     instanceId,
     loadedConfig,
-    mode,
+    accountId,
+    usesServiceCatalog,
     models,
   ]);
 
@@ -1630,37 +1702,26 @@ export function CodexLaunchPreviewModal({
     handleReauthorize(true);
   }, [handleReauthorize, manualRefreshResult?.requiresReauth]);
 
-  const renderFooterAction = (action: CodexLaunchPreviewAction) => (
-    <div
-      key={action.id}
-      className={`codex-launch-preview-action-item ${
-        action.control ? "has-control" : ""
-      }`}
-      title={action.description}
-    >
-      {action.control ? (
-        <>
-          <span className="codex-launch-preview-action-label">
-            {action.label}
-          </span>
-          {action.control}
-        </>
-      ) : (
-        <button
-          type="button"
-          className={`codex-launch-preview-action-button ${
-            action.tone === "danger" ? "is-danger" : ""
-          }`}
-          onClick={() => void handleAuxiliaryAction(action)}
-          disabled={busy || (action.id === "cli" && (configBusy || platformLaunch?.canLaunch === false)) || action.disabled || !action.onAction}
-        >
-          {runningActionId === action.id
-            ? t("common.loading", "加载中...")
-            : action.label}
-        </button>
-      )}
-    </div>
-  );
+  const renderFooterAction = (action: CodexLaunchPreviewAction) => {
+    const Icon = PREVIEW_ICONS[action.id];
+    const label = action.id === "provider" ? t("common.quickActions.provider") : action.label;
+    return (
+      <button
+        key={action.id}
+        type="button"
+        data-quick={action.id}
+        data-quick-label={label}
+        data-quick-menu={PREVIEW_MORE.includes(action.id) || action.tone === "danger"}
+        className={`btn btn-secondary codex-launch-preview-action-button ${action.tone === "danger" ? "is-danger" : ""}`}
+        title={action.description || label}
+        onClick={() => void handleAuxiliaryAction(action)}
+        disabled={busy || (action.id === "cli" && (configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false)) || action.disabled || !action.onAction}
+      >
+        {Icon && <Icon size={15} />}
+        {runningActionId === action.id ? t("common.loading") : label}
+      </button>
+    );
+  };
 
   const providerAccessModeLabel =
     providerAccessMode === DEEPSEEK_ACCESS_MODE_DIRECT
@@ -1738,7 +1799,10 @@ export function CodexLaunchPreviewModal({
               <Play size={18} />
             </div>
             <div className="codex-launch-preview-heading">
-              <h2 id="codex-launch-preview-title">{t("codex.launchPreview.title")}</h2>
+              <h2 id="codex-launch-preview-title">
+                {localCliPreview ? [t("remoteEnv.localShort"), t("common.cliQuickLaunch")].join(" · ")
+                  : t(remoteLabel ? "remoteEnv.switchRemoteAction" : "codex.launchPreview.title")}
+              </h2>
             </div>
             <button
               type="button"
@@ -1790,9 +1854,11 @@ export function CodexLaunchPreviewModal({
                   <div className="codex-launch-preview-subject-copy">
                     <div className="codex-launch-preview-subject-title-row">
                       <strong title={accountLabel}>{accountLabel}</strong>
-                      {platformLaunch?.badge ?? (
+                      {platformLaunch?.badge ?? (account && mode !== "apiService" ? (
+                        <CodexAccountPlanBadge account={account} />
+                      ) : (
                         <span className="codex-launch-preview-plan-badge">{displayBadgeLabel}</span>
-                      )}
+                      ))}
                       {summary?.statusLabel && (
                         <span
                           className={`codex-launch-preview-status-badge ${
@@ -1803,14 +1869,14 @@ export function CodexLaunchPreviewModal({
                         </span>
                       )}
                     </div>
-                    {displayContextText && (
-                      <span title={displayContextText}>
-                        {displayContextText}
-                      </span>
-                    )}
+                    {displayContextText && <span title={displayContextText}>{displayContextText}</span>}
                   </div>
                 </div>
-                <div className="codex-launch-preview-summary-controls">
+                {remoteLabel ? (
+                  <div className="codex-launch-preview-target">
+                    <strong title={remoteLabel}>{t("remoteEnv.currentRemotePrefix")} · {remoteLabel}</strong>
+                  </div>
+                ) : <div className="codex-launch-preview-summary-controls">
                   {!platformLaunch && <CodexSpeedControl
                     key={`${mode}:${instanceId}:${accountId}`}
                     scope={mode === "apiService" ? "api" : mode === "instance" ? "instance" : "account"}
@@ -1855,16 +1921,19 @@ export function CodexLaunchPreviewModal({
                       </>
                     )}
                   </div>
-                </div>
+                </div>}
               </div>
 
               {platformLaunch ? platformLaunch.quota : <>
-              <p className="codex-launch-preview-token-note">
-                {t(mode === "apiService" ? "codex.speed.apiHint" : "codex.speed.launchHint")}
-              </p>
-              {displayFacts.length > 0 && (
-                <div className="codex-launch-preview-facts">
-                  {displayFacts.map((fact, index) => (
+              {(displayQuotaItems.length > 0 || getCodexSkydiveUsage(account)) && (
+                <div className="codex-launch-preview-quota">
+                  <CodexQuotaMiniRows items={displayQuotaItems} account={account ?? undefined} t={t} />
+                </div>
+              )}
+
+              {[accountFacts, tokenExpiryFacts].map((facts, group) => facts.length > 0 && (
+                <div className="codex-launch-preview-facts" key={group}>
+                  {facts.map((fact, index) => (
                     <div
                       key={`${fact.label}-${index}`}
                       className={[
@@ -1884,13 +1953,17 @@ export function CodexLaunchPreviewModal({
                     </div>
                   ))}
                 </div>
-              )}
+              ))}
 
               {tokenExpiryFacts.length > 0 && (
                 <p className="codex-launch-preview-token-note">
                   {t("codex.launchPreview.tokenExpiryDescription")}
                 </p>
               )}
+
+              {!remoteLabel && <p className="codex-launch-preview-token-note">
+                {t(mode === "apiService" ? "codex.speed.apiHint" : "codex.speed.launchHint")}
+              </p>}
 
               {summary?.usage &&
                 (summary.usage.requests ||
@@ -1944,12 +2017,6 @@ export function CodexLaunchPreviewModal({
                   </div>
                 )}
 
-              {(displayQuotaItems.length > 0 || getCodexSkydiveUsage(account)) && (
-                <div className="codex-launch-preview-quota">
-                  <CodexQuotaMiniRows items={displayQuotaItems} account={account ?? undefined} t={t} />
-                </div>
-              )}
-
               </>}
               {summary?.tags && summary.tags.length > 0 && (
                 <div className="codex-launch-preview-tags">
@@ -1963,7 +2030,7 @@ export function CodexLaunchPreviewModal({
               )}
             </section>
 
-            <div className="codex-launch-preview-tool-list">
+            {!remoteLabel && <div className="codex-launch-preview-tool-list">
               {!platformLaunch && isApiKeySubject && mode !== "apiService" && (
                 <section className="codex-launch-preview-tool-row">
                   <div className="codex-launch-preview-tool-icon">
@@ -2240,36 +2307,24 @@ export function CodexLaunchPreviewModal({
                   <div className="codex-launch-preview-tool-copy">
                     <h3>{t("codex.modelManagement.title", "模型管理")}</h3>
                     <p>
-                      {catalogEnabled
-                        ? t("codex.modelManagement.enabledDescription")
-                        : t(
-                            "codex.modelManagement.disabledDescription",
-                            "默认关闭；关闭时模型列表、顺序、默认模型和推理强度均跟随官方。",
-                          )}
+                      {previewSourceDescription}
                     </p>
-                    {routingEnabledForSave && (
-                      <p>
-                        {t(
-                          "codex.modelManagement.routingManagedHint",
-                          "混合模型路由只在实例运行时临时使用这份模型目录，停止后自动恢复；它不会改动这里的开关状态。",
-                        )}
-                      </p>
-                    )}
+
                     <div className="codex-launch-preview-tool-meta">
                       <span className={catalogEnabled ? "is-enabled" : ""}>
                         {loading
                           ? t("common.loading", "加载中...")
                           : catalogEnabled
                             ? t("codex.modelManagement.enabled", "已开启")
-                            : t("codex.modelManagement.disabled", "跟随官方")}
+                            : t("codex.modelManagement.disabled", "已关闭")}
                       </span>
-                      {catalogEnabled && (
+                      {catalogEnabled && showInstanceModels && (
                         <span>
                           {t("codex.launchPreview.defaultModel", "默认模型")}：
                           {defaultModelLabel}
                         </span>
                       )}
-                      {picker.models.length > 0 && (
+                      {showInstanceModels && picker.models.length > 0 && (
                         <span>
                           {t("codex.api.modelCatalog.count", {
                             count: picker.models.length,
@@ -2278,7 +2333,7 @@ export function CodexLaunchPreviewModal({
                         </span>
                       )}
                     </div>
-                    {!loading && picker.models.length > 0 && (
+                    {!loading && showInstanceModels && picker.models.length > 0 && (
                       <div className="codex-launch-preview-model-chips">
                         {picker.models.slice(0, 6).map((model) => (
                           <span key={model.model_id} title={model.model_id}>
@@ -2416,7 +2471,7 @@ export function CodexLaunchPreviewModal({
                   </section>
                 </div>
               </details></>}
-            </div>
+            </div>}
 
             {notice && (
               <div className="codex-launch-preview-notice">
@@ -2434,18 +2489,20 @@ export function CodexLaunchPreviewModal({
           </div>
 
           <div className="modal-footer codex-launch-preview-footer">
-            {!awaitingAccount && footerToolActions.length > 0 && (
-              <div className="codex-launch-preview-footer-tools">
-                {footerToolActions.map(renderFooterAction)}
-              </div>
-            )}
             <div className="codex-launch-preview-footer-main">
               <div className="codex-launch-preview-footer-start">
-                {summary?.footerText && (
-                  <span className="codex-launch-preview-action-meta">
-                    {summary.footerText}
-                  </span>
+                {!awaitingAccount && (
+                  <QuickActions key={previewScope} scope={previewScope} variant="preview" priority={PREVIEW_PRIORITY}>
+                    {footerToolActions.filter(action => !action.control).map(renderFooterAction)}
+                  </QuickActions>
                 )}
+                {!awaitingAccount && footerToolActions.map(action => action.control && (
+                  <div key={action.id} className="codex-launch-preview-action-item has-control" title={action.description}>
+                    <span className="codex-launch-preview-action-label">{action.label}</span>{action.control}
+                  </div>
+                ))}
+              </div>
+              <div className="codex-launch-preview-footer-primary">
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -2453,12 +2510,7 @@ export function CodexLaunchPreviewModal({
                 >
                   {t("common.close", "关闭")}
                 </button>
-              </div>
-              <div className="codex-launch-preview-footer-primary">
-                {awaitingAccount ? accountReadStatus === 'failed' && (
-                  <button type="button" className="btn btn-primary" onClick={retryAccountRead}>{t('common.retry')}</button>
-                ) : <>
-                {account && isStandardCodexOAuthAccount(account) && (
+                {!awaitingAccount && account && isStandardCodexOAuthAccount(account) && (
                   <button
                     type="button"
                     className="btn btn-outline"
@@ -2469,6 +2521,15 @@ export function CodexLaunchPreviewModal({
                     {t("common.reauthorize", "重新授权")}
                   </button>
                 )}
+                {awaitingAccount ? accountReadStatus === 'failed' && (
+                  <button type="button" className="btn btn-primary" onClick={retryAccountRead}>{t('common.retry')}</button>
+                ) : remoteLabel ? (
+                  <button type="button" className="btn btn-primary"
+                    disabled={busy || !!launchBlockedReason} title={launchBlockedReason ?? remoteLabel}
+                    onClick={() => void handleExecute(false)}>
+                    {executing ? t("common.loading") : t("remoteEnv.switchRemoteAction")}
+                  </button>
+                ) : <>
                 {dirty && (
                   <button
                     type="button"
@@ -2482,12 +2543,13 @@ export function CodexLaunchPreviewModal({
                       : t("common.save", "保存")}
                   </button>
                 )}
-                {mode === "account" && (
+                {mode === "account" && !localCliPreview && (
                   <button
                     type="button"
                     className="btn btn-outline"
                     onClick={() => void handleExecute(false)}
-                    disabled={configBusy || platformLaunch?.canLaunch === false}
+                    title={launchBlockedReason ?? undefined}
+                    disabled={configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false}
                   >
                     {executing === "switch"
                       ? t("common.loading", "加载中...")
@@ -2498,11 +2560,13 @@ export function CodexLaunchPreviewModal({
                   type="button"
                   className="btn btn-primary"
                   onClick={() => void handleExecute(mode !== "instance")}
-                  disabled={configBusy || platformLaunch?.canLaunch === false}
+                  title={launchBlockedReason ?? undefined}
+                  disabled={configBusy || !!launchBlockedReason || platformLaunch?.canLaunch === false}
                 >
                   {mode !== "instance" && <Play size={15} />}
                   {executing !== null
                     ? t("common.loading", "加载中...")
+                    : localCliPreview ? t("common.cliQuickLaunch")
                     : mode === "account"
                       ? t("codex.launchPreview.switchAndStart")
                       : mode === "apiService"
@@ -2792,7 +2856,7 @@ export function CodexLaunchPreviewModal({
                         "codex.modelManagement.routingManagedHint",
                         "混合模型路由只在实例运行时临时使用这份模型目录，停止后自动恢复；它不会改动这里的开关状态。",
                       )
-                    : t("codex.modelManagement.enabledDescription")}
+                    : previewSourceDescription}
                 </p>
               </div>
               <button

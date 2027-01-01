@@ -56,7 +56,7 @@ export function requestedServiceTierLabelKey(tier: string): string | null {
 const PHASES = new Set([
   'selection', 'upstream_connect', 'upstream_response', 'stream_read',
   'downstream_delivery', 'client_canceled', 'stream_incomplete', 'completed',
-  'routing', 'upstream',
+  'routing', 'upstream', 'preparation',
 ]);
 const PHASE_ALIASES = new Map(Object.entries({
   dial: 'upstream_connect', stream_idle: 'stream_read', total_timeout: 'stream_read',
@@ -77,7 +77,7 @@ export function requestDiagnosticPhaseKey(phase: string | null | undefined): str
 /** Classify recorded stages, never an error code shared by local and upstream errors. */
 export function requestDiagnosticErrorSource(detail: CodexLocalAccessRequestDetail | null): string {
   const phase = detail?.failurePhase;
-  if (phase === 'routing' || phase === 'selection' || phase === 'identity') return 'gateway';
+  if (phase === 'routing' || phase === 'selection' || phase === 'identity' || phase === 'preparation') return 'gateway';
   // The native engine's generic "upstream" also includes validation after route
   // selection. Only the explicit response stage is evidence of an upstream reply.
   if (phase === 'upstream_response') return 'upstream';
@@ -94,6 +94,23 @@ export function formatRequestPayloadBody(payload: Pick<CodexLocalAccessRequestPa
 
 export function hasRequestFirstResponse(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+// A 429 alone does not identify a local rejection. Never attribute a retry
+// with previous upstream attempts or incomplete diagnostics to an unsent request.
+export function accountQueueTimeout(
+  event: { success: boolean; httpStatus?: number | null; errorCategory: string; errorMessage: string },
+  detail: Pick<CodexLocalAccessRequestDetail, 'failurePhase' | 'attempts' | 'truncated'> | null,
+): { seconds?: number; limit?: number; inherited?: boolean } | null {
+  if (event.success || event.httpStatus !== 429 || event.errorCategory !== 'account_busy'
+    || detail?.failurePhase !== 'routing' || detail.truncated || detail.attempts.length !== 0) return null;
+  if (event.errorMessage === 'Account concurrency wait timed out') return {};
+  const match = event.errorMessage.match(
+    /^Local account concurrency wait timed out \(wait_ms=(\d+), (?:limit=(\d+), source=(global|override)|candidates=\d+)\)\. This routing attempt was not sent upstream\.$/,
+  );
+  if (!match) return null;
+  const seconds = Number(match[1]) / 1000;
+  return match[2] ? { seconds, limit: Number(match[2]), inherited: match[3] === 'global' } : { seconds };
 }
 
 export type RequestTimeoutKind = 'open' | 'idle' | 'canceled' | 'gateway';

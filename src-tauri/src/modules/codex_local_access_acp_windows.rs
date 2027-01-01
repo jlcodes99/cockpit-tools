@@ -261,7 +261,7 @@ fn refresh_catalog(profile: &Path, collection: &CodexLocalAccessCollection) -> R
     if sizes.is_empty() {
         return Ok(false);
     }
-    let overrides = codex_account::read_enabled_profile_model_definitions(profile);
+    let overrides = codex_account::read_enabled_profile_model_definitions(profile)?;
     let mut changed = false;
     crate::modules::atomic_write::update_existing_string_atomic(
         &path,

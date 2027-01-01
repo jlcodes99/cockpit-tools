@@ -1,10 +1,10 @@
-import { Children, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis, ListFilter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEscCloseTopmost } from '../hooks/useEscClose';
 import { containsWithScrollbar } from '../utils/scrollbarContainment';
-import { AccountToolbarActionLimit } from './AccountOverviewToolbar';
+import { InAccountOverviewToolbar } from './AccountOverviewToolbar';
 
 interface ResponsiveDisclosureProps {
   children: ReactNode;
@@ -12,6 +12,7 @@ interface ResponsiveDisclosureProps {
   label?: string;
   icon?: ReactNode;
   showLabel?: boolean;
+  closeOnAction?: boolean;
 }
 
 export function ResponsiveDisclosure({
@@ -20,31 +21,24 @@ export function ResponsiveDisclosure({
   label,
   icon,
   showLabel = false,
+  closeOnAction = false,
 }: ResponsiveDisclosureProps) {
   const { t } = useTranslation();
-  const toolbarActionLimit = useContext(AccountToolbarActionLimit);
+  const inAccountToolbar = useContext(InAccountOverviewToolbar);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
   const internalPointer = useRef<PointerEvent | null>(null);
   const [open, setOpen] = useState(false);
-  const [rowPosition, setRowPosition] = useState<CSSProperties>();
   const name = label ?? t('common.moreActions');
-  const toolbarActions = toolbarActionLimit !== null && variant === 'actions';
-  const actionItems = toolbarActions ? Children.toArray(children).map((child, index) => (
-    <div className="account-toolbar-action" data-action-index={index} key={isValidElement(child) ? child.key : index}>{child}</div>
-  )) : [];
-  const overflow = toolbarActions && actionItems.length > toolbarActionLimit;
-  const panelOpen = open && (!toolbarActions || overflow);
-
-  useEscCloseTopmost(panelOpen, () => {
+  useEscCloseTopmost(open, () => {
     setOpen(false);
     trigger.current?.focus();
   }, variant === 'row' ? panel : root);
 
   useEffect(() => {
-    if (!panelOpen) return;
+    if (!open) return;
     const closeOutside = (event: PointerEvent) => {
       if (event !== internalPointer.current && event.target instanceof Node
         && !containsWithScrollbar(root.current, event.target)
@@ -69,66 +63,64 @@ export function ResponsiveDisclosure({
         window.removeEventListener('scroll', closeOnMove, true);
       }
     };
-  }, [panelOpen, variant]);
-
-  useEffect(() => {
-    if (toolbarActions && !overflow) setOpen(false);
-  }, [toolbarActions, overflow]);
+  }, [open, variant]);
 
   useLayoutEffect(() => {
-    if (!panelOpen || (!toolbarActions && variant !== 'settings')) return;
+    const row = variant === 'row';
+    if (!open || (!row && variant !== 'settings')) return;
     const element = panel.current;
-    const anchor = trigger.current?.parentElement;
+    const anchor = row ? trigger.current : trigger.current?.parentElement;
     if (!element || !anchor) return;
 
     function placePanel() {
       if (!element || !anchor) return;
+      // A row menu is portaled to body, outside the application's direction and coordinate system.
+      if (row) element.dir = getComputedStyle(anchor).direction;
       const rect = anchor.getBoundingClientRect();
-      const margin = 12;
+      const margin = row ? 8 : 12;
       const gap = 6;
-      const width = element.offsetWidth;
-      const preferredLeft = variant === 'settings' && toolbarActionLimit === null
-        ? rect.left
-        : rect.right - width;
+      const width = row ? element.getBoundingClientRect().width : element.offsetWidth;
+      const alignLeft = row ? element.dir === 'rtl' : variant === 'settings' && !inAccountToolbar;
+      const preferredLeft = alignLeft ? rect.left : rect.right - width;
       const left = Math.max(margin, Math.min(preferredLeft, window.innerWidth - width - margin));
       const above = rect.top - margin - gap;
       const below = window.innerHeight - rect.bottom - margin - gap;
       const openUp = below < element.scrollHeight && above > below;
-      element.style.left = `${left - rect.left}px`;
+      element.style.left = `${row ? left : left - rect.left}px`;
       element.style.right = 'auto';
-      element.style.top = openUp ? 'auto' : `calc(100% + ${gap}px)`;
-      element.style.bottom = openUp ? `calc(100% + ${gap}px)` : 'auto';
+      const adjacent = `calc(100% + ${gap}px)`;
+      element.style.top = openUp ? 'auto' : row ? `${rect.bottom + gap}px` : adjacent;
+      element.style.bottom = !openUp ? 'auto' : row ? `${window.innerHeight - rect.top + gap}px` : adjacent;
       element.style.maxHeight = `${Math.max(0, openUp ? above : below)}px`;
     }
 
     placePanel();
+    if (row) return; // Row menus close on resize and outside scrolling.
     window.addEventListener('resize', placePanel);
     return () => window.removeEventListener('resize', placePanel);
-  }, [panelOpen, toolbarActions, variant, toolbarActionLimit]);
+  }, [open, variant, inAccountToolbar]);
 
-  if (toolbarActionLimit !== null && variant === 'filters') return <>{children}</>;
+  if (inAccountToolbar && variant === 'filters') return <>{children}</>;
 
-  const portalOpen = variant === 'row' && panelOpen;
+  const portalOpen = variant === 'row' && open;
   const content = (
     <div
       ref={panel}
       id={id}
       className={portalOpen ? 'responsive-disclosure-row-popup' : 'responsive-disclosure-panel'}
-      data-open={panelOpen}
-      inert={toolbarActions && !panelOpen ? true : undefined}
-      style={portalOpen ? rowPosition : undefined}
-      onClick={portalOpen ? (event) => {
+      data-open={open}
+      onClick={portalOpen || closeOnAction ? (event) => {
         if (event.target instanceof Element && event.target.closest('button')) {
           event.stopPropagation();
-          const rowTrigger = trigger.current;
-          if (rowTrigger?.isConnected && event.currentTarget.contains(document.activeElement)) {
-            rowTrigger.focus({ preventScroll: true });
+          const anchor = trigger.current;
+          if (anchor?.isConnected && event.currentTarget.contains(document.activeElement)) {
+            anchor.focus({ preventScroll: true });
           }
           setOpen(false);
         }
       } : undefined}
     >
-      {toolbarActions ? actionItems.slice(toolbarActionLimit) : children}
+      {children}
     </div>
   );
 
@@ -140,20 +132,8 @@ export function ResponsiveDisclosure({
       aria-label={name}
       title={name}
       aria-controls={id}
-      aria-expanded={panelOpen}
-      onClick={(event) => {
-        if (variant === 'row' && !open) {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const below = window.innerHeight - rect.bottom;
-          setRowPosition({
-            right: Math.max(8, window.innerWidth - Math.max(rect.right, 216)),
-            ...(below >= 220
-              ? { top: rect.bottom + 6, maxHeight: below - 14 }
-              : { bottom: window.innerHeight - rect.top + 6, maxHeight: rect.top - 14 }),
-          });
-        }
-        setOpen(value => !value);
-      }}
+      aria-expanded={open}
+      onClick={() => setOpen(value => !value)}
     >
       {icon ?? (variant === 'filters' ? <ListFilter size={16} /> : <Ellipsis size={16} />)}
       {showLabel && <span>{name}</span>}
@@ -162,20 +142,12 @@ export function ResponsiveDisclosure({
 
   return (
     <div
-      className={`responsive-disclosure responsive-disclosure--${variant}${toolbarActions ? ' account-toolbar-actions' : ''}`}
+      className={`responsive-disclosure responsive-disclosure--${variant}`}
       ref={root}
       onPointerDown={(event) => { internalPointer.current = event.nativeEvent; }}
     >
-      {toolbarActions ? (
-        <>
-          {actionItems.slice(0, toolbarActionLimit)}
-          <div className="account-toolbar-more" data-visible={overflow} inert={!overflow ? true : undefined}>
-            {triggerButton}
-            {content}
-          </div>
-        </>
-      ) : triggerButton}
-      {!toolbarActions && (portalOpen ? createPortal(content, document.body) : content)}
+      {triggerButton}
+      {portalOpen ? createPortal(content, document.body) : content}
     </div>
   );
 }

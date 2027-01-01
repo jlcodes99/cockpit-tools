@@ -3,7 +3,7 @@ pub(crate) mod claude;
 pub(crate) mod codex;
 
 use crate::models::remote_environment::{
-    RemoteAgentImportResult, RemoteAgentKind, RemoteAgentProbeResult,
+    RemoteAgentImportResult, RemoteAgentKind, RemoteAgentProbeResult, RemoteAgentState,
     RemoteAgentSwitchResult, RemoteEnvironment,
 };
 use crate::modules::remote_environment::{store, transport};
@@ -45,12 +45,28 @@ pub(crate) async fn probe_agent(
         }
     };
 
-    let _ = store::persist_agent_state(&env.id, agent, state.clone());
+    let state = store::persist_agent_state(env, agent, state, true).await?;
     Ok(RemoteAgentProbeResult {
         environment_id: env.id.clone(),
         agent,
         state,
     })
+}
+
+// The switch or import has committed by this point. Returning an operation
+// error would make a retry repeat that action instead of refreshing status.
+async fn record_completed_operation(
+    env: &RemoteEnvironment,
+    agent: RemoteAgentKind,
+    state: &RemoteAgentState,
+) -> Option<String> {
+    match store::persist_agent_state(env, agent, state.clone(), false).await {
+        Ok(_) => None,
+        Err(error) => {
+            tracing::warn!("Remote operation completed but status persistence failed: {error}");
+            Some(error)
+        }
+    }
 }
 
 pub(crate) async fn switch_agent_account(
@@ -73,13 +89,14 @@ pub(crate) async fn switch_agent_account(
             state.last_switched_at = Some(now);
             state.last_probed_at = Some(now);
             state.last_error = None;
-            let _ = store::persist_agent_state(&env.id, agent, state.clone());
+            let status_save_error = record_completed_operation(env, agent, &state).await;
             Ok(RemoteAgentSwitchResult {
                 environment_id: env.id.clone(),
                 environment_name: env.name.clone(),
                 agent,
                 account_id: account_id.to_string(),
                 account_label,
+                status_save_error,
                 state,
                 message,
             })
@@ -88,7 +105,9 @@ pub(crate) async fn switch_agent_account(
             let sanitized = transport::sanitize_error(err);
             let mut failed = env.agent_states.get(&agent).cloned().unwrap_or_default();
             failed.last_error = Some(sanitized.clone());
-            let _ = store::persist_agent_state(&env.id, agent, failed);
+            if let Err(err) = store::persist_agent_state(env, agent, failed, true).await {
+                tracing::warn!("Could not save remote switch failure: {err}");
+            }
             Err(sanitized)
         }
     }
@@ -110,13 +129,14 @@ pub(crate) async fn import_remote_account(
     state.installed = true;
     state.last_probed_at = Some(now);
     state.last_error = None;
-    let _ = store::persist_agent_state(&env.id, agent, state.clone());
+    let status_save_error = record_completed_operation(env, agent, &state).await;
 
     Ok(RemoteAgentImportResult {
         environment_id: env.id.clone(),
         agent,
         account_id,
         account_label,
+        status_save_error,
         state,
     })
 }

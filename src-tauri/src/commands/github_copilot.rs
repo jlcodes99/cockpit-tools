@@ -17,14 +17,18 @@ pub async fn list_github_copilot_accounts() -> Result<Vec<GitHubCopilotAccount>,
 
 /// 删除 GitHub Copilot 账号
 #[tauri::command]
-pub fn delete_github_copilot_account(account_id: String) -> Result<(), String> {
-    github_copilot_account::remove_account(&account_id)
+pub async fn delete_github_copilot_account(account_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || github_copilot_account::remove_account(&account_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// 批量删除 GitHub Copilot 账号
 #[tauri::command]
-pub fn delete_github_copilot_accounts(account_ids: Vec<String>) -> Result<(), String> {
-    github_copilot_account::remove_accounts(&account_ids)
+pub async fn delete_github_copilot_accounts(account_ids: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || github_copilot_account::remove_accounts(&account_ids))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// 从 JSON 字符串导入 GitHub Copilot 账号
@@ -51,8 +55,16 @@ pub async fn import_github_copilot_from_local(
 
 /// 导出 GitHub Copilot 账号为 JSON
 #[tauri::command]
-pub fn export_github_copilot_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    github_copilot_account::export_accounts(&account_ids)
+pub async fn export_github_copilot_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        github_copilot_account::export_accounts(&account_ids)?
+            .response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// 刷新单个账号 Copilot token/配额信息（GitHub API）

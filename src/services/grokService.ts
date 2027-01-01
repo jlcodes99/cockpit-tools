@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import type { GrokAccount } from '../types/grok';
 
@@ -46,11 +47,7 @@ export async function importGrokFromLocal(): Promise<GrokAccount[]> {
   return await invoke('import_grok_from_local');
 }
 
-export async function exportGrokAccounts(
-  accountIds: string[],
-): Promise<string> {
-  return await invoke('export_grok_accounts', { accountIds });
-}
+export const exportGrokAccounts = accountExporter('export_grok_accounts');
 
 export async function startGrokOAuthLogin(): Promise<GrokOAuthLoginStartResponse> {
   return await invoke('grok_oauth_login_start');

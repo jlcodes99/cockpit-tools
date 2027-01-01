@@ -10,8 +10,9 @@ use tokio::time::timeout;
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use cockpit_core::modules::automation_protocol::{
-    CLIENT_ACTIONS_FEATURE, CODEX_ACCOUNT_ORGANIZATION_FEATURE, PELICAN_TESTS_FEATURE,
-    REQUEST_TYPE, RESPONSE_TYPE, VERSION,
+    CLIENT_ACTIONS_FEATURE, CODEX_ACCOUNT_ORGANIZATION_FEATURE, CODEX_ACCOUNT_PIN_FEATURE,
+    PELICAN_FINGERPRINT_FEATURE,
+    PELICAN_TESTS_FEATURE, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
 };
 
 const CLI: &str = env!("CARGO_BIN_EXE_cockpit-cli");
@@ -281,17 +282,20 @@ async fn serves_all_tools_and_routes_read_write_and_refresh_to_the_desktop() {
             "list_accounts",
             "list_api_service_members",
             "list_codex_account_groups",
+            "list_pelican_provider_targets",
             "list_pelican_tests",
             "list_platforms",
             "list_t3code_instances",
             "list_t3code_providers",
             "move_codex_group_members",
+            "pin_codex_accounts",
             "refresh_account_quota",
             "remove_api_service_members",
             "remove_codex_group_members",
             "start_pelican_test",
             "switch_account",
             "switch_t3code_provider_account",
+            "unpin_codex_accounts",
             "update_codex_account_tags"
         ]
     );
@@ -569,6 +573,127 @@ async fn cli_pelican_commands_send_the_expected_operations() {
 }
 
 #[tokio::test]
+async fn cli_pelican_fingerprint_commands_send_the_expected_operations() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [PELICAN_FINGERPRINT_FEATURE],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let desktop = tokio::spawn(async move {
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_pelican_fingerprint_start",
+                "accountIds": ["account-1"],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "concurrency": 4,
+                "image": true,
+                "tokenizer": true,
+            }),
+            json!({ "id": "batch-fp-1", "mode": "fingerprint", "status": "running", "items": [] }),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_pelican_fingerprint_start",
+                "accountIds": [],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "",
+                "effort": "",
+                "concurrency": 3,
+                "image": false,
+                "tokenizer": false,
+            }),
+            json!({ "id": "batch-fp-provider", "mode": "fingerprint", "status": "running", "items": [] }),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({ "operation": "codex_pelican_provider_targets" }),
+            json!([{
+                "providerId": "provider-1",
+                "providerName": "Relay",
+                "apiKeyId": "key-1",
+                "apiKeyName": "Key 1",
+                "models": ["model-1"],
+            }]),
+        )
+        .await;
+    });
+
+    let run = |args: &'static [&'static str]| {
+        let data_path = data.path().to_owned();
+        async move {
+            let output = Command::new(CLI)
+                .args(args)
+                .env("COCKPIT_TOOLS_DATA_DIR", data_path)
+                .output()
+                .await
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        }
+    };
+    let started = run(&[
+        "pelican",
+        "start",
+        "account-1",
+        "--mode",
+        "fingerprint",
+        "--provider-target",
+        "provider-1:key-1:model-1",
+        "--model",
+        "gpt-6.3-astra",
+        "--effort",
+        "medium",
+        "--concurrency",
+        "4",
+        "--fingerprint-image",
+        "--fingerprint-tokenizer",
+        "--json",
+    ])
+    .await;
+    assert_eq!(started["id"], "batch-fp-1");
+    let provider_only = run(&[
+        "pelican",
+        "start",
+        "--mode",
+        "fingerprint",
+        "--provider-target",
+        "provider-1:key-1:model-1",
+        "--json",
+    ])
+    .await;
+    assert_eq!(provider_only["id"], "batch-fp-provider");
+    let providers = run(&["pelican", "providers", "--json"]).await;
+    assert_eq!(providers[0]["apiKeyName"], "Key 1");
+    desktop.await.unwrap();
+}
+
+#[tokio::test]
 async fn old_desktop_rejects_pelican_commands_before_sending_any_request() {
     let data = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -596,6 +721,117 @@ async fn old_desktop_rejects_pelican_commands_before_sending_any_request() {
 }
 
 #[tokio::test]
+async fn old_desktop_rejects_pelican_fingerprint_before_sending_any_request() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [PELICAN_TESTS_FEATURE],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = Command::new(CLI)
+        .args([
+            "pelican",
+            "start",
+            "account-1",
+            "--mode",
+            "fingerprint",
+            "--model",
+            "gpt-6.3-astra",
+            "--json",
+        ])
+        .env("COCKPIT_TOOLS_DATA_DIR", data.path())
+        .output()
+        .await
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported_host_feature"));
+    assert!(timeout(Duration::from_millis(50), listener.accept())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn mcp_pelican_fingerprint_and_providers_route_to_the_desktop() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [PELICAN_TESTS_FEATURE, PELICAN_FINGERPRINT_FEATURE],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let desktop = tokio::spawn(async move {
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_pelican_fingerprint_start",
+                "accountIds": ["account-1"],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "concurrency": 2,
+                "image": true,
+                "tokenizer": true,
+            }),
+            json!({ "id": "batch-fp-2", "mode": "fingerprint", "status": "running", "items": [] }),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({ "operation": "codex_pelican_provider_targets" }),
+            json!([{ "providerId": "provider-1", "apiKeyId": "key-1", "model": "model-1" }]),
+        )
+        .await;
+    });
+
+    let mut mcp = Session::start(data.path()).await;
+    let started = mcp
+        .call(
+            "start_pelican_test",
+            json!({
+                "mode": "fingerprint",
+                "accountIds": ["account-1"],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1",
+                }],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "concurrency": 2,
+                "fingerprintImage": true,
+                "fingerprintTokenizer": true,
+            }),
+        )
+        .await;
+    assert_eq!(started["isError"], false, "{started}");
+    assert_eq!(started["structuredContent"]["id"], "batch-fp-2");
+    let providers = mcp.call("list_pelican_provider_targets", json!({})).await;
+    assert_eq!(
+        providers["structuredContent"]["targets"][0]["apiKeyId"],
+        "key-1"
+    );
+    desktop.await.unwrap();
+    mcp.close().await;
+}
+
+#[tokio::test]
 async fn codex_organization_tools_route_to_the_desktop() {
     let data = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -608,7 +844,8 @@ async fn codex_organization_tools_route_to_the_desktop() {
             "automation_features": [
                 CLIENT_ACTIONS_FEATURE,
                 PELICAN_TESTS_FEATURE,
-                CODEX_ACCOUNT_ORGANIZATION_FEATURE
+                CODEX_ACCOUNT_ORGANIZATION_FEATURE,
+                CODEX_ACCOUNT_PIN_FEATURE
             ]
         })
         .to_string(),
@@ -698,6 +935,26 @@ async fn codex_organization_tools_route_to_the_desktop() {
             groups_v4,
         )
         .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_pin_update",
+                "accountIds": ["account-1"],
+                "pinned": true
+            }),
+            json!({"accounts": [{"id": "account-1", "email": "one@example.com", "pinned": true}]}),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_pin_update",
+                "accountIds": ["account-1"],
+                "pinned": false
+            }),
+            json!({"accounts": [{"id": "account-1", "email": "one@example.com", "pinned": false}]}),
+        )
+        .await;
     });
 
     let mut mcp = Session::start(data.path()).await;
@@ -740,6 +997,17 @@ async fn codex_organization_tools_route_to_the_desktop() {
         )
         .await;
     assert_eq!(moved["structuredContent"]["revision"], 4);
+    let pinned = mcp
+        .call("pin_codex_accounts", json!({"accountIds": ["account-1"]}))
+        .await;
+    assert_eq!(pinned["structuredContent"]["accounts"][0]["pinned"], true);
+    let unpinned = mcp
+        .call("unpin_codex_accounts", json!({"accountIds": ["account-1"]}))
+        .await;
+    assert_eq!(
+        unpinned["structuredContent"]["accounts"][0]["pinned"],
+        false
+    );
     desktop.await.unwrap();
     mcp.close().await;
 }
@@ -887,17 +1155,121 @@ async fn old_desktop_rejects_codex_organization_commands_before_sending_any_requ
         .to_string(),
     )
     .unwrap();
-    let output = Command::new(CLI)
-        .args(["account", "groups", "--json"])
-        .env("COCKPIT_TOOLS_DATA_DIR", data.path())
-        .output()
-        .await
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported_host_feature"));
+    for args in [
+        &["account", "groups", "--json"][..],
+        &["account", "list", "codex", "--pinned", "--json"],
+        &["account", "pin", "account-1", "--json"],
+    ] {
+        let output = Command::new(CLI)
+            .args(args)
+            .env("COCKPIT_TOOLS_DATA_DIR", data.path())
+            .output()
+            .await
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("unsupported_host_feature"),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
     assert!(timeout(Duration::from_millis(50), listener.accept())
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn cli_codex_list_filters_and_pin_commands_send_expected_operations() {
+    let data = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(
+        data.path().join("server.json"),
+        json!({
+            "ws_port": listener.local_addr().unwrap().port(),
+            "auth_token": TEST_TOKEN,
+            "automation_version": VERSION,
+            "automation_features": [
+                CLIENT_ACTIONS_FEATURE,
+                CODEX_ACCOUNT_ORGANIZATION_FEATURE,
+                CODEX_ACCOUNT_PIN_FEATURE
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let accounts = json!([
+        {"id": "a", "email": "a@example.com", "tags": ["正常"], "pinned": true},
+        {"id": "b", "email": "b@example.com", "tags": ["降智"], "pinned": false},
+        {"id": "c", "email": "c@example.com", "tags": ["正常"], "pinned": false}
+    ]);
+    let desktop = tokio::spawn(async move {
+        for _ in 0..2 {
+            serve_operation(
+                &listener,
+                &json!({"operation": "list", "platform": "codex"}),
+                accounts.clone(),
+            )
+            .await;
+        }
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_pin_update",
+                "accountIds": ["b"],
+                "pinned": true
+            }),
+            json!({"accounts": [{"id": "b", "email": "b@example.com", "pinned": true}]}),
+        )
+        .await;
+        serve_operation(
+            &listener,
+            &json!({
+                "operation": "codex_account_pin_update",
+                "accountIds": ["a"],
+                "pinned": false
+            }),
+            json!({"accounts": [{"id": "a", "email": "a@example.com", "pinned": false}]}),
+        )
+        .await;
+    });
+
+    let run = |args: &'static [&'static str]| {
+        let data_path = data.path().to_owned();
+        async move {
+            let output = Command::new(CLI)
+                .args(args)
+                .env("COCKPIT_TOOLS_DATA_DIR", data_path)
+                .output()
+                .await
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        }
+    };
+
+    let by_tag = run(&["account", "list", "codex", "--tag", "正常", "--json"]).await;
+    assert_eq!(
+        by_tag
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["a", "c"]
+    );
+    let pinned = run(&["account", "list", "codex", "--pinned", "--json"]).await;
+    assert_eq!(pinned.as_array().unwrap().len(), 1);
+    assert_eq!(pinned[0]["id"], "a");
+    let pin = run(&["account", "pin", "b", "--json"]).await;
+    assert_eq!(pin["accounts"][0]["pinned"], true);
+    let unpin = run(&["account", "unpin", "a", "--json"]).await;
+    assert_eq!(unpin["accounts"][0]["pinned"], false);
+    desktop.await.unwrap();
 }
 
 #[test]

@@ -18,7 +18,9 @@ import { ZcodeIcon } from '../icons/ZcodeIcon';
 import { T3CodeIcon } from '../icons/T3CodeIcon';
 import { OrcaIcon } from '../icons/OrcaIcon';
 import { GeminiIcon } from '../icons/GeminiIcon';
+import { providerOverviewTabs } from './providerOverviewTabs';
 import { AccountPageHeader } from './AccountPageHeader';
+import { moveMenuFocus } from '../../utils/menuKeyboard';
 import { PlatformId } from '../../types/platform';
 import {
   findGroupByPlatform,
@@ -109,7 +111,7 @@ const CONFIGS: Record<PlatformOverviewHeaderId, PlatformOverviewConfig> = {
     overviewIcon: <KiroIcon className="tab-icon" />,
   },
   cursor: {
-    platformLabel: 'Cursor',
+    platformLabel: 'Grok Build',
     overviewIcon: <CursorIcon className="tab-icon" />,
   },
   grok: {
@@ -121,7 +123,7 @@ const CONFIGS: Record<PlatformOverviewHeaderId, PlatformOverviewConfig> = {
     overviewIcon: <CodebuddyIcon className="tab-icon" />,
   },
   codebuddy_cn: {
-    platformLabel: 'CodeBuddy CN',
+    platformLabel: 'WorkBuddy Code CN',
     overviewIcon: <CodebuddyIcon className="tab-icon" />,
   },
   qoder: {
@@ -232,8 +234,8 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
       }),
     [switchablePlatforms, currentGroup, t],
   );
-  const tabOrder: string[] =
-    tabs && tabs.length > 0 ? tabs : ['overview', 'instances'];
+  const tabOrder: readonly string[] = tabs?.length ? tabs
+    : platform === 'codex' || platform === 'claude' ? ['overview', 'instances'] : providerOverviewTabs(platform);
   const tabLabels: Record<string, TabSpec> = {
     overview: {
       key: 'overview',
@@ -279,10 +281,18 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
   const visibleTabSpecs = tabSpecs.filter((tab) => tabPlacement?.[tab.key as T] !== 'more');
   const moreTabSpecs = tabSpecs.filter((tab) => tabPlacement?.[tab.key as T] === 'more');
   const moreLabel = t('codex.more.title', '更多');
+  const activeMore = moreTabSpecs.find(tab => tab.key === active);
+  const moreTitle = activeMore ? moreLabel + ' · ' + activeMore.label : moreLabel;
   const hasMoreMenu = moreTabSpecs.length > 0 || platform === 'codex';
 
   useEffect(() => {
     if (!moreOpen) return;
+    {
+      const menu = moreRef.current;
+      const item = menu?.querySelector<HTMLButtonElement>('.page-more-menu-item.active')
+        ?? menu?.querySelector<HTMLButtonElement>('.page-more-menu-item');
+      item?.focus();
+    }
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
       if (target && !moreRef.current?.contains(target)) {
@@ -291,6 +301,7 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        moreRef.current?.querySelector<HTMLButtonElement>('.page-more-trigger')?.focus();
         setMoreOpen(false);
       }
     };
@@ -303,7 +314,10 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
   }, [moreOpen]);
 
   return (
-    <AccountPageHeader navigationClass={platform === 'codex' ? 'codex-page-navigation' : ''}>
+    <AccountPageHeader platform={currentPlatformId} navigationClass={platform === 'codex' ? 'codex-page-navigation' : ''}
+      pages={onTabChange && tabSpecs.map(tab => ({
+        ...tab, active: active === tab.key, open: () => { setMoreOpen(false); onTabChange(tab.key as T); },
+      }))}>
       <div className="page-tabs-leading">
         <PlatformGroupSwitcher
           currentPlatformId={currentPlatformId}
@@ -317,6 +331,7 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
           {visibleTabSpecs.map((tab) => (
             <button
               key={tab.key}
+              data-workspace-tab={tab.key}
               className={`filter-tab${active === tab.key ? ' active' : ''}${tab.key.startsWith('plugin:') ? ' plugin-nav-tab' : ''}`}
               title={tab.label}
               aria-label={tab.label}
@@ -333,27 +348,31 @@ export function PlatformOverviewTabsHeader<T extends string = PlatformOverviewTa
         <div className="page-tabs-trailing" ref={moreRef}>
           <button
             type="button"
-            className={`page-more-trigger${moreOpen ? ' is-open' : ''}${moreTabSpecs.some((tab) => tab.key === active) ? ' is-active' : ''}`}
-            aria-label={moreLabel}
-            title={moreLabel}
+            className={`page-more-trigger${moreOpen ? ' is-open' : ''}${activeMore ? ' is-active' : ''}`}
+            aria-label={moreTitle}
+            title={moreTitle}
             aria-haspopup="menu"
             aria-expanded={moreOpen}
             disabled={moreTabSpecs.length === 0}
             onClick={() => setMoreOpen((previous) => !previous)}
           >
             <MoreHorizontal size={18} />
-            <span>{moreLabel}</span>
+            <span>{activeMore ? activeMore.label : moreLabel}</span>
           </button>
           {moreOpen ? (
-            <div className="page-more-menu" role="menu">
+            <div className="page-more-menu" role="menu" aria-label={moreLabel}
+              onKeyDown={event => moveMenuFocus(event, '[role="menuitem"]')}>
               {moreTabSpecs.map((tab) => (
                 <button
                   type="button"
                   role="menuitem"
                   key={tab.key}
+                  data-workspace-tab={tab.key}
                   className={`page-more-menu-item${active === tab.key ? ' active' : ''}${tab.key.startsWith('plugin:') ? ' plugin-nav-tab' : ''}`}
                   title={tab.label}
+                  aria-current={active === tab.key ? 'page' : undefined}
                   onClick={() => {
+                    moreRef.current?.querySelector<HTMLButtonElement>('.page-more-trigger')?.focus();
                     onTabChange?.(tab.key as T);
                     setMoreOpen(false);
                   }}

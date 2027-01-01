@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Cloud, Download, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useWebdavBackupList } from '../hooks/useWebdavBackupList';
 import {
   DataTransferImportResult,
   importDataTransferJson,
@@ -104,7 +105,11 @@ export function SettingsWebdavSyncSection() {
   const [clearPassword, setClearPassword] = useState(false);
   const [remoteDir, setRemoteDir] = useState('cockpit-tools');
   const [retentionInput, setRetentionInput] = useState('15');
-  const [remoteFiles, setRemoteFiles] = useState<WebdavBackupFileEntry[]>([]);
+  const {
+    files: remoteFiles, loading: remoteLoading, error: remoteError,
+    selectSource, refresh: loadRemoteFiles, update: updateRemoteFiles,
+  } = useWebdavBackupList();
+  const settingsRead = useRef(0);
   const [showAllRemote, setShowAllRemote] = useState(false);
 
   const groupedRemoteFiles = useMemo(() => {
@@ -147,7 +152,6 @@ export function SettingsWebdavSyncSection() {
     isRemoteExpandedRef.current = isRemoteExpanded;
   }, [isRemoteExpanded]);
   const [settingsLoading, setSettingsLoading] = useState(true);
-  const [remoteLoading, setRemoteLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [restoringFile, setRestoringFile] = useState<string | null>(null);
@@ -155,6 +159,7 @@ export function SettingsWebdavSyncSection() {
   const [syncingLatest, setSyncingLatest] = useState(false);
 
   const applySettings = useCallback((next: WebdavSyncSettings) => {
+    selectSource(next);
     setSettings(next);
     setUrl(next.url);
     setUsername(next.username);
@@ -162,36 +167,20 @@ export function SettingsWebdavSyncSection() {
     setRetentionInput(String(next.retention_days));
     setPasswordInput('');
     setClearPassword(false);
-  }, []);
-
-  const loadRemoteFiles = useCallback(async () => {
-    setRemoteLoading(true);
-    try {
-      const files = await listWebdavBackupFiles();
-      setRemoteFiles(files);
-    } catch (error) {
-      setRemoteFiles([]);
-      setFeedback({
-        tone: 'error',
-        text: t('settings.webdav.feedback.listFailed', {
-          error: normalizeError(error),
-          defaultValue: '加载远端备份失败：{{error}}',
-        }),
-      });
-    } finally {
-      setRemoteLoading(false);
-    }
-  }, [t]);
+  }, [selectSource]);
 
   const loadSettings = useCallback(async () => {
+    const request = ++settingsRead.current;
     setSettingsLoading(true);
     try {
       const next = await getWebdavSyncSettings();
+      if (request !== settingsRead.current) return;
       applySettings(next);
       if (next.has_password && next.username.trim() && isRemoteExpandedRef.current) {
         await loadRemoteFiles();
       }
     } catch (error) {
+      if (request !== settingsRead.current) return;
       setFeedback({
         tone: 'error',
         text: t('settings.webdav.feedback.loadSettingsFailed', {
@@ -200,7 +189,7 @@ export function SettingsWebdavSyncSection() {
         }),
       });
     } finally {
-      setSettingsLoading(false);
+      if (request === settingsRead.current) setSettingsLoading(false);
     }
   }, [applySettings, loadRemoteFiles, t]);
 
@@ -336,14 +325,9 @@ export function SettingsWebdavSyncSection() {
   }, [loadRemoteFiles]);
 
   const toggleRemoteExpanded = useCallback(() => {
-    setIsRemoteExpanded((prev) => {
-      const next = !prev;
-      if (next) {
-        void loadRemoteFiles();
-      }
-      return next;
-    });
-  }, [loadRemoteFiles]);
+    if (!isRemoteExpanded) void loadRemoteFiles();
+    setIsRemoteExpanded(!isRemoteExpanded);
+  }, [isRemoteExpanded, loadRemoteFiles]);
 
   const handleRestore = useCallback(
     async (group: GroupedWebdavBackup) => {
@@ -398,11 +382,10 @@ export function SettingsWebdavSyncSection() {
       }
       setDeletingFile(group.id);
       try {
-        if (group.zip_file) {
-          await deleteWebdavBackupFile(group.zip_file.file_name);
-        }
-        if (group.json_file) {
-          await deleteWebdavBackupFile(group.json_file.file_name);
+        for (const file of [group.zip_file, group.json_file]) {
+          if (!file) continue;
+          await deleteWebdavBackupFile(file.file_name);
+          updateRemoteFiles(settings, current => current.filter(item => item.file_name !== file.file_name));
         }
         await loadRemoteFiles();
         setFeedback({
@@ -423,7 +406,7 @@ export function SettingsWebdavSyncSection() {
         setDeletingFile(null);
       }
     },
-    [loadRemoteFiles, t],
+    [loadRemoteFiles, settings, t, updateRemoteFiles],
   );
 
   const handleSyncConfigLatest = useCallback(async () => {
@@ -436,7 +419,7 @@ export function SettingsWebdavSyncSection() {
     });
     try {
       const files = await listWebdavBackupFiles();
-      setRemoteFiles(files);
+      updateRemoteFiles(settings, () => files);
 
       const latestBackup = files
         .filter((f) => f.file_kind === 'json' || f.file_kind === 'zip')
@@ -493,7 +476,7 @@ export function SettingsWebdavSyncSection() {
     } finally {
       setSyncingLatest(false);
     }
-  }, [loadSettings, t]);
+  }, [loadSettings, settings, t, updateRemoteFiles]);
 
   const hasUsableSavedCredential = Boolean(settings?.has_password && settings.username.trim());
   const busy = testing || uploading || remoteLoading || restoringFile !== null || deletingFile !== null || syncingLatest;
@@ -521,17 +504,17 @@ export function SettingsWebdavSyncSection() {
 
   return (
     <>
-      <div className="group-title">{t('settings.webdav.groupTitle', 'WebDAV 同步')}</div>
-      <div className="settings-group">
+      <h3 className="group-title" data-workspace-field="settings.webdav.groupTitle"><Cloud size={17} aria-hidden />{t('settings.webdav.groupTitle')}</h3>
+      <div className="settings-group settings-webdav-fields">
         <div className="settings-row">
           <div className="row-label">
-            <div className="row-title">{t('settings.webdav.urlTitle', '服务地址')}</div>
+            <div className="row-title" data-workspace-field="settings.webdav.urlTitle">{t('settings.webdav.urlTitle', '服务地址')}</div>
             <div className="row-desc">{t('settings.webdav.urlDesc', '坚果云默认地址：https://dav.jianguoyun.com/dav/')}</div>
           </div>
-          <div className="row-control row-control--grow" style={{ maxWidth: '240px' }}>
+          <div className="row-control row-control--grow">
             <input
-              className="settings-select settings-select--input-mode settings-webdav-input"
-              style={{ width: '100%' }}
+              className="settings-input settings-webdav-input"
+              aria-label={t('settings.webdav.urlTitle')}
               value={url}
               disabled={settingsLoading || busy}
               onChange={(event) => setUrl(event.target.value)}
@@ -539,81 +522,77 @@ export function SettingsWebdavSyncSection() {
           </div>
         </div>
 
-        <div className="settings-webdav-grid-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderBottom: '1px solid var(--border-light)' }}>
-          <div className="settings-row" style={{ borderBottom: 'none', paddingRight: '24px' }}>
-            <div className="row-label" style={{ minWidth: 'auto' }}>
-              <div className="row-title">{t('settings.webdav.usernameTitle', '账号')}</div>
-              <div className="row-desc">{t('settings.webdav.usernameDesc', '坚果云使用账号邮箱。')}</div>
-            </div>
-            <div className="row-control row-control--grow" style={{ maxWidth: '240px' }}>
-              <input
-                className="settings-select settings-select--input-mode settings-webdav-input"
-                style={{ width: '100%' }}
-                value={username}
-                disabled={settingsLoading || busy}
-                placeholder={t('settings.webdav.usernamePlaceholder', '邮箱或用户名')}
-                onChange={(event) => setUsername(event.target.value)}
-              />
-            </div>
+        <div className="settings-row">
+          <div className="row-label">
+            <div className="row-title" data-workspace-field="settings.webdav.usernameTitle">{t('settings.webdav.usernameTitle', '账号')}</div>
+            <div className="row-desc">{t('settings.webdav.usernameDesc', '坚果云使用账号邮箱。')}</div>
           </div>
-          <div className="settings-row" style={{ borderBottom: 'none', paddingLeft: '24px', borderLeft: '1px solid var(--border-light)' }}>
-            <div className="row-label" style={{ minWidth: 'auto' }}>
-              <div className="row-title">{t('settings.webdav.remoteDirTitle', '远端目录')}</div>
-              <div className="row-desc">{t('settings.webdav.remoteDirDesc', '只管理该目录下的 Cockpit 备份文件。')}</div>
-            </div>
-            <div className="row-control row-control--grow" style={{ maxWidth: '240px' }}>
-              <input
-                className="settings-select settings-select--input-mode settings-webdav-input"
-                style={{ width: '100%' }}
-                value={remoteDir}
-                disabled={settingsLoading || busy}
-                onChange={(event) => setRemoteDir(event.target.value)}
-              />
-            </div>
+          <div className="row-control row-control--grow">
+            <input
+              className="settings-input settings-webdav-input"
+              aria-label={t('settings.webdav.usernameTitle')}
+              value={username}
+              disabled={settingsLoading || busy}
+              placeholder={t('settings.webdav.usernamePlaceholder', '邮箱或用户名')}
+              onChange={(event) => setUsername(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="row-label">
+            <div className="row-title" data-workspace-field="settings.webdav.remoteDirTitle">{t('settings.webdav.remoteDirTitle', '远端目录')}</div>
+            <div className="row-desc">{t('settings.webdav.remoteDirDesc', '只管理该目录下的 Cockpit 备份文件。')}</div>
+          </div>
+          <div className="row-control row-control--grow">
+            <input
+              className="settings-input settings-webdav-input"
+              aria-label={t('settings.webdav.remoteDirTitle')}
+              value={remoteDir}
+              disabled={settingsLoading || busy}
+              onChange={(event) => setRemoteDir(event.target.value)}
+            />
           </div>
         </div>
 
-        <div className="settings-webdav-grid-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderBottom: '1px solid var(--border-light)' }}>
-          <div className="settings-row" style={{ borderBottom: 'none', paddingRight: '24px' }}>
-            <div className="row-label" style={{ minWidth: 'auto' }}>
-              <div className="row-title">{t('settings.webdav.passwordTitle', '应用密码')}</div>
-              <div className="row-desc">{t('settings.webdav.passwordDesc', '保存到本地配置；留空会保留已保存密码。')}</div>
-            </div>
-            <div className="row-control row-control--grow settings-webdav-password-control" style={{ maxWidth: '240px' }}>
-              <input
-                type="password"
-                className="settings-select settings-select--input-mode settings-webdav-input"
-                style={{ width: '100%' }}
-                value={passwordInput}
-                disabled={settingsLoading || busy}
-                placeholder={passwordPlaceholder}
-                onChange={(event) => setPasswordInput(event.target.value)}
-              />
-            </div>
+        <div className="settings-row">
+          <div className="row-label">
+            <div className="row-title" data-workspace-field="settings.webdav.passwordTitle">{t('settings.webdav.passwordTitle', '应用密码')}</div>
+            <div className="row-desc">{t('settings.webdav.passwordDesc', '保存到本地配置；留空会保留已保存密码。')}</div>
           </div>
-          <div className="settings-row" style={{ borderBottom: 'none', paddingLeft: '24px', borderLeft: '1px solid var(--border-light)' }}>
-            <div className="row-label" style={{ minWidth: 'auto' }}>
-              <div className="row-title">{t('settings.webdav.retentionTitle', '云端保留天数')}</div>
-              <div className="row-desc">{t('settings.webdav.retentionDesc', '云端超过天数的备份会在下次同步时自动清理。')}</div>
-            </div>
-            <div className="row-control row-control--grow" style={{ maxWidth: '240px' }}>
-              <div className="settings-inline-input settings-backup-retention-input" style={{ width: '100%' }}>
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  className="settings-select settings-select--input-mode settings-select--with-unit settings-webdav-input"
-                  style={{ width: '100%' }}
-                  value={retentionInput}
-                  disabled={settingsLoading || busy}
-                  onChange={(event) =>
-                    setRetentionInput(event.target.value.replace(/[^\d]/g, ''))
-                  }
-                />
-                <span className="settings-input-unit">
-                  {t('settings.webdav.retentionUnit', '天')}
-                </span>
-              </div>
+          <div className="row-control row-control--grow settings-webdav-password-control">
+            <input
+              type="password"
+              className="settings-input settings-webdav-input"
+              aria-label={t('settings.webdav.passwordTitle')}
+              value={passwordInput}
+              disabled={settingsLoading || busy}
+              placeholder={passwordPlaceholder}
+              onChange={(event) => setPasswordInput(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="row-label">
+            <div className="row-title" data-workspace-field="settings.webdav.retentionTitle">{t('settings.webdav.retentionTitle', '云端保留天数')}</div>
+            <div className="row-desc">{t('settings.webdav.retentionDesc', '云端超过天数的备份会在下次同步时自动清理。')}</div>
+          </div>
+          <div className="row-control row-control--grow">
+            <div className="settings-inline-input settings-backup-retention-input">
+              <input
+                type="number"
+                min={1}
+                max={365}
+                className="settings-input settings-select--with-unit settings-webdav-input"
+                aria-label={t('settings.webdav.retentionTitle')}
+                value={retentionInput}
+                disabled={settingsLoading || busy}
+                onChange={(event) =>
+                  setRetentionInput(event.target.value.replace(/[^\d]/g, ''))
+                }
+              />
+              <span className="settings-input-unit">
+                {t('settings.webdav.retentionUnit', '天')}
+              </span>
             </div>
           </div>
         </div>
@@ -666,19 +645,22 @@ export function SettingsWebdavSyncSection() {
 
         <div
           className="settings-row settings-row--align-start settings-row--no-border settings-webdav-remote-header"
-          style={{ cursor: 'pointer', userSelect: 'none' }}
-          onClick={toggleRemoteExpanded}
         >
-          <div className="row-label">
-            <div className="row-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span className={`settings-webdav-chevron ${isRemoteExpanded ? 'expanded' : ''}`}>
+          <button
+            type="button"
+            className="row-label settings-webdav-toggle"
+            aria-expanded={isRemoteExpanded}
+            onClick={toggleRemoteExpanded}
+          >
+            <span className="row-title">
+              <span className={`settings-webdav-chevron ${isRemoteExpanded ? 'expanded' : ''}`} aria-hidden="true">
                 <ChevronRight size={16} />
               </span>
               {t('settings.webdav.remoteListTitle', '远端备份')}
-            </div>
-            <div className="row-desc">{t('settings.webdav.remoteListDesc', '仅显示匹配 Cockpit 自动/手动备份命名的 JSON 与 ZIP 文件。')}</div>
-          </div>
-          <div className="row-control" onClick={(e) => e.stopPropagation()}>
+            </span>
+            <span className="row-desc">{t('settings.webdav.remoteListDesc', '仅显示匹配 Cockpit 自动/手动备份命名的 JSON 与 ZIP 文件。')}</span>
+          </button>
+          <div className="row-control">
             {isRemoteExpanded && (
               <button
                 className="btn btn-secondary"
@@ -693,13 +675,18 @@ export function SettingsWebdavSyncSection() {
         </div>
 
         {isRemoteExpanded && (
-          <div className="settings-webdav-list-wrap">
-            {remoteLoading ? (
+          <div className="settings-webdav-list-wrap" aria-busy={remoteLoading}>
+            {remoteError != null && (
+              <div role="alert" className="settings-webdav-list-error add-feedback error">
+                {t('settings.webdav.feedback.listFailed', { error: normalizeError(remoteError) })}
+              </div>
+            )}
+            {remoteLoading && groupedRemoteFiles.length === 0 ? (
               <div className="settings-backup-empty">
                 <div className="settings-backup-empty-title">{t('common.loading', '加载中...')}</div>
               </div>
             ) : groupedRemoteFiles.length === 0 ? (
-              <div className="settings-backup-empty">
+              remoteError == null && <div className="settings-backup-empty">
                 <div className="settings-backup-empty-title">{t('settings.webdav.emptyTitle', '暂无远端备份')}</div>
                 <div className="settings-backup-empty-desc">{t('settings.webdav.emptyDesc', '保存设置后可以生成并上传一份备份。')}</div>
               </div>

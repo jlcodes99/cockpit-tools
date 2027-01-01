@@ -354,6 +354,7 @@ export interface AntigravityRehydrateStatus {
 }
 
 export interface AntigravityTokenUsageSettings {
+  retainDeleted?: boolean;
   customDataDir: string | null;
   effectiveDataDir: string;
   defaultDataDir: string;
@@ -494,7 +495,7 @@ export interface SmartTierEstimate {
   neonRemainingWeeklyTokens: number | null;
   neonBlendedUsdPerMillion: number;
   modelCapacities: QuotaModelCapacity[];
-  cacheHitPct: number;
+  cacheHitPct: number | null;
   mixIsObserved: boolean;
   sampleSpendUsd: number;
   sampleWeeklyDrop: number;

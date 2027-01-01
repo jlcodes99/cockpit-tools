@@ -61,8 +61,15 @@ pub fn import_t3code_token(
 }
 
 #[tauri::command]
-pub fn export_t3code_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    t3code_account::export_accounts(&account_ids)
+pub async fn export_t3code_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        t3code_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

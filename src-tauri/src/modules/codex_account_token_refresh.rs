@@ -419,6 +419,8 @@ pub async fn prepare_account_for_quota_query(account_id: &str) -> Result<CodexAc
     prepare_account_for_quota_query_with_runtime_snapshot(account_id, &runtime_snapshot).await
 }
 
+pub(crate) const PENDING_OAUTH_QUOTA_ERROR: &str = "CODEX_OAUTH_PENDING";
+
 pub(crate) async fn prepare_account_for_quota_query_with_runtime_snapshot(
     account_id: &str,
     runtime_snapshot: &CodexQuotaRuntimeSnapshot,
@@ -428,6 +430,9 @@ pub(crate) async fn prepare_account_for_quota_query_with_runtime_snapshot(
     let mut account =
         load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
 
+    if is_pending_oauth_account(&account) {
+        return Err(PENDING_OAUTH_QUOTA_ERROR.into());
+    }
     if account.is_api_key_auth()
         || account.is_agent_identity_auth()
         || account.is_web_session_auth()
@@ -996,8 +1001,9 @@ where
         return Ok((current, false));
     }
     let previous_expiry = current.subscription_active_until.clone();
+    let previous_workspace = current.account_id.clone();
     update(&mut current);
-    save_account_with_tombstone_guard(&current)?;
+    save_account_after_workspace_update(&mut current, previous_workspace.as_deref())?;
     sync_token_subscription_index(previous_expiry.as_deref(), &current);
     Ok((current, true))
 }
@@ -1033,6 +1039,16 @@ fn persist_refreshed_account(
         let previous = current.clone();
         current.tokens = tokens;
         sync_identity_from_tokens(current);
+        if previous.user_id == current.user_id
+            && subscription_workspace_unchanged(&previous, current)
+            && crate::modules::codex_quota::keep_business_usage_plan(
+                &previous,
+                current.account_id.as_deref(),
+                current.plan_type.as_deref(),
+            )
+        {
+            current.plan_type = previous.plan_type.clone();
+        }
         if previous.subscription_query_last_success_at.is_some() {
             if subscription_workspace_unchanged(&previous, current) {
                 if crate::modules::codex_quota::has_confirmed_free_subscription(&previous) {

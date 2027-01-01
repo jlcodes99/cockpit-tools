@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Server, Settings2 } from 'lucide-react';
 import { useSshServerStore } from '../../stores/useSshServerStore';
 import { CodexSshSyncModal } from './CodexSshSyncModal';
+import { Switch } from '../../components/ui/Switch';
 
 type ControlVariant = 'quick' | 'settings';
 
@@ -88,15 +89,14 @@ export function CodexSshSyncSettingsControl({
             >
               <Settings2 size={14} />
             </button>
-            <label className="qs-switch">
-              <input
-                type="checkbox"
-                checked={enabled}
-                disabled={busy}
-                onChange={(e) => void handleToggle(e.target.checked)}
-              />
-              <span className="qs-switch-slider" />
-            </label>
+            <Switch
+              labelClassName="qs-switch"
+              sliderClassName="qs-switch-slider"
+              aria-label={t('codex.ssh.syncSwitch')}
+              checked={enabled}
+              disabled={busy}
+              onChange={(event) => void handleToggle(event.target.checked)}
+            />
           </div>
         </div>
         <div className="qs-hint">{hintText}</div>
@@ -121,15 +121,12 @@ export function CodexSshSyncSettingsControl({
             <Settings2 size={14} />
             <span>{t('codex.ssh.configure', '配置')}</span>
           </button>
-          <label className="switch">
-            <input
-              type="checkbox"
-              checked={enabled}
-              disabled={busy}
-              onChange={(e) => void handleToggle(e.target.checked)}
-            />
-            <span className="slider" />
-          </label>
+          <Switch
+            aria-label={t('codex.ssh.syncSwitch')}
+            checked={enabled}
+            disabled={busy}
+            onChange={(e) => void handleToggle(e.target.checked)}
+          />
         </div>
       </div>
       <CodexSshSyncModal open={modalOpen} onClose={closeModal} />

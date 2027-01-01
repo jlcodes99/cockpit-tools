@@ -88,7 +88,7 @@ pub(super) async fn current_account(
             .upstream_grok_account_id
             .as_deref()
             .and_then(crate::modules::grok_account::load_account)
-            .filter(|source| !source.is_api_key_auth() && !source.access_token.is_empty())
+            .filter(|source| !source.is_api_key_auth() && !source.is_cursor_session() && !source.access_token.is_empty())
             .ok_or_else(|| {
                 super::native_error(
                     403,

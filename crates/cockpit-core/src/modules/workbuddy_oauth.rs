@@ -250,8 +250,8 @@ async fn start_login_with_platform(platform: &str) -> Result<WorkbuddyOAuthStart
     }
 
     logger::log_info(&format!(
-        "[WorkBuddy OAuth] 登录已启动: login_id={}, state={}",
-        login_id, state
+        "[WorkBuddy OAuth] 登录已启动: login_id={}",
+        login_id
     ));
 
     Ok(WorkbuddyOAuthStartResponse {
@@ -399,7 +399,7 @@ pub async fn complete_login(login_id: &str) -> Result<WorkbuddyOAuthCompletePayl
                 }
             }
             Err(e) => {
-                logger::log_warn(&format!("[WorkBuddy OAuth] 轮询 token 请求失败:{}", e));
+                logger::log_warn(&format!("[WorkBuddy OAuth] 轮询 token 请求失败:{}", e.without_url()));
             }
         }
 

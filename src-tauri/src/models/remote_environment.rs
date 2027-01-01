@@ -172,6 +172,8 @@ pub struct RemoteAgentSwitchResult {
     pub account_id: String,
     pub account_label: String,
     pub state: RemoteAgentState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_save_error: Option<String>,
     pub message: String,
 }
 
@@ -182,4 +184,6 @@ pub struct RemoteAgentImportResult {
     pub account_id: String,
     pub account_label: String,
     pub state: RemoteAgentState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_save_error: Option<String>,
 }

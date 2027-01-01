@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
-use crate::models::codebuddy::{CodebuddyOAuthCompletePayload, CodebuddyOAuthStartResponse};
+use crate::models::codebuddy::{CodebuddyAccount, CodebuddyOAuthCompletePayload, CodebuddyOAuthStartResponse};
 use crate::modules::logger;
 
 // The CN desktop's genie/product.json uses the plugin gateway with platform=ide.
@@ -115,6 +115,43 @@ fn timestamped_auth(data: &Value) -> Value {
         auth["refreshExpiresAt"] = json!(end);
     }
     auth
+}
+
+// WorkBuddy Code CN 5.1.1 refreshSession keeps these two login fields when
+// the refresh response omits them. Other grant fields belong to the new token.
+fn refreshed_auth(data: &Value, account: &CodebuddyAccount) -> Value {
+    let mut auth = timestamped_auth(data);
+    let target = json!({"uid": account.uid, "enterpriseId": account.enterprise_id});
+    let previous = account.auth_raw.as_ref()
+        .filter(|raw| super::buddy_desktop_session::same_profile(&raw["account"], &target))
+        .and_then(|raw| raw.get("auth"));
+    for key in ["domain", "scope"] {
+        if auth[key].as_str() == Some("") || auth[key].is_null() {
+            let saved = previous.and_then(|old| old.get(key));
+            if let Some(value) = saved.filter(|v| !v.is_null()) {
+                auth[key] = value.clone();
+            }
+        }
+    }
+    auth
+}
+
+#[test]
+fn cn_refresh_keeps_login_fields_only_for_the_same_profile() {
+    let mut account: CodebuddyAccount = serde_json::from_value(json!({
+        "id":"fixture", "uid":"u", "enterprise_id":"team", "email":"test@example.invalid",
+        "access_token":"previous", "created_at":1, "last_used":1,
+        "auth_raw":{"account":{"uid":"u","enterpriseId":"team"},
+            "auth":{"scope":"profile","domain":"example.invalid","accessToken":"previous","expiresAt":10}}
+    })).unwrap();
+    let auth = refreshed_auth(&json!({"accessToken":"current","domain":""}), &account);
+    assert_eq!(auth["scope"], "profile");
+    assert_eq!(auth["domain"], "example.invalid");
+    assert_eq!(auth["accessToken"], "current");
+    assert!(auth.get("expiresAt").is_none());
+    assert_eq!(refreshed_auth(&json!({"scope":"new"}), &account)["scope"], "new");
+    account.enterprise_id = Some("other".into());
+    assert!(refreshed_auth(&json!({}), &account).get("scope").is_none());
 }
 
 fn token_expiry_at(data: &Value) -> Option<i64> {
@@ -421,10 +458,23 @@ pub fn cancel_login(login_id: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn refresh_token(
+// The IDE scopes both the post-login account list and token renewal to the
+// enterprise selected by login/account. A personal login has no tenant headers.
+pub(super) fn with_enterprise_headers(
+    request: reqwest::RequestBuilder,
+    enterprise_id: Option<&str>,
+) -> reqwest::RequestBuilder {
+    match enterprise_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => request.header("X-Enterprise-Id", id).header("X-Tenant-Id", id),
+        None => request,
+    }
+}
+
+async fn refresh_token(
     access_token: &str,
     refresh_token: &str,
     domain: Option<&str>,
+    enterprise_id: Option<&str>,
 ) -> Result<Value, String> {
     let client = build_client()?;
     let url = format!(
@@ -440,7 +490,7 @@ pub async fn refresh_token(
 
     req = req.header("X-Domain", domain.filter(|d| !d.is_empty()).unwrap_or("copilot.tencent.com"));
 
-    let resp = req
+    let resp = with_enterprise_headers(req, enterprise_id)
         .send()
         .await
         .map_err(|e| format!("刷新 token 失败: {}", e))?;
@@ -867,9 +917,15 @@ pub(super) async fn refresh_payload_for_account(
     let mut new_refresh_token = account.refresh_token.clone();
     let mut new_expires_at = account.expires_at;
     let mut new_domain = account.domain.clone();
+    let mut new_token_type = account.token_type.clone();
 
     if let Some(refresh_tk) = account.refresh_token.as_deref().filter(|token| renew && !token.is_empty()) {
-        match refresh_token(&account.access_token, refresh_tk, account.domain.as_deref()).await {
+        match refresh_token(
+            &account.access_token,
+            refresh_tk,
+            account.domain.as_deref(),
+            account.enterprise_id.as_deref(),
+        ).await {
             Ok(token_data) => {
                 if token_data.get("accessToken").or_else(|| token_data.get("access_token"))
                     .and_then(Value::as_str).is_none_or(|v| v.trim().is_empty()) {
@@ -890,19 +946,22 @@ pub(super) async fn refresh_payload_for_account(
                     .or_else(|| account.refresh_token.clone());
 
                 new_expires_at = token_expiry_at(&token_data);
-                let mut auth = timestamped_auth(&token_data);
+                if let Some(kind) = token_data["tokenType"].as_str()
+                    .or_else(|| token_data["token_type"].as_str())
+                    .filter(|kind| !kind.trim().is_empty())
+                {
+                    new_token_type = Some(kind.to_owned());
+                }
+                let mut auth = refreshed_auth(&token_data, account);
                 auth["refreshToken"] = json!(new_refresh_token);
+                new_domain = auth["domain"].as_str().filter(|s| !s.is_empty())
+                    .map(str::to_owned).or_else(|| account.domain.clone());
                 if let Some(raw) = new_auth.as_mut().filter(|v| v["auth"].is_object()) {
                     raw["auth"] = auth;
                 } else {
                     new_auth = Some(auth);
                 }
 
-                new_domain = token_data
-                    .get("domain")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .or_else(|| account.domain.clone());
             }
             Err(e) => {
                 logger::log_warn(&format!(
@@ -1032,7 +1091,7 @@ pub(super) async fn refresh_payload_for_account(
             enterprise_name: resolved_enterprise_name,
             access_token: new_access_token,
             refresh_token: new_refresh_token,
-            token_type: account.token_type.clone(),
+            token_type: new_token_type,
             expires_at: new_expires_at,
             domain: new_domain,
             plan_type: account.plan_type.clone(),

@@ -78,6 +78,7 @@ impl Host for FixtureHost {
                 installation_profile: None,
                 official_authorization_revision: None,
                 official_registration_id: None,
+                client_tool_search: None,
                 official_fallback_registration_id: None,
                 official_fallback_authorization_revision: None,
                 authorization_scope_fingerprint: None,
@@ -135,6 +136,66 @@ impl Host for FixtureHost {
         })
     }
 }
+#[tokio::test]
+async fn realtime_v3_and_v2_use_separate_websocket_paths() {
+    use tokio_tungstenite::{connect_async, tungstenite::client::IntoClientRequest};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = Arc::new(FixtureHost {
+        base: format!("http://{}", listener.local_addr().unwrap()),
+        policy: ExecutionPolicy::default(),
+        failing: 0,
+        before_error: vec![],
+        recover_on_same: false,
+        delayed_opening: 0,
+        release_error: tokio::sync::Notify::new(),
+        calls: Default::default(),
+        requests: Mutex::new(vec![]),
+        failures: Mutex::new(vec![]),
+        reports: Mutex::new(vec![]),
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let mut handle = start(
+        "127.0.0.1:0".parse().unwrap(),
+        host,
+        temp.path().join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    for path in [
+        "live?model=gpt-live-1.1-codex",
+        "realtime?model=gpt-realtime",
+    ] {
+        let mut request = format!("ws://{}/v1/{path}", handle.addr)
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("authorization", "Bearer fixture".parse().unwrap());
+        let upstream = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_hdr_async(
+                stream,
+                |req: &tokio_tungstenite::tungstenite::handshake::server::Request, response| {
+                    assert_eq!(req.uri().to_string(), format!("/0/{path}"));
+                    Ok(response)
+                },
+            )
+            .await
+            .unwrap()
+        };
+        let client = async { connect_async(request).await.unwrap() };
+        let (_upstream, (_, response)) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(upstream, client)
+        })
+        .await
+        .unwrap();
+        assert_eq!(response.status(), 101);
+    }
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+}
+
 async fn upstream(
     State(host): State<Arc<FixtureHost>>,
     Path(index): Path<usize>,
@@ -585,15 +646,30 @@ async fn gpt_handoff_after_acp_compaction_never_forwards_tool_data_or_live_refer
 #[tokio::test]
 async fn reasoning_only_http_preserves_usage_and_never_replays() {
     for stream in [false, true] {
-        for chat in [false, true] {
+        for endpoint in ["responses", "chat/completions", "messages"] {
             let event = json!({"type":"response.completed","response":{
                 "id":"resp_empty","status":"completed","output":[{"type":"reasoning","summary":[]}],
-                "usage":{"input_tokens":3,"output_tokens":14,"total_tokens":17}
+                "usage":{"input_tokens":3,"output_tokens":14,"total_tokens":17,
+                    "output_tokens_details":{"reasoning_tokens":12}}
             }});
-            let (host, status, body) = run_request(2, vec![created(),event],1,false,stream,0,chat).await;
-            assert_eq!(status, if stream { 200 } else { 502 }, "{body}");
-            assert!(body.contains("empty_response_output") || body.contains("without a visible answer"), "{body}");
-            assert!(!body.contains("response.completed") && !body.contains("\"finish_reason\":\"stop\""), "{body}");
+            let request = match endpoint {
+                "responses" => json!({"model":"model","input":[],"stream":stream}),
+                _ => json!({"model":"model","messages":[{"role":"user","content":"test"}],
+                    "max_tokens":128,"stream":stream}),
+            };
+            let (host, status, body) = run_endpoint(2, vec![created(),event],1,false,0,endpoint,request).await;
+            assert_eq!(status, if stream { 200 } else { 502 }, "{endpoint}: {body}");
+            assert!(body.contains("empty_response_output") || body.contains("without a visible answer"), "{endpoint}: {body}");
+            // Only the upstream diagnostic may mention completion. The downstream
+            // response must still fail and must never carry a successful stop.
+            assert!(!body.contains(r#""type":"response.completed""#)
+                && !body.contains("event: response.completed")
+                && !body.contains(r#""finish_reason":"stop""#)
+                && !body.contains("message_stop"), "{endpoint}: {body}");
+            assert!(body.contains(r#""upstream_event":"response.completed""#)
+                && body.contains(r#""upstream_status":"completed""#)
+                && body.contains(r#""upstream_usage""#)
+                && body.contains(r#""reasoning_tokens":12"#), "{endpoint}: {body}");
             assert_eq!(host.requests.lock().unwrap().len(),1);
             let reports = host.reports.lock().unwrap();
             assert_eq!(reports.len(),1);
@@ -601,4 +677,463 @@ async fn reasoning_only_http_preserves_usage_and_never_replays() {
             assert_eq!(reports[0].usage.as_ref().unwrap()["output_tokens"],14);
         }
     }
+}
+
+#[tokio::test]
+async fn chat_context_rebuild_recovers_evicted_checkpoint_only_on_its_live_socket() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::{connect_async, tungstenite::{client::IntoClientRequest, Message}};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = Arc::new(FixtureHost {
+        base: format!("http://{}", listener.local_addr().unwrap()),
+        policy: ExecutionPolicy { account_switch_rebuild: true, ..Default::default() },
+        failing: 0,
+        before_error: vec![],
+        recover_on_same: false,
+        delayed_opening: 0,
+        release_error: tokio::sync::Notify::new(),
+        calls: Default::default(),
+        requests: Mutex::new(vec![]),
+        failures: Mutex::new(vec![]),
+        reports: Mutex::new(vec![]),
+    });
+    let app = Router::new().route("/0/chat/completions", post(
+        |State(host): State<Arc<FixtureHost>>, headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+            let mut requests = host.requests.lock().unwrap();
+            requests.push((0, headers, body));
+            let seq = requests.len();
+            let choice = if seq == 1 {
+                json!({"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,
+                    "type":"function","id":"call_list","function":{"name":"list","arguments":"{}"}}]},
+                    "finish_reason":"tool_calls"})
+            } else {
+                json!({"index":0,"delta":{"role":"assistant","content":format!("reply {seq}")},"finish_reason":"stop"})
+            };
+            let chunk = json!({"id":format!("chatcmpl_evicted_{seq}"),"model":"chat-only","choices":[choice]});
+            Response::builder().header("content-type", "text/event-stream")
+                .body(Body::from(format!("data: {chunk}\n\ndata: [DONE]\n\n"))).unwrap()
+        },
+    )).with_state(host.clone());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("identity.sqlite");
+    let mut handle = start("127.0.0.1:0".parse().unwrap(), host.clone(), path.clone(), Options::default()).await.unwrap();
+    let connect = || {
+        let mut request = format!("ws://{}/v1/responses", handle.addr).into_client_request().unwrap();
+        for (name, value) in [("authorization", "Bearer fixture"), ("session-id", "chat-session"), ("thread-id", "chat-thread")] {
+            request.headers_mut().insert(name, value.parse().unwrap());
+        }
+        connect_async(request)
+    };
+    async fn turn(
+        socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+        body: Value,
+    ) -> Value {
+        socket.send(Message::Text(body.to_string().into())).await.unwrap();
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+            if let Message::Text(text) = frame {
+                let event: Value = serde_json::from_str(text.as_str()).unwrap();
+                if matches!(event["type"].as_str(), Some("response.completed" | "response.failed" | "error")) {
+                    return event;
+                }
+            }
+        }
+    }
+
+    let (mut socket, _) = connect().await.unwrap();
+    let first = turn(&mut socket, json!({"type":"response.create","model":"chat-only","store":false,
+        "tools":[{"type":"function","name":"list","parameters":{"type":"object"}}],
+        "input":[{"type":"message","role":"user","content":"list files"}]})).await;
+    assert_eq!(first["type"], "response.completed", "{first}");
+    let parent = first["response"]["id"].as_str().unwrap();
+    // Simulate the eviction performed by the bounded shared checkpoint cache.
+    assert_eq!(rusqlite::Connection::open(&path).unwrap().execute(
+        "DELETE FROM native_rebuild_checkpoints_v1 WHERE response=?1", [parent]).unwrap(), 1);
+    let continuation = json!({"type":"response.create","model":"chat-only","store":false,
+        "previous_response_id":parent,"input":[{"type":"function_call_output","call_id":"call_list","output":"README.md"}]});
+    let (mut other, _) = connect().await.unwrap();
+    let denied = turn(&mut other, continuation.clone()).await;
+    assert_eq!(denied["type"], "error", "{denied}");
+    assert_eq!(host.requests.lock().unwrap().len(), 1);
+    let second = turn(&mut socket, continuation).await;
+    assert_eq!(second["type"], "response.completed", "{second}");
+    socket.close(None).await.unwrap();
+
+    // The restored turn should publish a fresh checkpoint for a later reconnect.
+    let (mut reconnected, _) = connect().await.unwrap();
+    let third = turn(&mut reconnected, json!({"type":"response.create","model":"chat-only","store":false,
+        "previous_response_id":second["response"]["id"],"input":"summarize output"})).await;
+    assert_eq!(third["type"], "response.completed", "{third}");
+    {
+        let sent = host.requests.lock().unwrap();
+        assert_eq!(sent.len(), 3);
+        for (_, _, body) in &sent[1..] {
+            assert_eq!(body["tools"][0]["function"]["name"], "list");
+            let messages = body["messages"].to_string();
+            assert!(messages.contains("list files"), "{messages}");
+            assert_eq!(messages.matches("README.md").count(), 1, "{messages}");
+            assert_eq!(messages.matches("call_list").count(), 2, "{messages}");
+        }
+        assert!(sent[2].2["messages"].to_string().contains("reply 2"));
+    }
+    reconnected.close(None).await.unwrap();
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
+    struct RebuildChatHost {
+        base: String,
+        chat_requests: Mutex<Vec<Value>>,
+    }
+    impl Host for RebuildChatHost {
+        fn authorize<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
+            Box::pin(async {
+                Ok(Caller {
+                    id: "caller".into(),
+                    label: "rebuild-chat".into(),
+                })
+            })
+        }
+        fn route<'a>(
+            &'a self,
+            _: &'a Caller,
+            request: RouteRequest,
+        ) -> BoxFuture<'a, Result<Route, ServiceError>> {
+            Box::pin(async move {
+                let (account_id, wire_api) = match request.model.as_str() {
+                    "responses-first" => ("0", WireApi::Responses),
+                    "chat-only" => ("1", WireApi::Chat),
+                    "chat-failover" => {
+                        let candidate = ["1", "2"]
+                            .into_iter()
+                            .find(|id| {
+                                request
+                                    .preferred_account_id
+                                    .as_deref()
+                                    .is_none_or(|preferred| preferred == *id)
+                                    && !request.excluded_account_ids.iter().any(|ex| ex == id)
+                            });
+                        match candidate {
+                            Some(id) => (id, WireApi::Chat),
+                            None if request.preferred_account_id.is_some() => {
+                                return Err(ServiceError::new(
+                                    409,
+                                    "account_binding_unavailable",
+                                    "Bound account does not serve the requested model",
+                                ));
+                            }
+                            None => {
+                                return Err(ServiceError::new(
+                                    503,
+                                    "no_available_account",
+                                    "Pool exhausted",
+                                ));
+                            }
+                        }
+                    }
+                    _ => return Err(ServiceError::new(404, "model_not_found", "Unknown model")),
+                };
+                if request
+                    .preferred_account_id
+                    .as_deref()
+                    .is_some_and(|preferred| preferred != account_id)
+                {
+                    return Err(ServiceError::new(
+                        409,
+                        "account_binding_unavailable",
+                        "Bound account does not serve the requested model",
+                    ));
+                }
+                if request.excluded_account_ids.iter().any(|id| id == account_id) {
+                    return Err(ServiceError::new(503, "no_available_account", "Pool exhausted"));
+                }
+                Ok(Route {
+                    session_affinity: None,
+                    continuity_account_id: None,
+                    installation_profile: None,
+                    official_authorization_revision: None,
+                    official_registration_id: None,
+                    client_tool_search: None,
+                    official_fallback_registration_id: None,
+                    official_fallback_authorization_revision: None,
+                    authorization_scope_fingerprint: None,
+                    official_fallback_failure: None,
+                    transport_identity: None,
+                    account_id: account_id.into(),
+                    owner_id: format!("owner-{account_id}"),
+                    base_url: format!("{}/{}", self.base, account_id),
+                    model: request.model,
+                    client: reqwest::Client::builder().no_proxy().build().unwrap(),
+                    headers: HeaderMap::new(),
+                    proxy_url: None,
+                    proxy_route: None,
+                    chatgpt: false,
+                    chatgpt_plan: false,
+                    wire_api,
+                    compact_endpoint: None,
+                    websocket_endpoint: None,
+                    default_service_tier: None,
+                    permit: None,
+                })
+            })
+        }
+        fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
+            Box::pin(async {
+                Ok(ExecutionPolicy {
+                    account_switch_rebuild: true,
+                    ..ExecutionPolicy::default()
+                })
+            })
+        }
+        fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
+            Box::pin(async { Ok(json!({"data":[]})) })
+        }
+        fn route_failed<'a>(&'a self, _: &'a str, _: u16, _: Option<Duration>) -> BoxFuture<'a, ()> {
+            Box::pin(async {})
+        }
+        fn record(&self, _: RequestReport) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = Arc::new(RebuildChatHost {
+        base: format!("http://{}", listener.local_addr().unwrap()),
+        chat_requests: Mutex::new(vec![]),
+    });
+    let app = Router::new()
+        .route(
+            "/0/responses",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let encrypted = body["input"].to_string().contains("encrypt-me");
+                let response = if encrypted {
+                    json!({
+                        "id": "resp_enc_1",
+                        "object": "response",
+                        "status": "completed",
+                        "output": [
+                            {"id": "rs_1", "type": "reasoning", "encrypted_content": "gAAAAA_opaque", "summary": []},
+                            {"id": "msg_1", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "thought"}]}
+                        ]
+                    })
+                } else {
+                    json!({
+                        "id": "resp_plain_1",
+                        "object": "response",
+                        "status": "completed",
+                        "output": [
+                            {"id": "fc_1", "type": "function_call", "call_id": "call_ls_1", "name": "ls", "arguments": "{}", "status": "completed"}
+                        ]
+                    })
+                };
+                Response::builder()
+                    .header("content-type", "application/json")
+                    .body(Body::from(response.to_string()))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/1/chat/completions",
+            post(|State(host): State<Arc<RebuildChatHost>>, axum::Json(body): axum::Json<Value>| async move {
+                host.chat_requests.lock().unwrap().push(body.clone());
+                if body["model"] == "chat-failover" {
+                    return Response::builder()
+                        .status(429)
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            json!({"error":{"type":"insufficient_quota","code":"insufficient_quota","message":"quota exhausted"}}).to_string(),
+                        ))
+                        .unwrap();
+                }
+                let seq = host.chat_requests.lock().unwrap().len();
+                let reply = json!({
+                    "id": format!("chatcmpl_rebuilt_{seq}"),
+                    "object": "chat.completion",
+                    "model": body["model"],
+                    "choices": [{
+                        "index": 0,
+                        "message": {"role": "assistant", "content": format!("rebuilt ok {seq}")},
+                        "finish_reason": "stop"
+                    }],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
+                });
+                Response::builder()
+                    .header("content-type", "application/json")
+                    .body(Body::from(reply.to_string()))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/2/chat/completions",
+            post(|State(host): State<Arc<RebuildChatHost>>, axum::Json(body): axum::Json<Value>| async move {
+                host.chat_requests.lock().unwrap().push(body.clone());
+                let reply = json!({
+                    "id": "chatcmpl_backup_2",
+                    "object": "chat.completion",
+                    "model": body["model"],
+                    "choices": [{
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "backup chat ok"},
+                        "finish_reason": "stop"
+                    }],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
+                });
+                Response::builder()
+                    .header("content-type", "application/json")
+                    .body(Body::from(reply.to_string()))
+                    .unwrap()
+            }),
+        )
+        .with_state(host.clone());
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let mut handle = start(
+        "127.0.0.1:0".parse().unwrap(),
+        host.clone(),
+        temp.path().join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = format!("http://{}/v1/responses", handle.addr);
+
+    // 1. Plain multi-turn tool continuation rebuilt onto a Chat account succeeds.
+    let tools = json!([{"type": "function", "name": "ls", "parameters": {"type": "object"}}]);
+    let turn1 = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-plain")
+        .json(&json!({
+            "model": "responses-first",
+            "store": false,
+            "tools": tools,
+            "input": [{"type": "message", "role": "user", "content": "list files"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(turn1.status(), 200);
+    let turn1_body: Value = turn1.json().await.unwrap();
+    let prev_id = turn1_body["id"].as_str().unwrap().to_owned();
+
+    let turn2 = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-plain")
+        .json(&json!({
+            "model": "chat-only",
+            "store": false,
+            "previous_response_id": prev_id,
+            "tools": tools,
+            "input": [{"type": "function_call_output", "call_id": "call_ls_1", "output": "README.md"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status2 = turn2.status();
+    let text2 = turn2.text().await.unwrap();
+    assert_eq!(status2, 200, "{text2}");
+    assert!(text2.contains("rebuilt ok 1"), "{text2}");
+    let turn2_body: Value = serde_json::from_str(&text2).unwrap();
+    let turn2_id = turn2_body["id"].as_str().unwrap().to_owned();
+    {
+        let sent = host.chat_requests.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        let serialized = sent[0].to_string();
+        assert!(serialized.contains("list files"), "{serialized}");
+        assert!(serialized.contains("README.md"), "{serialized}");
+    }
+
+    // 1b. A third HTTP turn referencing turn 2's Chat response_id expands and succeeds.
+    let turn3 = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-plain")
+        .json(&json!({
+            "model": "chat-only",
+            "store": false,
+            "previous_response_id": turn2_id,
+            "tools": tools,
+            "input": [{"type": "message", "role": "user", "content": "summarize output"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status3 = turn3.status();
+    let text3 = turn3.text().await.unwrap();
+    assert_eq!(status3, 200, "{text3}");
+    assert!(text3.contains("rebuilt ok 2"), "{text3}");
+    {
+        let sent = host.chat_requests.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        let serialized = sent[1].to_string();
+        assert!(serialized.contains("README.md"), "{serialized}");
+        assert!(serialized.contains("rebuilt ok 1"), "{serialized}");
+        assert!(serialized.contains("summarize output"), "{serialized}");
+    }
+
+    // 1c. Hard quota 429 on rebuilt Chat account fails over to backup Chat account.
+    let failover = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-plain")
+        .json(&json!({
+            "model": "chat-failover",
+            "store": false,
+            "previous_response_id": prev_id,
+            "tools": tools,
+            "input": [{"type": "function_call_output", "call_id": "call_ls_1", "output": "README.md"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let failover_status = failover.status();
+    let failover_text = failover.text().await.unwrap();
+    assert_eq!(failover_status, 200, "{failover_text}");
+    assert!(failover_text.contains("backup chat ok"), "{failover_text}");
+
+    // 2. Encrypted reasoning history still requires a Responses account.
+    let enc1 = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-enc")
+        .json(&json!({
+            "model": "responses-first",
+            "store": false,
+            "input": [{"type": "message", "role": "user", "content": "encrypt-me"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(enc1.status(), 200);
+    let enc1_body: Value = enc1.json().await.unwrap();
+    let enc_prev_id = enc1_body["id"].as_str().unwrap().to_owned();
+
+    let enc2 = client
+        .post(&url)
+        .bearer_auth("fixture")
+        .header("session-id", "sess-enc")
+        .json(&json!({
+            "model": "chat-only",
+            "store": false,
+            "previous_response_id": enc_prev_id,
+            "input": [{"type": "message", "role": "user", "content": "follow up"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let enc_status2 = enc2.status();
+    let enc_text2 = enc2.text().await.unwrap();
+    assert_eq!(enc_status2, 503, "{enc_text2}");
+    assert!(enc_text2.contains("rebuild_protocol_unavailable"), "{enc_text2}");
+
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    server.abort();
 }

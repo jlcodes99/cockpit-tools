@@ -15,6 +15,7 @@ function withToolchainPaths(options = {}) {
     : currentPath;
 
   return {
+    windowsHide: true,
     ...options,
     env: {
       ...process.env,
@@ -68,7 +69,9 @@ function runFinal(command, args, options = {}) {
   process.exit(typeof result.status === 'number' ? result.status : 1);
 }
 
-const tauriArgs = process.argv.slice(2);
+const tauriArgs = process.env.COCKPIT_TAURI_VCVARS_READY && process.env.COCKPIT_TAURI_ARGS_JSON
+  ? JSON.parse(process.env.COCKPIT_TAURI_ARGS_JSON)
+  : process.argv.slice(2);
 const windows = process.platform === 'win32';
 
 function runTauriDirect() {
@@ -103,19 +106,13 @@ if (!fs.existsSync(tauriCliPath)) {
   runTauriDirect();
 }
 
-const quotedArgs = tauriArgs.map((arg) => {
-  if (/[\s"]/u.test(arg)) {
-    return `"${arg.replace(/"/g, '""')}"`;
-  }
-  return arg;
-});
 const scriptBody = [
   '@echo off',
   `set "PATH=${cargoBinPath};%PATH%"`,
   `call "${vcvars64Path}"`,
   'if errorlevel 1 exit /b %errorlevel%',
   'set "COCKPIT_TAURI_VCVARS_READY=1"',
-  `"${process.execPath}" "${__filename}" ${quotedArgs.join(' ')}`.trim(),
+  `"${process.execPath}" "${__filename}"`,
 ].join('\r\n');
 
 fs.writeFileSync(tempScriptPath, scriptBody);
@@ -123,7 +120,13 @@ fs.writeFileSync(tempScriptPath, scriptBody);
 let result;
 try {
   result = spawnSync('cmd.exe', ['/d', '/c', tempScriptPath], {
-    cwd: repoRoot, stdio: 'inherit', ...withToolchainPaths(),
+    cwd: repoRoot,
+    stdio: 'inherit',
+    ...withToolchainPaths({
+      env: {
+        COCKPIT_TAURI_ARGS_JSON: JSON.stringify(tauriArgs),
+      },
+    }),
   });
 } finally {
   fs.rmSync(tempScriptPath, { force: true });

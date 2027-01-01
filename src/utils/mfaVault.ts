@@ -80,7 +80,7 @@ const googleAuthenticatorMigrationPayloadType = Root.fromJSON({
 
 function decodeBase64Url(value: string): Uint8Array | null {
   try {
-    const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+    const normalized = value.replace(/[ -]/g, '+').replace(/_/g, '/');
     const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
     const binary = atob(padded);
     return Uint8Array.from(binary, char => char.charCodeAt(0));
@@ -159,7 +159,7 @@ function extractSecretFromOtpAuthUri(rawInput: string): string | null {
 
 export function toMfaSecretIdentity(secret: string): string {
   const normalized = normalizeStrictBase32(secret);
-  return normalized || secret.trim().toUpperCase();
+  return normalized ? normalized.replace(/=+$/, '') : secret.trim().toUpperCase();
 }
 
 // Keep standard keys compatible with existing encrypted vault identities. For

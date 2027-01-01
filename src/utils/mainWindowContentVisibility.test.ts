@@ -8,10 +8,30 @@ import {
   subscribeMainWindowContentVisibility,
   subscribeVisibleInterval,
 } from './mainWindowContentVisibility';
+import { isMacOSRuntime } from './windowsOperationError';
 
 const EVENT = 'main-window-content-visibility';
 
-function setup(t: TestContext, platform: string, isShown: boolean | Promise<boolean> = true) {
+interface SetupOptions {
+  isShown?: boolean | Promise<boolean>;
+  isMinimized?: boolean | Promise<boolean>;
+  windowLabel?: string;
+  failFirstSnapshot?: boolean;
+}
+
+function setup(
+  t: TestContext,
+  platform: string,
+  shownOrOptions: boolean | Promise<boolean> | SetupOptions = true,
+) {
+  const opts: SetupOptions =
+    typeof shownOrOptions === 'object' && shownOrOptions !== null && !('then' in shownOrOptions)
+      ? shownOrOptions
+      : { isShown: shownOrOptions };
+  const isShown = opts.isShown ?? true;
+  const isMinimized = opts.isMinimized ?? false;
+  let shouldFailSnapshot = opts.failFirstSnapshot ?? false;
+
   const page = Object.assign(new EventTarget(), { hidden: false });
   const globals = {
     window: { crypto: globalThis.crypto, setInterval, clearInterval },
@@ -26,12 +46,18 @@ function setup(t: TestContext, platform: string, isShown: boolean | Promise<bool
   }
 
   const windowsQuery = t.mock.fn((command: string) => {
-    if (command === 'plugin:window|is_visible') return isShown;
-    if (command === 'plugin:window|is_minimized') return false;
+    if (command === 'plugin:window|is_visible') {
+      if (shouldFailSnapshot) {
+        shouldFailSnapshot = false;
+        return Promise.reject(new Error('transient snapshot error'));
+      }
+      return isShown;
+    }
+    if (command === 'plugin:window|is_minimized') return isMinimized;
     assert.fail(`Unexpected command: ${command}`);
   });
   mockIPC(windowsQuery, { shouldMockEvents: true });
-  mockWindows('main');
+  mockWindows(opts.windowLabel ?? 'main');
   assert.ok('__TAURI_INTERNALS__' in window);
   const ipc = window.__TAURI_INTERNALS__ as { invoke: typeof import('@tauri-apps/api/core').invoke };
   const invoke = t.mock.method(ipc, 'invoke');
@@ -62,17 +88,80 @@ function setup(t: TestContext, platform: string, isShown: boolean | Promise<bool
   };
 }
 
+test('isMacOSRuntime matches desktop macOS identifiers while excluding iOS UAs and false positives', () => {
+  assert.equal(isMacOSRuntime('MacIntel'), true);
+  assert.equal(isMacOSRuntime('macOS'), true);
+  assert.equal(isMacOSRuntime('Macintosh'), true);
+  assert.equal(isMacOSRuntime('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)'), true);
+  assert.equal(
+    isMacOSRuntime('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15'),
+    false,
+  );
+  assert.equal(isMacOSRuntime('iPad'), false);
+  assert.equal(isMacOSRuntime('machine'), false);
+  assert.equal(isMacOSRuntime('Linux x86_64'), false);
+  assert.equal(isMacOSRuntime('Win32'), false);
+});
+
 test('other platforms use only document visibility and publish changes', async (t) => {
-  const view = setup(t, 'MacIntel');
+  const linuxView = setup(t, 'Linux x86_64');
   const observed: boolean[] = [];
-  view.subscribe(() => observed.push(isMainWindowContentVisible()));
+  linuxView.subscribe(() => observed.push(isMainWindowContentVisible()));
   assert.equal(isMainWindowContentVisible(), true);
-  view.setDocumentHidden(true);
-  view.setDocumentHidden(true);
-  view.setDocumentHidden(false);
+  linuxView.setDocumentHidden(true);
+  linuxView.setDocumentHidden(true);
+  linuxView.setDocumentHidden(false);
 
   assert.deepEqual(observed, [false, true]);
-  assert.equal(view.invoke.mock.callCount(), 0);
+  assert.equal(linuxView.invoke.mock.callCount(), 0);
+});
+
+test('non-main windows on macOS and Windows use only document visibility', async (t) => {
+  const cardView = setup(t, 'MacIntel', { isShown: false, windowLabel: 'floating-card' });
+  cardView.subscribe(() => {});
+  await settle();
+  assert.equal(isMainWindowContentVisible(), true);
+  assert.equal(cardView.windowsQuery.mock.callCount(), 0);
+});
+
+test('a macOS window hidden or miniaturized pauses polls even when document.hidden stays false', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const view = setup(t, 'MacIntel', { isShown: true, isMinimized: true });
+  const poll = t.mock.fn();
+  const stop = subscribeVisibleInterval(poll, 1_000);
+  t.after(stop);
+  assert.equal(isMainWindowContentVisible(), false);
+  await settle();
+
+  assert.equal(view.windowsQuery.mock.callCount(), 2);
+  t.mock.timers.tick(3_000);
+  assert.equal(poll.mock.callCount(), 0);
+
+  await emit(EVENT, true);
+  assert.equal(isMainWindowContentVisible(), true);
+  t.mock.timers.tick(1_000);
+  assert.equal(poll.mock.callCount(), 1);
+
+  // Hiding to tray or miniaturizing on macOS often leaves WKWebView document.hidden === false.
+  await emit(EVENT, false);
+  assert.equal(isMainWindowContentVisible(), false);
+  t.mock.timers.tick(3_000);
+  assert.equal(poll.mock.callCount(), 1);
+  stop();
+});
+
+test('a transient initial snapshot error falls back safely and self-heals via bounded timer without visibilitychange', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const view = setup(t, 'macOS', { isShown: false, failFirstSnapshot: true });
+  const observed: boolean[] = [];
+  view.subscribe(() => observed.push(isMainWindowContentVisible()));
+  await settle();
+  // Safe fallback keeps UI alive when the initial snapshot fails, then self-heals after the 500ms backoff timer.
+  assert.equal(isMainWindowContentVisible(), true);
+  t.mock.timers.tick(500);
+  await settle();
+  assert.equal(isMainWindowContentVisible(), false);
+  assert.ok(observed.includes(false));
 });
 
 test('a Windows window hidden at startup coalesces duplicate updates until restored', async (t) => {

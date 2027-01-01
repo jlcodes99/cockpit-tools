@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCodexResetTime, type CodexQuota } from '../types/codex';
-import { getResetCreditExpiry } from '../utils/codexResetCreditExpiry';
+import { getResetCreditExpiry, resetCreditCount } from '../utils/codexResetCreditExpiry';
 import { codexResetCreditDetails } from '../services/codexResetCreditService';
 import './CodexResetCreditExpiry.css';
 
@@ -16,7 +16,7 @@ export function CodexResetCreditExpiry({ accountId, quota, disabled, onClick }: 
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const [, setRevision] = useState(0);
-  const count = quota?.reset_credits_available ?? 0;
+  const count = resetCreditCount(quota, now) ?? 0;
   useEffect(() => codexResetCreditDetails.subscribe(accountId, () => setRevision(value => value + 1)), [accountId]);
   useEffect(() => {
     if (count <= 0) return;

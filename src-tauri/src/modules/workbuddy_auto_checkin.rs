@@ -1,3 +1,4 @@
+use super::checkin_schedule::{schedule_due, RetrySchedule};
 use super::checkin_state_store::{validate_config, CheckinStore};
 pub use super::checkin_state_store::{
     AccountSchedule as WorkbuddyAccountScheduleState, CheckinConfig as WorkbuddyAutoCheckinConfig,
@@ -9,7 +10,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex, OnceLock,
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use chrono::{Local, Timelike};
 use serde::{Deserialize, Serialize};
@@ -22,10 +23,6 @@ use crate::modules::{codebuddy_cn_oauth, config, logger, workbuddy_account};
 static IS_CHECKIN_RUNNING: AtomicBool = AtomicBool::new(false);
 static STORAGE_LOCK: Mutex<()> = Mutex::new(());
 static SCHEDULER_WAKE: OnceLock<Notify> = OnceLock::new();
-
-const SCHEDULER_POLL_DELAY: Duration = Duration::from_secs(30);
-const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(5 * 60);
-const MAX_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
 
 struct CheckinGuard;
 impl Drop for CheckinGuard {
@@ -334,24 +331,38 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
     app: &AppHandle,
     force: bool,
 ) -> Result<String, String> {
+    run_cycle(app, force, &mut RetrySchedule::default()).await
+}
+
+async fn run_cycle(
+    app: &AppHandle,
+    force: bool,
+    retries: &mut RetrySchedule,
+) -> Result<String, String> {
     if IS_CHECKIN_RUNNING.swap(true, Ordering::SeqCst) {
         return Ok("already_running".to_string());
     }
     let _guard = CheckinGuard;
 
-    // 平台在「平台布局」中被禁用时，跳过自动签到（手动触发不受影响）
-    if !force && !crate::modules::tray_layout::is_platform_enabled("workbuddy") {
+    // Platform settings and the check-in store both require local I/O.
+    let config = tauri::async_runtime::spawn_blocking(move || {
+        if !force && !crate::modules::tray_layout::is_platform_enabled("workbuddy") {
+            return Ok(None);
+        }
+        get_config_checked().map(Some)
+    })
+    .await
+    .map_err(|error| format!("自动签到状态任务失败: {error}"))??;
+    let Some(mut config) = config else {
         return Ok("platform_disabled".to_string());
-    }
-
-    let mut config = tauri::async_runtime::spawn_blocking(get_config_checked)
-        .await
-        .map_err(|error| format!("自动签到状态任务失败: {error}"))??;
+    };
     if !config.enabled && !force {
         return Ok("disabled".to_string());
     }
 
-    let accounts = workbuddy_account::list_accounts();
+    let accounts = tauri::async_runtime::spawn_blocking(workbuddy_account::list_accounts_checked)
+        .await
+        .map_err(|error| format!("签到账号读取任务失败: {error}"))??;
     if accounts.is_empty() {
         if force {
             persist_log_record(WorkbuddyAutoCheckinLogRecord {
@@ -383,10 +394,12 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
         let _ = app.emit("workbuddy-auto-checkin-config-changed", ());
     }
 
-    let today_str = get_today_date_string();
     let now = Local::now();
+    let today_str = now.format("%Y-%m-%d").to_string();
     let current_minute = (now.hour() * 60 + now.minute()) as i32;
 
+    retries.begin_day(&today_str);
+    let poll_time = Instant::now();
     let target_accounts: Vec<&WorkbuddyAccount> = if force {
         accounts.iter().collect()
     } else {
@@ -397,15 +410,8 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
                     .account_schedules
                     .as_ref()
                     .and_then(|s| s.get(&account.id));
-                match sch {
-                    Some(s) => {
-                        if s.last_checked_date.as_deref() == Some(&today_str) {
-                            return false;
-                        }
-                        s.scheduled_date == today_str && current_minute >= s.scheduled_minute
-                    }
-                    None => false,
-                }
+                sch.is_some_and(|s| schedule_due(s, &today_str, current_minute))
+                    && retries.ready(&account.id, poll_time)
             })
             .collect()
     };
@@ -428,6 +434,9 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
     let mut retry_needed = false;
     let mut details = Vec::new();
     let mut did_checkin_any = false;
+    // Server-confirmed checked-in statuses, broadcast so an open check-in
+    // dialog does not keep showing the pre-cycle state (cf. Trae, #4030).
+    let mut confirmed_statuses: HashMap<String, serde_json::Value> = HashMap::new();
     let mut new_schedules = config.account_schedules.clone().unwrap_or_default();
     let target_account_count = target_accounts.len();
 
@@ -449,6 +458,9 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
         {
             Ok(status) if status.today_checked_in => {
                 already_checked_count += 1;
+                if let Ok(value) = serde_json::to_value(&status) {
+                    confirmed_statuses.insert(account.id.clone(), value);
+                }
                 details.push(WorkbuddyAutoCheckinAccountDetail {
                     account_id: account.id.clone(),
                     email: email_display,
@@ -485,6 +497,16 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
                 Ok(res) if res.success => {
                     success_count += 1;
                     did_checkin_any = true;
+                    confirmed_statuses.insert(
+                        account.id.clone(),
+                        serde_json::json!({
+                            "today_checked_in": true,
+                            "active": true,
+                            "streak_days": res.streak_days.unwrap_or(0),
+                            "daily_credit": res.credit.unwrap_or(0),
+                            "today_credit": res.credit,
+                        }),
+                    );
                     let streak = res
                         .streak_days
                         .and_then(|v| i32::try_from(v).ok())
@@ -527,6 +549,9 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
                     {
                         Ok(latest_status) if latest_status.today_checked_in => {
                             already_checked_count += 1;
+                            if let Ok(value) = serde_json::to_value(&latest_status) {
+                                confirmed_statuses.insert(account.id.clone(), value);
+                            }
                             details.push(WorkbuddyAutoCheckinAccountDetail {
                                 account_id: account.id.clone(),
                                 email: email_display,
@@ -596,6 +621,14 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
         }
     }
 
+    for detail in &details {
+        let failed = matches!(detail.status.as_str(), "failed" | "inactive");
+        retries.record(&detail.account_id, failed, Instant::now());
+    }
+
+    if !confirmed_statuses.is_empty() {
+        let _ = app.emit("workbuddy-auto-checkin-status-changed", confirmed_statuses);
+    }
     save_schedules(config.account_schedules, Some(new_schedules)).await?;
 
     let duration_ms = start_instant.elapsed().as_millis() as u64;
@@ -639,52 +672,60 @@ pub async fn run_workbuddy_auto_checkin_cycle_if_needed(
     }
 }
 
-fn next_retry_delay(current: Duration) -> Duration {
-    current.saturating_mul(2).min(MAX_RETRY_DELAY)
-}
-
 pub fn start_auto_checkin_scheduler(app: AppHandle) {
-    let wake = scheduler_wake();
     tauri::async_runtime::spawn(async move {
         logger::log_info("[WorkbuddyAutoCheckin] 后台自动签到调度服务已启动");
-        // Run once as soon as the app starts. This picks up a migrated config
-        // immediately and catches schedules missed while the app was closed.
-        let mut next_delay = Duration::ZERO;
-        let mut retry_delay = INITIAL_RETRY_DELAY;
+        let mut retries = RetrySchedule::default();
         loop {
-            if !next_delay.is_zero() {
-                tokio::select! {
-                    _ = tokio::time::sleep(next_delay) => {}
-                    _ = wake.notified() => {
-                        next_delay = Duration::ZERO;
-                        retry_delay = INITIAL_RETRY_DELAY;
-                        continue;
-                    }
-                }
-            }
-            match run_workbuddy_auto_checkin_cycle_if_needed(&app, false).await {
-                Ok(result) if result == "retry" => {
-                    next_delay = retry_delay;
-                    retry_delay = next_retry_delay(retry_delay);
-                    logger::log_warn(&format!(
-                        "[WorkbuddyAutoCheckin] 本轮存在失败，{} 秒后重试",
-                        next_delay.as_secs()
-                    ));
-                }
-                Ok(_) => {
-                    next_delay = SCHEDULER_POLL_DELAY;
-                    retry_delay = INITIAL_RETRY_DELAY;
-                }
-                Err(err) => {
-                    next_delay = retry_delay;
-                    retry_delay = next_retry_delay(retry_delay);
-                    logger::log_warn(&format!(
-                        "[WorkbuddyAutoCheckin] 调度异常: {}，{} 秒后重试",
-                        err,
-                        next_delay.as_secs()
-                    ));
-                }
-            }
+            let result = run_cycle(&app, false, &mut retries).await;
+            retries.wait_after_cycle(result, scheduler_wake(), "WorkbuddyAutoCheckin").await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn four_accounts_catch_up_after_the_window_without_repeating_confirmed_claims() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(CONFIG_FILE);
+        let store = state_store_at(path.clone());
+        let accounts: Vec<WorkbuddyAccount> = ["first", "second", "third", "fourth"]
+            .map(|id| {
+                serde_json::from_value(serde_json::json!({
+                    "id": id, "email": "", "access_token": "", "created_at": 0, "last_used": 0
+                }))
+                .unwrap()
+            })
+            .into();
+        store
+            .save_rules(&WorkbuddyAutoCheckinConfig {
+                enabled: true,
+                start_time: "06:00".into(),
+                end_time: "07:00".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut config = store.load().unwrap();
+        assert!(config.enabled);
+        assert!(ensure_account_schedules(&mut config, &accounts));
+        let mut schedules = config.account_schedules.unwrap();
+        assert_eq!(schedules.len(), 4);
+        let today = schedules["first"].scheduled_date.clone();
+        for schedule in schedules.values() {
+            assert!((360..=420).contains(&schedule.scheduled_minute));
+            assert!(!schedule_due(schedule, &today, 359));
+            assert!(schedule_due(schedule, &today, schedule.scheduled_minute));
+            assert!(schedule_due(schedule, &today, 11 * 60 + 35));
+        }
+        mark_schedule_checked(&mut schedules, "first", &today, 11 * 60 + 35);
+        store.save_schedules(None, Some(schedules)).unwrap();
+        let mut restored = state_store_at(path).load().unwrap();
+        assert!(!ensure_account_schedules(&mut restored, &accounts));
+        let saved = restored.account_schedules.unwrap();
+        assert!(!schedule_due(&saved["first"], &today, 719));
+        assert_eq!(saved.values().filter(|s| schedule_due(s, &today, 719)).count(), 3);
+    }
 }

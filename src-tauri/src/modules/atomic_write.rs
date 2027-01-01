@@ -1,24 +1,55 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-static PATH_WRITE_LOCKS: LazyLock<Mutex<std::collections::HashMap<PathBuf, Arc<Mutex<()>>>>> =
+static PATH_WRITE_LOCKS: LazyLock<Mutex<std::collections::HashMap<PathBuf, Weak<PathWriteLock>>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 
-fn path_write_lock(path: &Path) -> Result<Arc<Mutex<()>>, String> {
-    let normalized = path.to_path_buf();
+struct PathWriteLock {
+    path: PathBuf,
+    mutex: Mutex<()>,
+}
+
+impl std::ops::Deref for PathWriteLock {
+    type Target = Mutex<()>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.mutex
+    }
+}
+
+impl Drop for PathWriteLock {
+    fn drop(&mut self) {
+        if let Ok(mut locks) = PATH_WRITE_LOCKS.lock() {
+            // Another writer may already have installed a new lock for this path.
+            if locks
+                .get(&self.path)
+                .is_some_and(|entry| std::ptr::eq(entry.as_ptr(), self))
+            {
+                locks.remove(&self.path);
+            }
+        }
+    }
+}
+
+fn path_write_lock(path: &Path) -> Result<Arc<PathWriteLock>, String> {
     let mut locks = PATH_WRITE_LOCKS
         .lock()
         .map_err(|_| "文件写入锁表已损坏".to_string())?;
-    Ok(locks
-        .entry(normalized)
-        .or_insert_with(|| Arc::new(Mutex::new(())))
-        .clone())
+    if let Some(lock) = locks.get(path).and_then(Weak::upgrade) {
+        return Ok(lock);
+    }
+    let lock = Arc::new(PathWriteLock {
+        path: path.to_owned(),
+        mutex: Mutex::new(()),
+    });
+    locks.insert(path.to_owned(), Arc::downgrade(&lock));
+    Ok(lock)
 }
 
 /// Hold a file stable while validating it and committing a change to another file.
@@ -699,4 +730,78 @@ pub fn parse_json_with_auto_restore<T: DeserializeOwned>(
             Err(original_err)
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn path_lock_registry_releases_idle_entries_without_splitting_live_locks() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path().join("live");
+    let a = path_write_lock(&p).unwrap();
+    let held = a.lock().unwrap();
+    for i in 0..2000 {
+        drop(path_write_lock(&temp.path().join(i.to_string())).unwrap());
+    }
+    let b = path_write_lock(&p).unwrap();
+    assert!(b.try_lock().is_err());
+    drop(held);
+    assert!(b.try_lock().is_ok());
+    let count = PATH_WRITE_LOCKS
+        .lock()
+        .unwrap()
+        .keys()
+        .filter(|k| k.starts_with(temp.path()))
+        .count();
+    assert_eq!(count, 1);
+}
+
+#[cfg(test)]
+#[test]
+fn write_string_atomic_handles_concurrent_writers_and_failed_replacement() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().join("state.json");
+    write_string_atomic(&target, "{\"writer\":0,\"payload\":\"init\"}\n").unwrap();
+
+    // Concurrent writers must never leave truncated JSON or leftover temp files.
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let mut handles = Vec::new();
+    for id in 1..=8 {
+        let path = target.clone();
+        let barrier = std::sync::Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            for step in 0..20 {
+                let payload = format!("{{\"writer\":{id},\"step\":{step},\"pad\":\"{}\"}}\n", "x".repeat(512));
+                write_string_atomic(&path, &payload).unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    let final_text = fs::read_to_string(&target).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&final_text).unwrap();
+    assert!(parsed.get("writer").is_some() && parsed.get("step").is_some());
+    let leftovers: Vec<_> = fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+        .collect();
+    assert!(leftovers.is_empty(), "leftover temp files: {:?}", leftovers);
+
+    // Failed replacement (target is a non-empty directory) must return Err and leave
+    // existing directory contents intact with no leftover temp files.
+    let dir_target = temp.path().join("occupied.json");
+    fs::create_dir_all(&dir_target).unwrap();
+    let sentinel = dir_target.join("keep.txt");
+    fs::write(&sentinel, "preserved").unwrap();
+    let err = write_string_atomic(&dir_target, "{\"new\":true}\n").unwrap_err();
+    assert!(!err.is_empty());
+    assert_eq!(fs::read_to_string(&sentinel).unwrap(), "preserved");
+    let dir_leftovers: Vec<_> = fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+        .collect();
+    assert!(dir_leftovers.is_empty(), "leftover temp files after failed rename: {:?}", dir_leftovers);
 }

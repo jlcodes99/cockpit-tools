@@ -50,6 +50,22 @@ export function restoreCodexClaudeCodeSettings(): Promise<void> {
   return invoke("codex_local_access_restore_claude_code_settings");
 }
 
+export interface CodexServiceOverview {
+  accessScope: CodexLocalAccessScope;
+  configured: boolean;
+  enabled: boolean;
+  running: boolean;
+  memberCount: number;
+}
+
+export function getCodexServiceOverview(): Promise<CodexServiceOverview> {
+  return invoke("codex_local_access_get_overview");
+}
+
+export function isCodexApiServiceCurrent(): Promise<boolean> {
+  return invoke("codex_local_access_is_current");
+}
+
 export async function getCodexLocalAccessState(): Promise<CodexLocalAccessState> {
   return await invoke("codex_local_access_get_state");
 }

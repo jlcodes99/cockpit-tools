@@ -1,5 +1,6 @@
+import { CardCommands } from '../../components/workspace/features/CardCommands';
 import { AccountGuide, EmptyGuide } from '../../components/account-guide/AccountGuide';
-import { AccountCard } from '../../components/platform/AccountAppearance';
+import { AccountCard, AccountCardMeta, AccountTags } from '../../components/platform/AccountAppearance';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
@@ -26,6 +27,8 @@ import { AccountLastUsed } from '../../components/AccountLastUsed';
 import { AccountOverviewToolbar } from '../../components/AccountOverviewToolbar';
 import { AccountRecycleBinButton, AccountRecycleBinModal } from '../../components/AccountRecycleBinModal';
 import { AccountTagFilterDropdown } from '../../components/AccountTagFilterDropdown';
+import { SelectionCompare } from '../../components/workspace/features/SelectionCompare';
+import { presentGeminiAccount } from '../../presentation/geminiAccountPresentation';
 import { AccountSelectionToolbar } from '../../components/AccountSelectionToolbar';
 import { ProviderAccountProxyButton } from '../../components/codex/ProviderAccountProxyButton';
 import { GeminiAccountDetailModal, GeminiAccountDialog } from '../../components/gemini/GeminiAccountDetailModal';
@@ -36,6 +39,7 @@ import { MultiSelectFilterDropdown } from '../../components/MultiSelectFilterDro
 import { PaginationControls } from '../../components/PaginationControls';
 import { PlatformOverviewTabsHeader } from '../../components/platform/PlatformOverviewTabsHeader';
 import { QuickSettingsPopover } from '../../components/QuickSettingsPopover';
+import { QuickActions } from '../../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../../components/ResponsiveDisclosure';
 import { TagEditModal } from '../../components/TagEditModal';
 import {
@@ -191,8 +195,6 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
         || presentation.status === 'pending'
         || !canSwitchSnapshot);
     const accountTags = account.tags.map((tag) => tag.trim()).filter(Boolean);
-    const visibleTags = accountTags.slice(0, 2);
-    const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
     const noteText = account.note ? controller.mask(account.note) : null;
     const noteButtonLabel = noteText ?? t(account.has_sensitive_note ? 'accounts.accountNote.short' : 'accounts.accountNote.addShort');
     const refreshAtMs = presentation.usage?.fetched_at ? presentation.usage.fetched_at * 1000 : null;
@@ -232,7 +234,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
           <GeminiTierBadge tier={presentation.tier} workspace={presentation.workspace} />
         </div>
 
-        <div className="provider-account-proxy-row gemini-desktop-meta-row">
+        <AccountCardMeta tags={accountTags} mask={controller.mask}>
           <button
             type="button"
             className={`gemini-desktop-note-chip ${noteText || account.has_sensitive_note ? 'has-note' : 'empty-note'}`}
@@ -244,21 +246,8 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             <span>{noteButtonLabel}</span>
           </button>
           <ProviderAccountProxyButton platform={PLATFORM} accountId={account.id} />
-        </div>
+        </AccountCardMeta>
 
-        {accountTags.length > 0 && (
-          <div className="card-tags">
-            {visibleTags.map((tag, idx) => {
-              const maskedTag = controller.mask(tag);
-              return (
-                <span key={`${account.id}-${tag}-${idx}`} className="tag-pill" title={maskedTag}>
-                  {maskedTag}
-                </span>
-              );
-            })}
-            {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-          </div>
-        )}
 
         <div className="ghcp-quota-section">
           <GeminiQuotaSection presentation={presentation} />
@@ -275,7 +264,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
         </div>
 
         <div className="card-footer">
-          <div className="card-actions">
+          <CardCommands platform="gemini_desktop" label={switchLabel} className="card-actions">
             <button
               type="button"
               className={`card-action-btn ${!usesAccountPicker && !isCurrent ? 'success' : ''}`}
@@ -286,7 +275,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               {isSwitching ? <RefreshCw size={14} className="loading-spinner" /> : usesAccountPicker ? <UsersRound size={14} /> : <Play size={14} />}
             </button>
-            <button
+            <button data-quick="refresh"
               type="button"
               className="card-action-btn"
               onClick={() => void controller.refresh(account.id)}
@@ -296,48 +285,46 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : undefined} />
             </button>
-            <ResponsiveDisclosure variant="card">
-              {needsAuth && (
-                <button
-                  type="button"
-                  className="card-action-btn"
-                  onClick={authorize}
-                  title={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
-                  aria-label={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
-                >
-                  <ShieldCheck size={14} />
-                </button>
-              )}
-              <button
+            {needsAuth && (
+              <button data-quick="auth"
                 type="button"
                 className="card-action-btn"
-                onClick={() => setDialog({ kind: 'detail', accountId: account.id })}
-                title={t('accounts.actions.viewDetails')}
-                aria-label={t('accounts.actions.viewDetails')}
+                onClick={authorize}
+                title={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
+                aria-label={t(presentation.status === 'pending' ? 'geminiDesktop.authorize' : 'common.reauthorize')}
               >
-                <FileText size={14} />
+                <ShieldCheck size={14} />
               </button>
-              <button
-                type="button"
-                className="card-action-btn"
-                onClick={() => setDialog({ kind: 'tags', ids: [account.id] })}
-                title={t('accounts.editTags')}
-                aria-label={t('accounts.editTags')}
-              >
-                <Tag size={14} />
-              </button>
-              <button
-                type="button"
-                className="card-action-btn danger"
-                disabled={controller.busy !== null}
-                onClick={() => setDialog({ kind: 'delete', ids: [account.id] })}
-                title={t('common.delete')}
-                aria-label={t('common.delete')}
-              >
-                <Trash2 size={14} />
-              </button>
-            </ResponsiveDisclosure>
-          </div>
+            )}
+            <button data-quick="details"
+              type="button"
+              className="card-action-btn"
+              onClick={() => setDialog({ kind: 'detail', accountId: account.id })}
+              title={t('accounts.actions.viewDetails')}
+              aria-label={t('accounts.actions.viewDetails')}
+            >
+              <FileText size={14} />
+            </button>
+            <button data-quick="tags"
+              type="button"
+              className="card-action-btn"
+              onClick={() => setDialog({ kind: 'tags', ids: [account.id] })}
+              title={t('accounts.editTags')}
+              aria-label={t('accounts.editTags')}
+            >
+              <Tag size={14} />
+            </button>
+            <button data-quick="delete" data-quick-menu
+              type="button"
+              className="card-action-btn danger"
+              disabled={controller.busy !== null}
+              onClick={() => setDialog({ kind: 'delete', ids: [account.id] })}
+              title={t('common.delete')}
+              aria-label={t('common.delete')}
+            >
+              <Trash2 size={14} />
+            </button>
+          </CardCommands>
         </div>
       </AccountCard>
     );
@@ -366,8 +353,6 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
         || presentation.status === 'pending'
         || !canSwitchSnapshot);
     const accountTags = account.tags.map((tag) => tag.trim()).filter(Boolean);
-    const visibleTags = accountTags.slice(0, 2);
-    const moreTagCount = Math.max(0, accountTags.length - visibleTags.length);
     const refreshAtMs = presentation.usage?.fetched_at ? presentation.usage.fetched_at * 1000 : null;
     const authorize = () => setDialog({ kind: 'add', target: account });
 
@@ -397,19 +382,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               </button>
             )}
           </div>
-          {accountTags.length > 0 && (
-            <div className="card-tags">
-              {visibleTags.map((tag, idx) => {
-                const maskedTag = controller.mask(tag);
-                return (
-                  <span key={`${account.id}-${tag}-${idx}`} className="tag-pill" title={maskedTag}>
-                    {maskedTag}
-                  </span>
-                );
-              })}
-              {moreTagCount > 0 && <span className="tag-pill more">+{moreTagCount}</span>}
-            </div>
-          )}
+          <AccountTags tags={accountTags} mask={controller.mask} />
         </td>
         <td>
           <GeminiTierBadge tier={presentation.tier} workspace={presentation.workspace} />
@@ -418,7 +391,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
           <GeminiQuotaSection presentation={presentation} compact />
         </td>
         <td>
-          <AccountLastUsed
+          <AccountLastUsed table
             accountId={account.id}
             lastSwitchedAt={account.last_switched_at}
             createdAt={account.created_at}
@@ -438,18 +411,18 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               {isSwitching ? <RefreshCw size={14} className="loading-spinner" /> : usesAccountPicker ? <UsersRound size={14} /> : <Play size={14} />}
             </button>
-            <button
-              type="button"
-              className="action-btn"
-              onClick={() => void controller.refresh(account.id)}
-              disabled={controller.busy !== null || !account.has_refresh_token}
-              title={t('common.shared.refreshQuota')}
-            >
-              <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : undefined} />
-            </button>
-            <ResponsiveDisclosure variant="row">
+            <QuickActions variant="row" scope="gemini_desktop.row">
+              <button data-quick="refresh"
+                type="button"
+                className="action-btn"
+                onClick={() => void controller.refresh(account.id)}
+                disabled={controller.busy !== null || !account.has_refresh_token}
+                title={t('common.shared.refreshQuota')}
+              >
+                <RotateCw size={14} className={isRefreshing ? 'loading-spinner' : undefined} />
+              </button>
               {needsAuth && (
-                <button
+                <button data-quick="auth"
                   type="button"
                   className="action-btn"
                   onClick={authorize}
@@ -458,7 +431,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
                   <ShieldCheck size={14} />
                 </button>
               )}
-              <button
+              <button data-quick="details"
                 type="button"
                 className="action-btn"
                 onClick={() => setDialog({ kind: 'detail', accountId: account.id })}
@@ -466,7 +439,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               >
                 <FileText size={14} />
               </button>
-              <button
+              <button data-quick="tags"
                 type="button"
                 className="action-btn"
                 onClick={() => setDialog({ kind: 'tags', ids: [account.id] })}
@@ -474,7 +447,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               >
                 <Tag size={14} />
               </button>
-              <button
+              <button data-quick="delete" data-quick-menu
                 type="button"
                 className="action-btn danger"
                 disabled={controller.busy !== null}
@@ -483,7 +456,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
               >
                 <Trash2 size={14} />
               </button>
-            </ResponsiveDisclosure>
+            </QuickActions>
           </div>
         </td>
       </tr>
@@ -498,6 +471,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
         <button
           type="button"
           className="ghcp-flow-notice-toggle"
+          aria-expanded={!isFlowNoticeCollapsed}
           onClick={() => setIsFlowNoticeCollapsed((prev) => !prev)}
         >
           <div className="ghcp-flow-notice-title">
@@ -634,18 +608,18 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
                 : <UsersRound size={14} />}
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-secondary icon-only"
-            onClick={() => void controller.refresh()}
-            disabled={controller.busy !== null || controller.accounts.length === 0}
-            title={t('common.shared.refreshAll')}
-            aria-label={t('common.shared.refreshAll')}
-          >
-            <RefreshCw size={14} className={controller.refreshingAll ? 'loading-spinner' : undefined} />
-          </button>
-          <ResponsiveDisclosure>
-            <button
+          <QuickActions variant="toolbar" scope="gemini_desktop.toolbar">
+            <button data-quick="refresh"
+              type="button"
+              className="btn btn-secondary icon-only"
+              onClick={() => void controller.refresh()}
+              disabled={controller.busy !== null || controller.accounts.length === 0}
+              title={t('common.shared.refreshAll')}
+              aria-label={t('common.shared.refreshAll')}
+            >
+              <RefreshCw size={14} className={controller.refreshingAll ? 'loading-spinner' : undefined} />
+            </button>
+            <button data-quick="privacy"
               type="button"
               className="btn btn-secondary icon-only"
               onClick={controller.togglePrivacy}
@@ -654,13 +628,15 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
             >
               {controller.privacy ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
-            <QuickSettingsPopover type={PLATFORM} />
-          </ResponsiveDisclosure>
+            <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type={PLATFORM} />
+          </QuickActions>
         </div>
       </AccountOverviewToolbar>
 
       {(controller.accounts.length > 0 || grouping.groups.length > 0) && (
         <AccountSelectionToolbar
+          comparison={<SelectionCompare rows={controller.accounts} checked={controller.selectedIds} currentId={controller.currentAccountId}
+            platform="gemini_desktop" mask={controller.mask} present={account => presentGeminiAccount(account, t, locale, controller.lastSuccessfulUsage[account.id])} />}
           selectedCount={controller.selectedIds.length}
           allSelected={controller.allPaginatedSelected}
           hasSelectedInScope={controller.paginatedIds.some((id) => controller.selected.has(id))}
@@ -703,7 +679,7 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
           <RefreshCw size={24} className="loading-spinner" />
           <p>{t('common.loading')}</p>
         </div>
-      ) : controller.accounts.length === 0 ? (
+      ) : controller.error && !controller.accounts.length ? null : controller.accounts.length === 0 ? (
         <div className="empty-state">
           <Globe size={48} aria-hidden="true" />
           <h3>{t('common.shared.empty.title')}</h3>
@@ -777,14 +753,14 @@ export function GeminiAccountsOverviewView({ controller }: { controller: GeminiA
                   <input
                     type="checkbox"
                     checked={controller.allPaginatedSelected}
-                    aria-label={t('common.selectAll')}
+                    aria-label={t('common.selectPage')}
                     onChange={controller.toggleSelectAllPage}
                   />
                 </th>
                 <th style={{ width: 240 }}>{t('common.shared.columns.email')}</th>
                 <th style={{ width: 120 }}>{t('common.shared.columns.plan')}</th>
                 <th>{t('instances.labels.quota')}</th>
-                <th style={{ width: 150 }}>{t('accounts.lastSwitchTime')}</th>
+                <th style={{ width: 150 }}>{t('common.shared.columns.activityTime')}</th>
                 <th className="sticky-action-header table-action-header">
                   {t('common.shared.columns.actions')}
                 </th>

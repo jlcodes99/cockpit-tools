@@ -1,3 +1,6 @@
+import { useRef } from "react";
+import { useEscCloseTopmost } from "../../hooks/useEscClose";
+import { useModalFocusTrap } from "../../hooks/useModalFocusTrap";
 import { CircleAlert, RefreshCw, Send, ShieldCheck, X } from "lucide-react";
 import { SingleSelectDropdown } from "../SingleSelectDropdown";
 import type { CodexApiServiceViewProps } from "../../pages/CodexApiServiceView";
@@ -33,12 +36,15 @@ export function CodexApiServiceTestDialog({
   onChatInputChange,
   onSend,
 }: CodexApiServiceTestDialogProps) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(dialog, open);
+  useEscCloseTopmost(open, onClose, dialog);
   if (!open) return null;
 
   return (
     <div className="modal-overlay codex-local-access-test-dialog-overlay">
       <div
-        className="modal codex-local-access-test-dialog"
+        className="modal codex-local-access-test-dialog" ref={dialog} tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="codex-api-service-test-dialog-title"
@@ -158,9 +164,11 @@ export function CodexApiServiceTestDialog({
         <div className="modal-footer codex-local-access-test-dialog-footer">
           <textarea
             className="codex-local-access-test-chat-input"
+            aria-label={t("codex.localAccess.testChatInputPlaceholder")}
             value={chatInput}
             onChange={(event) => onChatInputChange(event.target.value)}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 void onSend();

@@ -1,9 +1,10 @@
-import { Download, FileUp, Loader2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, Download, FileUp, Info, Loader2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readTextFile, stat, writeTextFile } from '@tauri-apps/plugin-fs';
+import { restartCodexLocalAccessSidecar } from '../../services/codexLocalAccessService';
 import { listenSafely } from '../../utils/tauriEventListener';
 import { ModalErrorMessage, useModalErrorState } from '../ModalErrorMessage';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
@@ -14,7 +15,6 @@ import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { useModalScrollLock } from '../../hooks/useModalScrollLock';
 import './CodexModelConfigTransferModal.css';
-import { restartCodexLocalAccessSidecar } from '../../services/codexLocalAccessService';
 
 interface Props {
   instanceId: string;
@@ -44,6 +44,13 @@ export function CodexModelConfigTransferModal({ instanceId, onClose, onImported 
   useEscCloseTopmost(true, onClose, dialogRef);
   useModalFocusTrap(dialogRef, true);
   useModalScrollLock(true);
+  useEffect(() => {
+    if (!preview || !previewRef.current) return;
+    const review = previewRef.current;
+    review.focus({ preventScroll: true });
+    const firstError = review.querySelector('tr.has-error');
+    (firstError ?? review).scrollIntoView({ block: firstError ? 'center' : 'start' });
+  }, [preview]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; generation.current += 1; };
@@ -102,7 +109,6 @@ export function CodexModelConfigTransferModal({ instanceId, onClose, onImported 
       setPreview(result);
       if (result.errors.length) {
         error.report(t('codex.modelConfig.errors.validation'));
-        previewRef.current?.scrollIntoView({ block: 'start' });
       }
     } catch (value) {
       if (!mounted.current || request !== generation.current) return;
@@ -160,62 +166,165 @@ export function CodexModelConfigTransferModal({ instanceId, onClose, onImported 
     finally { if (mounted.current && request === generation.current) setBusy(null); }
   }
 
-  return createPortal(<div className="modal-overlay codex-model-config-overlay">
-    <div ref={dialogRef} tabIndex={-1} className="modal codex-model-config-dialog" role="dialog" aria-modal="true" aria-labelledby="codex-model-config-title">
-      <div className="modal-header">
-        <h2 id="codex-model-config-title">{t('codex.modelConfig.title')}</h2>
-        <button type="button" className="btn btn-secondary" onClick={onClose} aria-label={t('common.close')}><X size={18} /></button>
-      </div>
-      <div className="modal-body">
-        <p className="codex-model-config-description">{t('codex.modelConfig.description')}</p>
-        <p className="codex-model-config-hint">{t('codex.modelConfig.importHint')}</p>
-        <p className="codex-model-config-description">{t('codex.modelConfig.closeHint')}</p>
-        <div className="codex-model-config-toolbar">
-          <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => void chooseFile()}><FileUp size={15} />{t('codex.modelConfig.file')}</button>
-          <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => void exportConfig()}><Download size={15} />{t('codex.modelConfig.export')}</button>
+  const changeCount = preview ? preview.added.length + preview.updated.length : 0;
+  const canImport = preview !== null && preview.errors.length === 0 && changeCount > 0;
+  const strategyLabel = strategy === 'replace' ? t('codex.modelConfig.replace') : t('codex.modelConfig.keepExisting');
+
+  function returnToEditor() {
+    invalidate();
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  function handlePrimaryClick(event: MouseEvent<HTMLButtonElement>) {
+    // Preview and confirmation share a button position. A second click in the
+    // same double-click must not commit a preview that just finished loading.
+    if (event.detail > 1) return;
+    if (!preview) void previewImport();
+    else if (canImport) void commitImport();
+    else returnToEditor();
+  }
+
+  return createPortal(
+    <div className="modal-overlay codex-model-config-overlay">
+      <div ref={dialogRef} tabIndex={-1} className="modal codex-model-config-dialog"
+        role="dialog" aria-modal="true" aria-labelledby="codex-model-config-title">
+        <div className="modal-header">
+          <h2 id="codex-model-config-title">{t('codex.modelConfig.title')}</h2>
+          <button type="button" className="btn btn-secondary btn-sm codex-model-config-export"
+            title={t('codex.modelConfig.description')} disabled={Boolean(busy)} onClick={() => void exportConfig()}>
+            {busy === 'export' ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+            {t('codex.modelConfig.export')}
+          </button>
+          <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close')}>
+            <X size={18} />
+          </button>
         </div>
-        <label className="codex-model-config-field">
-          <span>{t('codex.modelConfig.jsonLabel')}</span>
-          <textarea ref={inputRef} rows={7} value={jsonContent} className={fieldError ? 'has-error' : ''} aria-invalid={Boolean(fieldError)}
-            disabled={busy === 'import'} onChange={(event) => { invalidate(); setJsonContent(event.target.value); }} spellCheck={false} />
-          {fieldError && <span className="codex-model-config-field-error" role="alert">{fieldError}</span>}
-        </label>
-        <label className="codex-model-config-field">
-          <span>{t('codex.modelConfig.strategy')}</span>
-          <SingleSelectDropdown value={strategy} options={[
-            { value: 'keep_existing', label: t('codex.modelConfig.keepExisting') },
-            { value: 'replace', label: t('codex.modelConfig.replace') },
-          ]} disabled={Boolean(busy)} ariaLabel={t('codex.modelConfig.strategy')}
-            onChange={(value) => { invalidate(); setStrategy(value as typeof strategy); }} />
-          <small>{t('codex.modelConfig.strategyHint')}</small>
-        </label>
-        {preview && <div ref={previewRef} className="codex-model-config-preview">
-          <div className="codex-model-config-counts">{(['added', 'updated', 'conflicts', 'skipped', 'errors'] as const).map((key) => <span key={key}>
-            {t(`codex.modelConfig.actions.${({ conflicts: 'conflict', errors: 'error' } as Record<string, string>)[key] ?? key}`)}: {preview[key].length}
-          </span>)}</div>
-          <table><thead><tr><th>{t('codex.modelConfig.section')}</th><th>{t('codex.modelConfig.item')}</th><th>{t('codex.modelConfig.result')}</th></tr></thead>
-            <tbody>{preview.entries.map((entry, index) => <tr key={`${entry.section}-${entry.id}-${index}`} className={entry.action === 'error' ? 'has-error' : ''}>
-              <td>{t(`codex.modelConfig.sections.${entry.section}`)}</td><td><code>{entry.id}</code></td>
-              <td>{t(`codex.modelConfig.actions.${entry.action}`)}{entry.errorCode && <small>{t(codexModelConfigErrorKey(entry.errorCode))}</small>}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
-        {!preview && <p className="codex-model-config-description">{t('codex.modelConfig.previewFirst')}</p>}
+
+        <div className="modal-body">
+          {preview ? (
+            <div ref={previewRef} className="codex-model-config-preview" tabIndex={-1}
+              role="region" aria-labelledby="codex-model-config-review">
+              <div className="codex-model-config-heading">
+                <h3 id="codex-model-config-review">{t('codex.modelConfig.reviewTitle')}</h3>
+                <span>{t('codex.modelConfig.strategy')} · {strategyLabel}</span>
+              </div>
+              <div className="codex-model-config-counts" role="status">
+                <span>{t('codex.modelConfig.actions.added')} <b>{preview.added.length}</b></span>
+                <span>{t('codex.modelConfig.actions.updated')} <b>{preview.updated.length}</b></span>
+                <span>
+                  {t('codex.modelConfig.actions.skipped')} <b>{preview.skipped.length}</b>
+                  {preview.conflicts.length > 0 && (
+                    <span className="codex-model-config-conflict"> ({t('codex.modelConfig.actions.conflict')} {preview.conflicts.length})</span>
+                  )}
+                </span>
+                {preview.errors.length > 0 && (
+                  <span className="codex-model-config-error">{t('codex.modelConfig.actions.error')} <b>{preview.errors.length}</b></span>
+                )}
+              </div>
+              {canImport && (
+                <div className="codex-model-config-impact">
+                  <p>{t('codex.modelConfig.importHint')}</p>
+                  <p>{t('codex.modelConfig.closeHint')}</p>
+                </div>
+              )}
+              {!preview.errors.length && !changeCount && <p role="status">{t('codex.modelConfig.noChanges')}</p>}
+              {preview.entries.length > 0 && (
+                <table aria-labelledby="codex-model-config-review">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('codex.modelConfig.section')}</th>
+                      <th scope="col">{t('codex.modelConfig.item')}</th>
+                      <th scope="col">{t('codex.modelConfig.result')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.entries.map((entry, index) => (
+                      <tr key={`${entry.section}-${entry.id}-${index}`} className={entry.action === 'error' ? 'has-error' : ''}>
+                        <td>{t(`codex.modelConfig.sections.${entry.section}`)}</td>
+                        <td><code dir="auto">{entry.id}</code></td>
+                        <td data-result={entry.action}>
+                          {t(`codex.modelConfig.actions.${entry.action}`)}
+                          {entry.action === 'conflict' && <> · {t('codex.modelConfig.keepExisting')}</>}
+                          {entry.errorCode && <small>{t(codexModelConfigErrorKey(entry.errorCode))}</small>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="codex-model-config-field">
+                <div className="codex-model-config-heading">
+                  <label htmlFor="codex-model-config-input">{t('codex.modelConfig.jsonLabel')}</label>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => void chooseFile()}>
+                    {busy === 'file' ? <Loader2 size={15} className="spin" /> : <FileUp size={15} />}
+                    {t('codex.modelConfig.file')}
+                  </button>
+                </div>
+                <textarea id="codex-model-config-input" ref={inputRef} dir="auto" rows={6} value={jsonContent}
+                  placeholder={t('codex.modelConfig.placeholder')} spellCheck={false}
+                  aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? 'codex-model-config-error' : undefined}
+                  onChange={(event) => { invalidate(); setJsonContent(event.target.value); }} />
+                {fieldError && (
+                  <span id="codex-model-config-error" className="codex-model-config-error" role="alert">{fieldError}</span>
+                )}
+              </div>
+              <div className="codex-model-config-strategy">
+                <span>{t('codex.modelConfig.strategy')}</span>
+                <SingleSelectDropdown variant="compact" value={strategy} options={[
+                  { value: 'keep_existing', label: t('codex.modelConfig.keepExisting') },
+                  { value: 'replace', label: t('codex.modelConfig.replace') },
+                ]} disabled={Boolean(busy)} ariaLabel={t('codex.modelConfig.strategy')}
+                  onChange={(value) => { invalidate(); setStrategy(value as typeof strategy); }} />
+                <small>{t(strategy === 'replace' ? 'codex.modelConfig.replaceHint' : 'codex.modelConfig.strategyHint')}</small>
+              </div>
+              <details className="codex-model-config-help" onToggle={event => {
+                if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' });
+              }}>
+                <summary>
+                  <Info size={16} aria-hidden="true" />
+                  <span>{t('codex.modelConfig.help')}</span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                  <span className="codex-model-config-scope">{t('codex.modelConfig.importHint')}</span>
+                </summary>
+                <p>{t('codex.modelConfig.behaviorHint')}</p>
+                <p>{t('codex.modelConfig.closeHint')}</p>
+                <p>{t('codex.modelConfig.description')}</p>
+              </details>
+            </>
+          )}
+        </div>
+
+        <div className="codex-model-config-feedback">
+          <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />
+          {applyFailed && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={Boolean(busy)} onClick={() => void retryGateway()}>
+              {t('codex.localAccess.restartAction')}
+            </button>
+          )}
+          {notice && <p role="status">{notice}</p>}
+        </div>
+        <div className="modal-footer">
+          {canImport ? (
+            <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={returnToEditor}>
+              <ArrowLeft size={15} />{t('codex.modelConfig.editImport')}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
+          )}
+          <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={handlePrimaryClick}>
+            {(busy === 'preview' || busy === 'import') && <Loader2 size={15} className="spin" />}
+            {!preview
+              ? t(busy === 'preview' ? 'codex.modelConfig.previewLoading' : 'codex.modelConfig.preview')
+              : canImport
+                ? t(busy === 'import' ? 'codex.modelConfig.importLoading' : 'codex.modelConfig.import')
+                : t('codex.modelConfig.editImport')}
+          </button>
+        </div>
       </div>
-      <div className="codex-model-config-feedback">
-        <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />
-        {applyFailed && <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => void retryGateway()}>{t('codex.localAccess.restartAction')}</button>}
-        {notice && <p role="status">{notice}</p>}
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.close')}</button>
-        <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => void previewImport()}>
-          {busy === 'preview' && <Loader2 size={15} className="spin" />}{t(busy === 'preview' ? 'codex.modelConfig.previewLoading' : 'codex.modelConfig.preview')}
-        </button>
-        <button type="button" className="btn btn-primary" disabled={Boolean(busy) || !preview || Boolean(preview.errors.length) || !(preview.added.length + preview.updated.length)} onClick={() => void commitImport()}>
-          {busy === 'import' && <Loader2 size={15} className="spin" />}{t(busy === 'import' ? 'codex.modelConfig.importLoading' : 'codex.modelConfig.import')}
-        </button>
-      </div>
-    </div>
-  </div>, document.body);
+    </div>,
+    document.body,
+  );
 }

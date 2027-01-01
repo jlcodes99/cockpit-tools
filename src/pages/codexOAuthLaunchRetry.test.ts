@@ -299,6 +299,7 @@ function preview(instanceId: string, launchMode = 'cli', failure?: string) {
     guideAdded, guideUsed,
     window, CustomEvent, shouldDispatchSwitchedCli,
     activeLaunchPreviewAccount: account, launchPreviewInstanceId: instanceId, launchPreviewCliIntent: false,
+    LOCAL_ENVIRONMENT_ID:'local', launchPreviewEnvironmentId:'local', useRemoteEnvironmentStore:{getState:()=>({activeEnvironmentId:'local'})},
     codexInstanceStore: { instances, fetchInstances: noop }, displayInstances: instances,
     DEFAULT_CODEX_INSTANCE_ID: '__default__', setLaunchPreviewAccount: noop, setSwitching: noop,
     persistCodexLaunchPreviewLastInstanceId: noop, isCodexApiKeyAccount: () => false,
@@ -461,3 +462,16 @@ test('secondary switches stage the route change with the new binding, including 
   const flow = await retry(t, { instanceId: 'second', operation: 'instance-launch', pendingSwitch: f.events()[1][2] });
   assert.deepEqual((await flow.finish()).events, [['start', 'second', { pendingSwitch }]]);
 });
+
+for (const retryLaunchAfterSwitch of [true, false]) {
+  test(`failed automatic switch retry preserves explicit launch=${retryLaunchAfterSwitch} when launchAfterSwitch is unset`, async (t) => {
+    const f = preview('__default__', 'app');
+    const state = { accountId: 'authorized', retryLaunchAfterSwitch };
+    await f.retry(state, true);
+    assert.deepEqual(f.events(), [['switch', 'authorized', { launchAfterSwitch: retryLaunchAfterSwitch }]]);
+    const flow = await retry(t, state, true);
+    assert.deepEqual((await flow.finish()).events, [
+      ['switch', 'authorized', { reauthTokenGeneration: 42, reconcileAfterSwitch: true, launchAfterSwitch: retryLaunchAfterSwitch }],
+    ]);
+  });
+}

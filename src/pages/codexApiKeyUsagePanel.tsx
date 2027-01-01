@@ -2,6 +2,7 @@ import { getCockpitApiStatsRecord, toCockpitApiRecord } from "./codexAccountsCon
 import { CodexRemoteServicePanel } from '../components/codex/CodexRemoteServicePanel';
 import { isOpenAIOfficialUsageAccount } from "../utils/openaiOfficialUsage";
 import { OpenAIOfficialUsagePanel } from "../components/codex/OpenAIOfficialUsagePanel";
+import type { UnifiedQuotaMetric } from "../presentation/platformAccountPresentation";
 import type { ReactElement } from "react";
 import type { TFunction } from "i18next";
 import { Database } from "lucide-react";
@@ -31,6 +32,7 @@ export interface CodexApiKeyUsagePanelOptions {
   provider: CodexModelProvider | null;
   variant?: "card" | "table";
   usageState: CodexApiKeyUsageState | undefined;
+  applyWindowStats?: (account: CodexAccount, items: UnifiedQuotaMetric[]) => UnifiedQuotaMetric[];
   onRefresh?: () => void;
   t: TFunction;
   formatApiKeyUsagePercent: (summary?: CodexModelProviderUsageSummary) => number | null;
@@ -63,12 +65,20 @@ export function resolveCodexAccountDailyUsage(account: CodexAccount, summary?: C
   return { todayRequests, modelStatsCount: 0, latencyMs: 0 };
 }
 
+function formatKimiRemaining(percent: number): string {
+  const display = Number(percent.toFixed(2));
+  if (display === 100 && percent < 100) return "<100%";
+  if (display === 0 && percent > 0) return "<" + (0.01).toLocaleString() + "%";
+  return display.toLocaleString() + "%";
+}
+
 /** 渲染额度面板；非 API Key / 供应商账号返回空节点。 */
 export function renderCodexApiKeyUsagePanel({
   account,
   provider,
   variant = "card",
   usageState,
+  applyWindowStats,
   onRefresh,
   t,
   formatApiKeyUsagePercent,
@@ -192,15 +202,17 @@ export function renderCodexApiKeyUsagePanel({
     );
   }
   if (variant === "card" && summary && isTokenPlanUsage) {
+    const kimi = summary.planName === "Kimi Code";
     const windows = summary.quotaUnlimited ? [] : [
-      { key: "interval", label: t("codex.localAccess.quotaPool.hourlyShort") },
-      { key: "weekly", label: t("codex.localAccess.quotaPool.weeklyShort") },
-      { key: "monthly", label: t("codex.localAccess.statsRange.monthly") },
+      { key: "interval", label: kimi ? t("workspaceUi.left5h") : t("codex.localAccess.quotaPool.hourlyShort") },
+      { key: "weekly", label: kimi ? t("workspaceUi.leftWeek") : t("codex.localAccess.quotaPool.weeklyShort") },
+      { key: "monthly", label: kimi ? t("workspaceUi.leftMonth") : t("codex.localAccess.statsRange.monthly") },
+      { key: "codeMonthly", label: `Code ${t("workspaceUi.leftMonth")}` },
     ].flatMap(({ key, label }) => {
       const value = findApiKeyUsageDetail(summary, `${key}RemainingPercent`)?.value.trim();
       const remaining = value ? Number(value) : NaN;
       if (!Number.isFinite(remaining)) return [];
-      const percentage = Math.max(0, Math.min(100, Math.round(remaining)));
+      const percentage = Math.max(0, Math.min(100, kimi ? remaining : Math.round(remaining)));
       const reset = findApiKeyUsageDetail(summary, `${key}ExpiresAt`);
       const resetText = reset ? formatApiKeyUsageDetailValue(reset, summary.unit) : undefined;
       return [{
@@ -208,14 +220,16 @@ export function renderCodexApiKeyUsagePanel({
         label,
         percentage,
         quotaClass: getClaudeQuotaClass(100 - percentage),
-        valueText: formatApiKeyUsageMoney(percentage, "%"),
+        valueText: kimi ? formatKimiRemaining(percentage) : formatApiKeyUsageMoney(percentage, "%"),
+        windowRemainingPercent: kimi ? remaining : undefined,
+        resetAt: reset ? Number(reset.value) : undefined,
         resetText: resetText !== "-" ? resetText : undefined,
       }];
     });
-    if (windows.length > 1) {
+    if (windows.length > 1 || (windows.length === 1 && kimi)) {
       return (
         <div className="codex-api-key-quota-item token-plan" title={summary.planName ?? undefined}>
-          <CodexQuotaMiniRows items={windows} t={t} />
+          <CodexQuotaMiniRows items={kimi && applyWindowStats ? applyWindowStats(account, windows) : windows} card={kimi} t={t} />
         </div>
       );
     }

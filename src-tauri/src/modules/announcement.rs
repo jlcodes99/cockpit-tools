@@ -1,8 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 
 use super::config;
 use super::logger;
@@ -431,14 +432,6 @@ fn save_cache(payload: &AnnouncementResponse) -> Result<(), String> {
         .map_err(|e| format!("写入公告缓存失败: {}", e))
 }
 
-fn remove_cache() -> Result<(), String> {
-    let path = get_cache_path()?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|e| format!("删除公告缓存失败: {}", e))?;
-    }
-    Ok(())
-}
-
 fn load_force_refresh_attempt_versions() -> Result<Vec<String>, String> {
     let path = get_force_refresh_attempts_path()?;
     if !path.exists() {
@@ -509,14 +502,14 @@ fn mark_force_refresh_attempted_for_version(current_version: &str) -> Result<(),
     Ok(())
 }
 
-fn get_read_ids() -> Result<Vec<String>, String> {
+fn get_read_ids() -> Result<BTreeSet<String>, String> {
     let path = get_read_ids_path()?;
     if !path.exists() {
-        return Ok(Vec::new());
+        return Ok(BTreeSet::new());
     }
     let content = fs::read_to_string(&path).map_err(|e| format!("读取公告已读状态失败: {}", e))?;
     if content.trim().is_empty() {
-        return Ok(Vec::new());
+        return Ok(BTreeSet::new());
     }
     match serde_json::from_str(&content) {
         Ok(ids) => Ok(ids),
@@ -540,16 +533,32 @@ fn get_read_ids() -> Result<Vec<String>, String> {
                     backup_error
                 )),
             }
-            Ok(Vec::new())
+            Ok(BTreeSet::new())
         }
     }
 }
 
-fn save_read_ids(ids: &[String]) -> Result<(), String> {
-    let content =
-        serde_json::to_string_pretty(ids).map_err(|e| format!("序列化公告已读状态失败: {}", e))?;
-    crate::modules::atomic_write::write_string_atomic(&get_read_ids_path()?, &content)
-        .map_err(|e| format!("写入公告已读状态失败: {}", e))
+// A mark operation only adds ids. Preserve notifications from other locales
+// and merge concurrent windows under the same file lock as the commit.
+fn merge_read_ids(path: &Path, ids: Vec<String>) -> Result<(), String> {
+    crate::modules::atomic_write::update_string_atomic(path, |raw| {
+        let mut read: BTreeSet<String> = match raw.filter(|s| !s.trim().is_empty()) {
+            Some(content) => {
+                serde_json::from_str(content).map_err(|e| format!("读取公告已读状态失败: {e}"))?
+            }
+            None => BTreeSet::new(),
+        };
+        read.extend(ids);
+        serde_json::to_string_pretty(&read).map_err(|e| format!("序列化公告已读状态失败: {e}"))
+    })
+}
+
+async fn announcement_io<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(task)
+        .await
+        .map_err(|e| format!("公告读写任务失败: {e}"))?
 }
 
 fn parse_version(value: &str) -> Vec<i64> {
@@ -991,125 +1000,116 @@ fn should_force_refresh_for_version(payload: &AnnouncementResponse, current_vers
         .any(|pattern| match_version(current_version, pattern))
 }
 
-async fn try_load_force_refreshed_announcements(
-    current_version: &str,
-    cache_is_fresh: bool,
-) -> Result<Option<AnnouncementResponse>, String> {
-    if has_attempted_force_refresh_for_version(current_version)? {
-        return Ok(None);
+// Several startup views use the same feed. Share just the in-flight request,
+// including its error. A completed request is not a new in-memory cache.
+#[derive(Default)]
+struct Download {
+    response: tokio::sync::OnceCell<Result<AnnouncementResponse, String>>,
+    version_recorded: tokio::sync::OnceCell<()>,
+    cached: tokio::sync::OnceCell<()>,
+}
+static DOWNLOAD: Mutex<Weak<Download>> = Mutex::new(Weak::new());
+
+fn share_download(slot: &Mutex<Weak<Download>>) -> Arc<Download> {
+    let mut current = slot.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(request) = current.upgrade() {
+        return request;
     }
-
-    match fetch_remote_announcements().await {
-        Ok(payload) => {
-            if let Err(err) = mark_force_refresh_attempted_for_version(current_version) {
-                logger::log_warn(&format!(
-                    "[Announcement] 记录版本强刷检查状态失败: version={}, error={}",
-                    current_version, err
-                ));
-            }
-
-            if should_force_refresh_for_version(&payload, current_version) {
-                logger::log_info(&format!(
-                    "[Announcement] 当前版本命中强刷配置，已刷新远端公告缓存: version={}",
-                    current_version
-                ));
-                if let Err(err) = save_cache(&payload) {
-                    logger::log_warn(&format!("[Announcement] 保存公告缓存失败: {}", err));
-                }
-                return Ok(Some(payload));
-            }
-
-            logger::log_info(&format!(
-                "[Announcement] 当前版本未命中强刷配置: version={}",
-                current_version
-            ));
-            if !cache_is_fresh {
-                if let Err(err) = save_cache(&payload) {
-                    logger::log_warn(&format!("[Announcement] 保存公告缓存失败: {}", err));
-                }
-                return Ok(Some(payload));
-            }
-            Ok(None)
-        }
-        Err(err) => {
-            if let Err(mark_err) = mark_force_refresh_attempted_for_version(current_version) {
-                logger::log_warn(&format!(
-                    "[Announcement] 记录版本强刷失败状态失败: version={}, error={}",
-                    current_version, mark_err
-                ));
-            }
-            logger::log_warn(&format!(
-                "[Announcement] 版本强刷检查拉取远端失败，将继续使用缓存: version={}, error={}",
-                current_version, err
-            ));
-            Ok(None)
-        }
-    }
+    let request = Arc::new(Download::default());
+    *current = Arc::downgrade(&request);
+    request
 }
 
-async fn load_announcements_raw() -> Result<AnnouncementResponse, String> {
-    if let Some(local_data) = load_local_announcements()? {
-        return Ok(local_data);
+async fn load_announcements_raw(force: bool) -> Result<AnnouncementResponse, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    let (local, cached) = announcement_io(|| {
+        if let Some(data) = load_local_announcements()? {
+            return Ok((Some(data), None));
+        }
+        Ok((None, load_cache()?))
+    })
+    .await?;
+    if let Some(data) = local {
+        return Ok(data);
     }
-
-    let current_version = env!("CARGO_PKG_VERSION");
-    let cached = load_cache()?;
-    let cache_is_fresh = cached
-        .as_ref()
-        .map(|cache| Utc::now().timestamp_millis() - cache.time < CACHE_TTL_MS)
-        .unwrap_or(false);
-
-    let external_network_enabled =
-        crate::modules::config::get_user_config().external_network_enabled;
-
-    // #1104: when external network is disabled, never hit remote announcement URLs.
-    if !external_network_enabled {
-        if let Some(cache) = cached {
-            logger::log_info("[Announcement] 外连已关闭，使用本地缓存公告");
-            return Ok(cache.data);
+    // Never contact a remote URL while external networking is disabled.
+    if !config::get_user_config().external_network_enabled {
+        if !force {
+            if let Some(cache) = cached {
+                return Ok(cache.data);
+            }
         }
         return Err("外连已关闭，无法拉取远端公告".to_string());
     }
-
-    if let Some(payload) =
-        try_load_force_refreshed_announcements(current_version, cache_is_fresh).await?
-    {
-        return Ok(payload);
-    }
-
-    if let Some(cache) = cached {
-        if cache_is_fresh {
-            logger::log_info("[Announcement] 使用本地缓存公告");
+    let fresh = cached
+        .as_ref()
+        .is_some_and(|entry| Utc::now().timestamp_millis() - entry.time < CACHE_TTL_MS);
+    let check_version =
+        !announcement_io(move || has_attempted_force_refresh_for_version(version)).await?;
+    if fresh && !force && !check_version {
+        if let Some(cache) = cached {
             return Ok(cache.data);
         }
     }
-
-    match fetch_remote_announcements().await {
+    let request = share_download(&DOWNLOAD);
+    let result = request
+        .response
+        .get_or_init(fetch_remote_announcements)
+        .await;
+    if check_version {
+        request
+            .version_recorded
+            .get_or_init(|| async {
+                if let Err(err) =
+                    announcement_io(move || mark_force_refresh_attempted_for_version(version)).await
+                {
+                    logger::log_warn(&format!("[Announcement] 记录版本强刷状态失败: {err}"));
+                }
+            })
+            .await;
+    }
+    match result {
         Ok(payload) => {
-            if let Err(err) = save_cache(&payload) {
-                logger::log_warn(&format!("[Announcement] 保存公告缓存失败: {}", err));
+            if !force && fresh && !should_force_refresh_for_version(payload, version) {
+                if let Some(cache) = cached {
+                    return Ok(cache.data);
+                }
             }
-            Ok(payload)
+            request
+                .cached
+                .get_or_init(|| async {
+                    let data = payload.clone();
+                    if let Err(err) = announcement_io(move || save_cache(&data)).await {
+                        logger::log_warn(&format!("[Announcement] 保存公告缓存失败: {err}"));
+                    }
+                })
+                .await;
+            Ok(payload.clone())
         }
         Err(err) => {
-            logger::log_warn(&format!(
-                "[Announcement] 拉取远端公告失败，尝试回退缓存: {}",
-                err
-            ));
-            if let Some(cache) = load_cache()? {
-                return Ok(cache.data);
+            logger::log_warn(&format!("[Announcement] 拉取远端公告失败: {err}"));
+            // A forced refresh must report the failure, without sacrificing
+            // the last usable file. Ordinary reads can still use that file.
+            if !force {
+                if let Some(cache) = cached {
+                    return Ok(cache.data);
+                }
             }
-            Err(err)
+            Err(err.clone())
         }
     }
 }
 
 pub async fn get_announcement_state() -> Result<AnnouncementState, String> {
+    read_announcement_state(false).await
+}
+
+async fn read_announcement_state(force: bool) -> Result<AnnouncementState, String> {
     let current_version = env!("CARGO_PKG_VERSION");
     let locale = config::get_user_config().language.to_lowercase();
-    let raw_payload = load_announcements_raw().await?;
+    let raw_payload = load_announcements_raw(force).await?;
     let announcements = filter_announcements(raw_payload.announcements, current_version, &locale);
-    let read_ids = get_read_ids()?;
+    let read_ids = announcement_io(get_read_ids).await?;
 
     let unread_ids: Vec<String> = announcements
         .iter()
@@ -1130,9 +1130,13 @@ pub async fn get_announcement_state() -> Result<AnnouncementState, String> {
 }
 
 pub async fn get_top_right_ad_state() -> Result<TopRightAdState, String> {
+    read_top_right_ad_state(false).await
+}
+
+async fn read_top_right_ad_state(force: bool) -> Result<TopRightAdState, String> {
     let current_version = env!("CARGO_PKG_VERSION");
     let locale = config::get_user_config().language.to_lowercase();
-    let raw_payload = load_announcements_raw().await?;
+    let raw_payload = load_announcements_raw(force).await?;
     if !raw_payload.top_right_ads_enabled {
         return Ok(TopRightAdState {
             ad: None,
@@ -1156,9 +1160,13 @@ pub async fn get_top_right_ad_state() -> Result<TopRightAdState, String> {
 }
 
 pub async fn get_sponsor_module_state() -> Result<SponsorModuleState, String> {
+    read_sponsor_module_state(false).await
+}
+
+async fn read_sponsor_module_state(force: bool) -> Result<SponsorModuleState, String> {
     let current_version = env!("CARGO_PKG_VERSION");
     let locale = config::get_user_config().language.to_lowercase();
-    let raw_payload = load_announcements_raw().await?;
+    let raw_payload = load_announcements_raw(force).await?;
     if !raw_payload.api_relay_enabled {
         return Ok(SponsorModuleState {
             sponsor_module: None,
@@ -1171,7 +1179,7 @@ pub async fn get_sponsor_module_state() -> Result<SponsorModuleState, String> {
 
 pub async fn sync_sponsor_routes_from_announcements(
 ) -> Result<crate::modules::sponsor_route_sync::SponsorRouteSyncSummary, String> {
-    let raw_payload = load_announcements_raw().await?;
+    let raw_payload = load_announcements_raw(false).await?;
     if !raw_payload.api_relay_enabled {
         return Ok(Default::default());
     }
@@ -1187,34 +1195,67 @@ pub async fn sync_sponsor_routes_from_announcements(
 }
 
 pub async fn force_refresh_sponsor_module() -> Result<SponsorModuleState, String> {
-    remove_cache()?;
-    get_sponsor_module_state().await
+    read_sponsor_module_state(true).await
 }
 
 pub async fn force_refresh_top_right_ad() -> Result<TopRightAdState, String> {
-    remove_cache()?;
-    get_top_right_ad_state().await
+    read_top_right_ad_state(true).await
 }
 
 pub async fn mark_announcement_as_read(id: &str) -> Result<(), String> {
-    let mut read_ids = get_read_ids()?;
-    if !read_ids.iter().any(|item| item == id) {
-        read_ids.push(id.to_string());
-        save_read_ids(&read_ids)?;
-    }
-    Ok(())
+    let id = id.to_owned();
+    announcement_io(move || merge_read_ids(&get_read_ids_path()?, vec![id])).await
 }
 
-pub async fn mark_all_announcements_as_read() -> Result<(), String> {
-    let current_version = env!("CARGO_PKG_VERSION");
-    let locale = config::get_user_config().language.to_lowercase();
-    let raw_payload = load_announcements_raw().await?;
-    let announcements = filter_announcements(raw_payload.announcements, current_version, &locale);
-    let ids: Vec<String> = announcements.iter().map(|item| item.id.clone()).collect();
-    save_read_ids(&ids)
+// Use the exact snapshot the user acknowledged. A later feed may contain
+// new messages, or even belong to a different language.
+pub async fn mark_all_announcements_as_read(ids: Vec<String>) -> Result<(), String> {
+    announcement_io(move || merge_read_ids(&get_read_ids_path()?, ids)).await
 }
 
 pub async fn force_refresh_announcements() -> Result<AnnouncementState, String> {
-    remove_cache()?;
-    get_announcement_state().await
+    read_announcement_state(true).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marking_visible_notifications_read_keeps_other_locales_and_concurrent_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("read.json");
+        fs::write(&path, r#"["other-locale"]"#).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| merge_read_ids(&path, vec!["one".into(), "two".into()]).unwrap());
+            scope.spawn(|| merge_read_ids(&path, vec!["two".into(), "three".into()]).unwrap());
+        });
+        let ids: Vec<String> = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(ids, ["one", "other-locale", "three", "two"]);
+        fs::write(&path, "incomplete").unwrap();
+        assert!(merge_read_ids(&path, vec!["other".into()]).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "incomplete");
+    }
+
+    #[tokio::test]
+    async fn startup_download_is_shared_and_failed_requests_can_be_retried() {
+        let slot = Mutex::new(Weak::new());
+        let first = share_download(&slot);
+        let second = share_download(&slot);
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let read = || async {
+            attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            Err("offline".to_owned())
+        };
+        let (one, two) = tokio::join!(
+            first.response.get_or_init(read),
+            second.response.get_or_init(read)
+        );
+        assert_eq!(one.as_ref().unwrap_err(), "offline");
+        assert_eq!(two.as_ref().unwrap_err(), "offline");
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+        drop((first, second));
+        assert!(share_download(&slot).response.get().is_none());
+    }
 }

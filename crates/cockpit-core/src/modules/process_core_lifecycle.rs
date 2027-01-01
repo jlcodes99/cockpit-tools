@@ -932,6 +932,11 @@ pub fn start_codex_with_args(codex_home: &str, extra_args: &[String]) -> Result<
         apply_managed_proxy_env_to_command(&mut cmd);
         cmd.env("CODEX_HOME", codex_home_trimmed);
         cmd.env("CODEX_ELECTRON_USER_DATA_PATH", &app_user_data_dir);
+        crate::codex_cua_proxy::prepare(
+            Some(Path::new(codex_home_trimmed)),
+            &managed_proxy_env_pairs(),
+            true,
+        );
         if should_detach_child() {
             cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
             cmd.stdin(Stdio::null())
@@ -1025,6 +1030,7 @@ pub fn start_codex_default(extra_args: &[String]) -> Result<u32, String> {
             .collect();
         let mut store_entry_launched = false;
         let app_user_model_id = detect_codex_store_app_user_model_id();
+        crate::codex_cua_proxy::prepare(None, &managed_proxy_env_pairs(), true);
         if let Some(app_user_model_id) = app_user_model_id {
             crate::modules::logger::log_info(&format!(
                 "[Codex Start] 启动策略候选=system-store-entry app_id={}",
@@ -1192,9 +1198,7 @@ pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Resul
         }
 
         let default_home = normalize_path_for_compare(
-            &crate::modules::codex_account::get_codex_home()
-                .to_string_lossy()
-                .to_string(),
+            &crate::modules::codex_account::get_codex_home()?.to_string_lossy(),
         );
         let entries = collect_codex_process_entries();
         let mut pids: Vec<u32> = entries
@@ -1246,9 +1250,7 @@ pub fn close_codex_instances(codex_homes: &[String], timeout_secs: u64) -> Resul
         crate::modules::logger::log_info("正在关闭受管 Codex 实例...");
 
         let default_home = normalize_path_for_compare(
-            &crate::modules::codex_account::get_codex_home()
-                .to_string_lossy()
-                .to_string(),
+            &crate::modules::codex_account::get_codex_home()?.to_string_lossy(),
         );
         let mut target_app_dirs: HashSet<String> = HashSet::new();
         let mut includes_default = false;

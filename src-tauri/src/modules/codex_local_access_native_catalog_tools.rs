@@ -1,3 +1,49 @@
+// The API pool may refine the credential default for a particular upstream
+// model. This never grants hosted search, private transport, or model access.
+fn responses_tool_declaration(
+    collection: &CodexLocalAccessCollection,
+    account: &CodexAccount,
+    upstream: &str,
+) -> (Option<native_contract::ResponsesSearch>, bool) {
+    use native_contract::ResponsesSearch::{Disabled, FunctionFallback, Native};
+    if !account.is_api_key_auth()
+        || native_is_chatgpt_plan_account(account)
+        || provider_gateway_wire_api_for_account(account) != "responses"
+        || codex_account::is_grok_upstream_provider(account)
+        || crate::modules::codex_remote_service::is_known_account(account)
+    {
+        return (None, false);
+    }
+    let declared = |id| native_capability_support(collection, account, upstream, id)
+        .map(|value| value == CodexLocalAccessCapabilitySupport::Supported);
+    let mode = account.api_responses_tools.as_deref();
+    let code = declared("code_mode_only").unwrap_or(mode == Some("code_mode_only"));
+    // Existing tool_search_client declarations are Chat adapter settings.
+    // They must not opt a converted Responses route into native wire support.
+    let search = declared("responses_tool_search")
+        .or_else(|| (code || matches!(mode, Some("search" | "code_mode_only"))).then_some(true));
+    if let Some(enabled) = search {
+        return (Some(if enabled { Native } else { Disabled }), code && enabled);
+    }
+    // A Chat setting alone must not change a converted Responses route.
+    // Outside the verified Flash default, require both client discovery and
+    // ordinary functions to be explicitly supported on this account/model.
+    let client = declared("tool_search_client");
+    let function = declared("function");
+    let bridge = (client == Some(true) && function == Some(true))
+        || (upstream.eq_ignore_ascii_case("k3.2-flash")
+            && client != Some(false) && function != Some(false));
+    if !bridge || collection.gateway_mode != CodexLocalAccessGatewayMode::Native
+        || codex_account::is_official_deepseek_base_url(
+            account.api_base_url.as_deref().unwrap_or_default(),
+        )
+        || official_catalog_model(&crate::modules::codex_model_catalog::snapshot(), upstream).is_some()
+    {
+        return (None, false);
+    }
+    (Some(FunctionFallback), false)
+}
+
 // Share routing-derived capabilities between /models and managed on-disk catalogs.
 fn native_apply_catalog_route_contract(
     model: &mut Value,
@@ -11,6 +57,15 @@ fn native_apply_catalog_route_contract(
     let mut routed = false;
     let mut all_official = plan.gateway.is_none();
     let mut supports_lite = true;
+    let mut code_compatible = true;
+    // Empty public Responses catalogs are generic pass-through routes, not
+    // evidence about an official model. Keep them routable, and still evaluate
+    // them for relay-only pools and when their capability was declared.
+    let official_primary = plan.automatic && plan.gateway.is_none()
+        && accounts.iter().any(|a| !a.is_api_key_auth()
+            && !native_is_chatgpt_plan_account(a)
+            && (!requires_mapping || native_account_mapped_model(a, &plan.model).is_some())
+            && native_model_visible(collection, key, plan, a));
     let mut search = None;
     for account in accounts {
         if (requires_mapping && native_account_mapped_model(account, &plan.model).is_none())
@@ -22,14 +77,28 @@ fn native_apply_catalog_route_contract(
             continue;
         };
         routed = true;
-        all_official &= !account.is_api_key_auth() && !native_is_chatgpt_plan_account(account);
-        if all_official {
+        let official = !account.is_api_key_auth() && !native_is_chatgpt_plan_account(account);
+        all_official &= official;
+        if official {
             supports_lite &= codex_protocol::codex_model_uses_responses_lite(&upstream);
         }
+        let (policy, code) = responses_tool_declaration(collection, account, &upstream);
+        let declared = policy.map(|mode| mode != native_contract::ResponsesSearch::Disabled);
+        if official_primary && account.is_api_key_auth()
+            && provider_gateway_wire_api_for_account(account) == "responses"
+            && account.api_model_catalog.is_empty() && account.api_model_mappings.is_empty()
+            && !native_is_chatgpt_plan_account(account)
+            && !codex_account::is_grok_upstream_provider(account)
+            && !crate::modules::codex_remote_service::is_known_account(account)
+            && declared.is_none()
+        {
+            continue;
+        }
+        code_compatible &= official || code;
         // Any of these routes can be selected for the next turn. Never let the
         // first account's metadata mask an incompatible member of this key's pool.
         if search != Some(false) {
-            if let Some(flag) = native_route_tool_search(collection, plan, account, &upstream, remote_templates)
+            if let Some(flag) = declared.or_else(|| native_route_tool_search(collection, plan, account, &upstream, remote_templates))
             {
                 search = Some(flag);
             }
@@ -43,9 +112,12 @@ fn native_apply_catalog_route_contract(
     }
     if !routed || !all_official {
         codex_protocol::project_public_responses_model(model);
-        return;
+        if !routed || !code_compatible || search != Some(true) {
+            return;
+        }
+    } else {
+        model["use_responses_lite"] = json!(supports_lite);
     }
-    model["use_responses_lite"] = json!(supports_lite);
     // A managed profile may still contain the projection from a previous relay.
     if model["tool_mode"] == "direct"
         && model["slug"]
@@ -145,6 +217,29 @@ fn apply_provider_catalog_image_input(model: &mut Value, vision: bool) {
     model["supports_image_detail_original"] = json!(false);
 }
 
+fn apply_catalog_audio_input(model: &mut Value, declared: Option<bool>) {
+    let Some(audio) = declared else { return };
+    if !model["input_modalities"].is_array() {
+        model["input_modalities"] = json!(["text"]);
+    }
+    if let Some(inputs) = model["input_modalities"].as_array_mut() {
+        inputs.retain(|input| input != "audio");
+        if audio {
+            inputs.push(json!("audio"));
+        }
+    }
+}
+
+// Pool overrides are more specific than the credential's default. This is
+// catalog metadata only and never authorizes replaying an audio request.
+fn native_catalog_audio_input(
+    collection: &CodexLocalAccessCollection, account: &CodexAccount, upstream: &str,
+) -> Option<bool> {
+    native_capability_support(collection, account, upstream, "audio_input")
+        .map(|support| support == CodexLocalAccessCapabilitySupport::Supported)
+        .or_else(|| codex_account::provider_audio_input(account, upstream))
+}
+
 fn native_catalog_remote_templates(accounts: &[CodexAccount]) -> HashMap<(String, String), Value> {
     accounts
         .iter()
@@ -194,6 +289,7 @@ fn native_apply_oauth_mapping_metadata(
 
 fn native_apply_catalog_account_metadata(
     model: &mut Value,
+    collection: &CodexLocalAccessCollection,
     account: &CodexAccount,
     requested: &str,
     upstream: &str,
@@ -203,6 +299,9 @@ fn native_apply_catalog_account_metadata(
         model.as_object_mut(),
     ) {
         entry.extend(template);
+    }
+    if account.is_api_key_auth() && codex_account::account_wire_api_is_responses(account) {
+        apply_catalog_audio_input(model, native_catalog_audio_input(collection, account, upstream));
     }
     let windows = &account.api_model_context_windows;
     let lookup = |name: &str| windows.get(name).copied().or_else(|| {
@@ -233,26 +332,48 @@ fn native_official_vision(plan: &NativeModelRoutePlan, account: &CodexAccount) -
                 .is_some_and(|modes| modes.iter().any(|mode| mode == "image")))
 }
 
-fn native_restore_pool_vision(
+fn native_restore_pool_inputs(
     model: &mut Value,
     collection: &CodexLocalAccessCollection,
     key: Option<&CodexLocalAccessApiKey>,
     plan: &NativeModelRoutePlan,
     accounts: &[CodexAccount],
+    remote_templates: &HashMap<(String, String), Value>,
 ) {
-    if !plan.automatic || model["input_modalities"].as_array()
-        .is_some_and(|modes| modes.iter().any(|mode| mode == "image")) {
+    if !plan.automatic {
         return;
     }
     let requires_mapping = native_plan_requires_account_mapping(plan, accounts);
-    if accounts.iter().any(|account| {
-        !account.is_api_key_auth()
-            && (!requires_mapping || native_account_mapped_model(account, &plan.model).is_some())
-            && native_model_visible(collection, key, plan, account)
-            && native_official_vision(plan, account)
-    }) {
-        apply_provider_catalog_image_input(model, true);
+    let mut original = model["supports_image_detail_original"] == true;
+    let mut modes = model["input_modalities"].as_array().cloned().unwrap_or_else(|| vec![json!("text")]);
+    let mut audio = false;
+    let mut official_templates = HashMap::new();
+    for account in accounts {
+        if (requires_mapping && native_account_mapped_model(account, &plan.model).is_none())
+            || !native_model_visible(collection, key, plan, account)
+        {
+            continue;
+        }
+        let Some(id) = native_plan_account_model(plan, account) else { continue };
+        let declared = native_catalog_audio_input(collection, account, &id);
+        let template = if account.is_api_key_auth() {
+            remote_templates.get(&(account.id.clone(), id.clone()))
+        } else {
+            official_templates.entry(id).or_insert_with_key(|name| codex_protocol::known_codex_model_template(name)).as_ref()
+        };
+        let supports = |mode: &str| template.as_ref().and_then(|t| t["input_modalities"].as_array())
+            .is_some_and(|items| items.iter().any(|v| v == mode));
+        audio |= declared.unwrap_or_else(|| supports("audio"));
+        if !account.is_api_key_auth() && supports("image") {
+            if !modes.iter().any(|mode| mode == "image") { modes.push(json!("image")); }
+            original |= template.as_ref().is_some_and(|t| t["supports_image_detail_original"] == true);
+        }
+        if original && audio { break; }
     }
+    modes.retain(|mode| mode != "audio");
+    if audio { modes.push(json!("audio")); }
+    model["input_modalities"] = Value::Array(modes);
+    model["supports_image_detail_original"] = json!(original);
 }
 
 fn native_apply_catalog_route_metadata(
@@ -267,7 +388,7 @@ fn native_apply_catalog_route_metadata(
         .filter(|account| account.is_api_key_auth()
             || native_account_mapped_model(account, &plan.model).is_some())
     else {
-        native_restore_pool_vision(model, collection, key, plan, accounts);
+        native_restore_pool_inputs(model, collection, key, plan, accounts, remote_templates);
         return;
     };
     let Some(upstream) = native_plan_account_model(plan, account) else {
@@ -292,8 +413,8 @@ fn native_apply_catalog_route_metadata(
             }
         }
     }
-    native_apply_catalog_account_metadata(model, account, &plan.model, &upstream);
-    native_restore_pool_vision(model, collection, key, plan, accounts);
+    native_apply_catalog_account_metadata(model, collection, account, &plan.model, &upstream);
+    native_restore_pool_inputs(model, collection, key, plan, accounts, remote_templates);
 }
 
 fn native_apply_profile_catalog_capabilities(
@@ -602,7 +723,7 @@ async fn native_sync_profile_catalog_tool_capabilities(
         if !path.exists() {
             return Ok(());
         }
-        let profile_models = codex_account::read_enabled_profile_model_definitions(&profile);
+        let profile_models = codex_account::read_enabled_profile_model_definitions(&profile)?;
         let mut changed = false;
         update_string_atomic(&path, |current| {
             let content = current.ok_or_else(|| "NATIVE_CATALOG_FILE_CHANGED".to_string())?;
@@ -733,6 +854,72 @@ fn provider_search_catalog_negotiates_per_model_and_only_with_eligible_members()
 
 #[cfg(test)]
 #[test]
+fn responses_audio_declaration_matches_disk_model_list_picker_and_native_pool() {
+    const MODEL: &str = "gpt-6.3-astra";
+    let mut pool: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled":true, "port":1455, "apiKey":"fixture", "accountIds":["audio"],
+        "createdAt":1, "updatedAt":1
+    })).unwrap();
+    let mut account = CodexAccount::new_api_key(
+        "audio".into(), "fixture@example.invalid".into(), "fixture-audio".into(),
+        CodexApiProviderMode::Custom, Some("http://127.0.0.1:1/v1".into()),
+        None, None, vec![MODEL.into()],
+    );
+    account.api_wire_api = Some("responses".into());
+    account.api_model_vision_support.insert(MODEL.into(), false);
+    let mut key = build_local_access_api_key(None);
+    key.provider_gateway = Some(serde_json::from_value(json!({
+        "apiKey":"fixture-audio", "baseUrl":"http://127.0.0.1:1/v1",
+        "upstreamModel":MODEL, "wireApi":"responses"
+    })).unwrap());
+    let slots = allocate_provider_model_slots(&account.api_model_catalog);
+    let mut dedicated = pool.clone();
+    apply_provider_gateway_model_slots(&mut dedicated, slots.clone());
+    let has_audio = |modes: &Value| modes.as_array().unwrap().iter().any(|mode| mode == "audio");
+    let check = |account: &CodexAccount, service: &CodexLocalAccessCollection,
+                 key: Option<&CodexLocalAccessApiKey>, id: &str, expected: bool| {
+        let accounts = std::slice::from_ref(account);
+        let mut managed = codex_protocol::build_codex_client_models_response(&[id.to_string()]);
+        native_apply_profile_catalog_capabilities(&mut managed, service, key, accounts);
+        let live = native_catalog(service, key, accounts).unwrap();
+        for catalog in [&managed, &live] {
+            let row = catalog["models"].as_array().unwrap().iter()
+                .find(|row| row["slug"] == id).unwrap();
+            assert_eq!(has_audio(&row["input_modalities"]), expected, "{id} {:?}", row["input_modalities"]);
+        }
+        let public = live["data"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap();
+        assert_eq!(has_audio(&public["model_info"]["input_modalities"]), expected);
+    };
+    for enabled in [true, false] {
+        account.api_model_audio_support.insert(MODEL.into(), enabled);
+        let picker = codex_account::provider_injection_model_payload(&account);
+        assert_eq!(picker["models"][0]["audio"], enabled);
+        assert_eq!(picker["models"][0]["vision"], false);
+        let raw = build_provider_model_catalog_json(&slots).unwrap();
+        let disk: Value = serde_json::from_str(
+            &decorate_account_catalog_context_windows(&raw, &slots, &account, None).unwrap(),
+        ).unwrap();
+        let id = &slots[0].client_model;
+        let entry = disk["models"].as_array().unwrap().iter().find(|row| row["slug"] == *id).unwrap();
+        assert_eq!(has_audio(&entry["input_modalities"]), enabled);
+        check(&account, &dedicated, Some(&key), id, enabled);
+        check(&account, &pool, None, MODEL, enabled);
+    }
+    account.api_model_audio_support.insert(MODEL.into(), true);
+    pool.capability_fallback.overrides = serde_json::from_value(json!([
+        {"accountId":"audio","model":MODEL,"capabilities":{"audio_input":"unsupported"}}
+    ])).unwrap();
+    check(&account, &pool, None, MODEL, false);
+    pool.capability_fallback.overrides.clear();
+    account.api_wire_api = Some("chat_completions".into());
+    check(&account, &pool, None, MODEL, false);
+    account.api_wire_api = Some("responses".into());
+    account.api_model_audio_support.clear();
+    account.api_model_audio_support.insert(format!("vendor/{MODEL}"), true);
+    check(&account, &pool, None, MODEL, false);
+}
+
+#[test]
 fn regression_mixed_vision_and_disabled_image_tools() {
     let mut pool: CodexLocalAccessCollection = serde_json::from_value(json!({
         "enabled":true, "port":1455, "apiKey":"fixture", "accountIds":["oauth","chat"],
@@ -758,6 +945,13 @@ fn regression_mixed_vision_and_disabled_image_tools() {
     chat.api_base_url = Some("http://127.0.0.1:1/v1".into());
     chat.api_model_catalog = vec![model.into()];
 
+    let plan = native_model_route_plan(&pool, None, model).unwrap();
+    assert!(!native_selected_catalog_missing(&plan, &chat));
+    let mut missing = chat.clone();
+    missing.api_model_catalog = vec!["gpt-6.2-sol".into()];
+    assert!(native_selected_catalog_missing(&plan, &missing));
+    assert_ne!(model_provider_gateway_test_models(model, &missing.api_model_catalog), missing.api_model_catalog);
+    assert!(!native_selected_catalog_missing(&plan, &official));
     chat.api_model_vision_support.insert(model.into(), false);
     pool.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
     pool.image_generation_account_policies.insert(chat.id.clone(), CodexLocalAccessImageGenerationPolicy::Disabled);
@@ -781,6 +975,10 @@ fn regression_mixed_vision_and_disabled_image_tools() {
         for source in [&catalog, &live] {
             let row = source["models"].as_array().unwrap().iter().find(|row| row["slug"] == model).unwrap();
             assert_eq!(row["input_modalities"].as_array().unwrap().iter().any(|v| v == "image"), vision, "excluded={excluded}");
+            assert_eq!(row["input_modalities"].as_array().unwrap().iter().any(|v| v == "audio"), excluded != "oauth", "audio excluded={excluded}");
+            assert_eq!(row["supports_image_detail_original"], json!(excluded != "oauth"));
+            let public = live["data"].as_array().unwrap().iter().find(|r| r["id"] == model).unwrap();
+            assert_eq!(public["model_info"]["input_modalities"], row["input_modalities"]);
         }
     }
 }
@@ -918,6 +1116,26 @@ fn chat_discovery_uses_client_declarations_for_live_and_attached_catalogs() {
     check(&pool, &chat, true);
     chat.api_wire_api = Some("responses".into());
     check(&pool, &chat, false);
+    let mut responses = pool.clone();
+    responses.capability_fallback.overrides[0].capabilities.insert(
+        "function".into(), CodexLocalAccessCapabilitySupport::Supported);
+    check(&responses, &chat, true);
+    use native_contract::ResponsesSearch::{Disabled, FunctionFallback, Native};
+    let policy = |pool: &CodexLocalAccessCollection, model: &str| {
+        responses_tool_declaration(pool, &chat, model).0
+    };
+    assert_eq!(policy(&responses, "glm-5.4"), Some(FunctionFallback));
+    assert_eq!(policy(&responses, "glm-5.3"), None);
+    assert_eq!(policy(&responses, "gpt-6.3-astra"), None);
+    assert_eq!(policy(&pool, "k3.2-flash"), Some(FunctionFallback));
+    for (support, expected) in [
+        (CodexLocalAccessCapabilitySupport::Unsupported, Disabled),
+        (CodexLocalAccessCapabilitySupport::Supported, Native),
+    ] {
+        responses.capability_fallback.overrides[0].capabilities.insert(
+            "responses_tool_search".into(), support);
+        assert_eq!(policy(&responses, "glm-5.4"), Some(expected));
+    }
     chat.api_wire_api = Some("chat_completions".into());
     pool.capability_fallback.overrides.remove(0);
     check(&pool, &chat, false);
@@ -926,4 +1144,52 @@ fn chat_discovery_uses_client_declarations_for_live_and_attached_catalogs() {
     check(&restored, &chat, true);
     pool.gateway_mode = CodexLocalAccessGatewayMode::Sidecar;
     check(&pool, &chat, false);
+}
+
+#[cfg(test)]
+#[test]
+fn mixed_official_tools_depend_on_declared_routes_not_an_empty_relay() {
+    let mut pool: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled":true, "port":1455, "apiKey":"fixture", "accountIds":["official","relay"],
+        "createdAt":1, "updatedAt":1
+    })).unwrap();
+    pool.gateway_mode = CodexLocalAccessGatewayMode::Native;
+    let model = "gpt-6.3-astra";
+    let official = CodexAccount::new(
+        "official".into(), "fixture@example.invalid".into(),
+        crate::models::codex::CodexTokens {
+            access_token:"test".into(), refresh_token:None, id_token:"test".into(),
+        },
+    );
+    let mut relay = CodexAccount::new_api_key(
+        "relay".into(), "relay@example.invalid".into(), "tools-test-key".into(),
+        CodexApiProviderMode::Custom, Some("https://relay.invalid/v1".into()),
+        None, None, vec![],
+    );
+    relay.api_wire_api = Some("responses".into());
+    let check = |pool: &CodexLocalAccessCollection, members: &[CodexAccount], search: bool, mode: &str| {
+        let mut disk = codex_protocol::build_codex_client_models_response(&[model.to_string()]);
+        native_apply_profile_catalog_capabilities(&mut disk, pool, None, members);
+        let live = native_catalog(pool, None, members).unwrap();
+        for catalog in [&disk, &live] {
+            let entry = catalog["models"].as_array().unwrap().iter()
+                .find(|row| row["slug"] == model).unwrap();
+            assert_eq!(entry["supports_search_tool"], search);
+            assert_eq!(entry["tool_mode"], mode);
+            // Private lite transport cannot be assumed on a public relay.
+            assert_eq!(entry["use_responses_lite"], false);
+        }
+    };
+    check(&pool, &[official.clone(), relay.clone()], true, "code_mode_only");
+    check(&pool, &[relay.clone(), official.clone()], true, "code_mode_only");
+    relay.api_model_catalog = vec![model.into()];
+    check(&pool, &[official.clone(), relay.clone()], false, "direct");
+    pool.capability_fallback.overrides = serde_json::from_value(json!([
+        {"accountId":"relay","model":"*","capabilities":{"responses_tool_search":"supported"}},
+        {"accountId":"relay","model":model,"capabilities":{"code_mode_only":"supported"}}
+    ])).unwrap();
+    check(&pool, &[official.clone(), relay.clone()], true, "code_mode_only");
+    pool.capability_fallback.overrides[1].capabilities.insert(
+        "responses_tool_search".into(), CodexLocalAccessCapabilitySupport::Unsupported);
+    check(&pool, &[official, relay], false, "direct");
 }

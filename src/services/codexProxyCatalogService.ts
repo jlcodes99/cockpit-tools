@@ -168,7 +168,7 @@ export function catalogErrorKey(error: unknown): string {
     CATALOG_DOWNLOAD_DNS: 'errorDns',
     CATALOG_TIMEOUT: 'timeout', CATALOG_LIMIT: 'tooLarge', CATALOG_BUSY: 'busy', CATALOG_FINISHING: 'busy',
     CATALOG_CHANGED: 'changed', CATALOG_NOT_FOUND: 'changed', CATALOG_EXISTS: 'exists',
-    CATALOG_PARTIAL_UNBIND: 'partialDelete',
+    CATALOG_PARTIAL_UNBIND: 'partialDelete', CATALOG_PROVIDER_PARTIAL: 'partialProviders',
     PROXY_ECH_DNS: 'errorEchDns', PROXY_DNS_FAILED: 'errorDns', PROXY_TLS_FAILED: 'errorTls', PROXY_HANDSHAKE_FAILED: 'errorHandshake',
     PROXY_CONNECTION_REFUSED: 'errorRefused', PROXY_CONNECT_TIMEOUT: 'errorConnectTimeout', PROXY_TARGET_FAILED: 'errorTarget',
     PROXY_INTERFACE_FAILED: 'errorInterface', PROXY_NETWORK_INVALID: 'errorInterface', PROXY_INTERFACES_FAILED: 'errorInterface',
@@ -190,13 +190,17 @@ export function catalogErrorKey(error: unknown): string {
   if (code === 'PROXY_ENGINE_MISSING') return 'codex.proxy.engineMissing';
   if (code === 'PROXY_UNSUPPORTED_PROTOCOL') return 'codex.proxy.unsupportedProtocol';
   if (code === 'PROXY_ENGINE_CONFIG_INVALID') return 'codex.proxy.catalog.reasonInvalid';
-  if (code === 'PROXY_PROBE_TIMEOUT' || code === 'PROXY_ENGINE_TIMEOUT') return 'codex.proxy.probeTimeout';
+  if (code === 'PROXY_PROBE_TIMEOUT') return 'codex.proxy.probeTimeout';
   if (code === 'PROXY_PROBE_FAILED') return 'codex.proxy.probeFailed';
   return `codex.proxy.catalog.${keys[code] ?? 'failed'}`;
 }
 
-export interface ProxyImportOptions { protocol: string; format: string; skipInvalid: boolean; skipDuplicates: boolean; fallbackName: string; resourceDirectory?: string; rulesName?: string }
-export interface ProxyImportRow { line: number; name: string | null; protocol: string | null; server: string | null; port: number | null; authenticated: boolean; duplicate: boolean; error: string | null }
+export interface ProxyImportOptions {
+  protocol: string; format: string; skipInvalid: boolean; skipDuplicates: boolean;
+  fallbackName: string; resourceDirectory?: string; rulesName?: string;
+  subscription?: { userAgent: string; direct: boolean; proxy: string };
+}
+export interface ProxyImportRow { line: number; name: string | null; protocol: string | null; server: string | null; port: number | null; authenticated: boolean | null; duplicate: boolean; error: string | null }
 export interface ProxyImportPreview { structured: boolean; rows: ProxyImportRow[]; valid: number; invalid: number; duplicates: number; pendingProviders?: number; nativeProfile?: boolean }
 export interface ProxyLatency { latencyMs: number; checkedAt: number }
 export function previewProxyImport(input: string, options: ProxyImportOptions): Promise<ProxyImportPreview> {

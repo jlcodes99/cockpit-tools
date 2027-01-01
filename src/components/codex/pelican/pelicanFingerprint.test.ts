@@ -133,3 +133,36 @@ test('extractFullCandidates prefers artifact full ranking and falls back to summ
   assert.equal(fromArtifact.length, 2);
   assert.equal(fromArtifact[1].modelId, 'm2');
 });
+
+test('useCodexPelicanStore isolates opposite targets on fresh open and openProviders launches', (t) => {
+  const store = useCodexPelicanStore;
+  const reset = () => store.setState(store.getInitialState(), true);
+  reset();
+  t.after(reset);
+
+  store.getState().openProviders([{ providerId: 'prov-1', apiKeyId: 'key-1', model: 'gpt-6-astra' }]);
+  assert.equal(store.getState().sourceMode, 'providers');
+  assert.equal(store.getState().providerTargets.length, 1);
+  assert.deepEqual(store.getState().selectedAccountIds, []);
+
+  // Switching tabs inside the open setup preserves mixed selections
+  store.getState().setTestMode('fingerprint');
+  store.getState().setSourceMode('accounts');
+  store.getState().setSelectedAccountIds(['codex_acc_1']);
+  assert.equal(store.getState().providerTargets.length, 1);
+  assert.deepEqual(store.getState().selectedAccountIds, ['codex_acc_1']);
+
+  // Explicit fresh account launch clears previous provider targets
+  store.getState().minimize();
+  store.getState().open(['codex_acc_2']);
+  assert.equal(store.getState().sourceMode, 'accounts');
+  assert.deepEqual(store.getState().selectedAccountIds, ['codex_acc_2']);
+  assert.deepEqual(store.getState().providerTargets, []);
+
+  // Explicit fresh provider launch clears previous account selections
+  store.getState().minimize();
+  store.getState().openProviders([{ providerId: 'prov-2', apiKeyId: 'key-2', model: 'claude-sonnet-4-6' }]);
+  assert.equal(store.getState().sourceMode, 'providers');
+  assert.deepEqual(store.getState().selectedAccountIds, []);
+  assert.equal(store.getState().providerTargets.length, 1);
+});

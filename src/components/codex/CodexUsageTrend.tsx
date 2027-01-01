@@ -5,7 +5,7 @@ import { formatSessionUsageTokensShort } from "../../utils/codexSessionUsageForm
 import { buildMonotoneSvgPath } from "../usage/usageMonotoneMath";
 import "./CodexUsageTrend.css";
 
-type UsageTrendMetric = "totalTokens" | "requestCount" | "estimatedCostUsd";
+export type UsageTrendMetric = "totalTokens" | "requestCount" | "estimatedCostUsd";
 
 type UsageTrendLabel = {
   text: string;
@@ -22,7 +22,9 @@ export type UsageTrendPoint = {
 
 const CHART_WIDTH = 960;
 const CHART_HEIGHT = 286;
-const PLOT = { left: 58, right: 18, top: 28, bottom: 58 };
+// Leave half a tick on both sides for centered time and amount labels.
+const AXIS_TICK_SPACING = 96;
+const PLOT = { left: AXIS_TICK_SPACING / 2, right: AXIS_TICK_SPACING / 2, top: 28, bottom: 58 };
 
 function formatCost(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "$0";
@@ -67,6 +69,7 @@ export function CodexUsageTrend({
   points: suppliedPoints,
   title,
   emptyLabel,
+  selectedMetric,
   metrics = ["totalTokens", "requestCount", "estimatedCostUsd"],
   labels,
   hourly: hourlyOverride,
@@ -77,6 +80,7 @@ export function CodexUsageTrend({
   title?: string;
   emptyLabel?: string;
   metrics?: UsageTrendMetric[];
+  selectedMetric?: UsageTrendMetric;
   labels?: Partial<Record<UsageTrendMetric, string>>;
   hourly?: boolean;
   timeZone?: string;
@@ -84,7 +88,8 @@ export function CodexUsageTrend({
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || "zh-CN";
   const chartId = useId().replace(/:/g, "");
-  const [metric, setMetric] = useState<UsageTrendMetric>("totalTokens");
+  const [localMetric, setMetric] = useState<UsageTrendMetric>("totalTokens");
+  const metric = selectedMetric ?? localMetric;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const chartWrapRef = useRef<HTMLDivElement>(null);
@@ -169,12 +174,20 @@ export function CodexUsageTrend({
     sliceStart = sliceEnd;
     return stop;
   }).join(", ");
-  const axisStep = Math.max(1, Math.ceil(points.length / 7));
-  const axisIndexes = new Set(
-    points
-      .filter((point) => point.index % axisStep === 0 || point.index === points.length - 1)
-      .map((point) => point.index),
-  );
+  const axisIndexes = useMemo(() => {
+    const visible = new Set<number>();
+    const last = points[points.length - 1];
+    if (!last) return visible;
+    // Missing hours make adjacent buckets uneven. Reserve the last tick first.
+    let previousX = -Infinity;
+    for (const point of points) {
+      if (point.x - previousX < AXIS_TICK_SPACING || last.x - point.x < AXIS_TICK_SPACING) continue;
+      visible.add(point.index);
+      previousX = point.x;
+    }
+    visible.add(last.index);
+    return visible;
+  }, [points]);
   const valueLabels = useMemo<Map<number, UsageTrendLabel>>(() => {
     const occupiedRanges: Array<{ start: number; end: number }> = [];
     const labels = new Map<number, UsageTrendLabel>();
@@ -251,7 +264,7 @@ export function CodexUsageTrend({
           <strong className="codex-usage-trend__total">
             {formatMetricValue(totalValue, metric, lang)}
           </strong>
-          <div className="codex-usage-trend__metrics" role="group" aria-label={t("codex.apiService.usage.title", "用量统计")}>
+          {!selectedMetric && <div className="codex-usage-trend__metrics" role="group" aria-label={t("codex.apiService.usage.title", "用量统计")}>
           {([
             ["totalTokens", labels?.totalTokens ?? t("codex.localAccess.stats.tokens", "总 Token 数")],
             ["requestCount", labels?.requestCount ?? t("codex.localAccess.stats.requests", "总请求数")],
@@ -270,7 +283,7 @@ export function CodexUsageTrend({
               {label}
             </button>
           ))}
-          </div>
+          </div>}
         </div>
       </div>
       {points.length === 0 ? (
@@ -386,16 +399,16 @@ export function CodexUsageTrend({
                       );
                     })()
                   ) : null}
-                  {axisIndexes.has(point.index) ? (
-                    <text className="codex-usage-trend__axis-label" x={point.x} y={CHART_HEIGHT - 21} textAnchor="middle">
-                      {formatBucketLabel(point.point.bucketStart, hourly, lang, timeZone)}
-                    </text>
-                  ) : null}
-                  {axisIndexes.has(point.index) ? (
-                    <text className="codex-usage-trend__axis-value" x={point.x} y={CHART_HEIGHT - 4} textAnchor="middle">
-                      {formatMetricValue(point.value, metric, lang)}
-                    </text>
-                  ) : null}
+                  {axisIndexes.has(point.index) && (
+                    <g textAnchor="middle">
+                      <text className="codex-usage-trend__axis-label" x={point.x} y={CHART_HEIGHT - 21}>
+                        {formatBucketLabel(point.point.bucketStart, hourly, lang, timeZone)}
+                      </text>
+                      <text className="codex-usage-trend__axis-value" x={point.x} y={CHART_HEIGHT - 4}>
+                        {formatMetricValue(point.value, metric, lang)}
+                      </text>
+                    </g>
+                  )}
                 </g>
               ))}
             </svg>

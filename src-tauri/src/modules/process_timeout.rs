@@ -5,6 +5,54 @@ use std::process::{Command, Output, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// Background probes only. Interactive terminal launches must keep their console.
+#[cfg(any(windows, test))]
+pub(crate) fn build_powershell_command(
+    executable: impl AsRef<std::ffi::OsStr>,
+    args: &[&str],
+) -> Command {
+    let mut final_args: Vec<String> = vec![
+        "-WindowStyle".to_string(),
+        "Hidden".to_string(),
+        "-NonInteractive".to_string(),
+        "-NoProfile".to_string(),
+    ];
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index];
+        if arg.eq_ignore_ascii_case("-NoProfile") || arg.eq_ignore_ascii_case("-NonInteractive") {
+            index += 1;
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("-WindowStyle") {
+            index += if index + 1 < args.len() { 2 } else { 1 };
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("-Command") {
+            let script = args.get(index + 1).copied().unwrap_or("");
+            let wrapped = format!(
+                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; {}",
+                script
+            );
+            final_args.push("-Command".to_string());
+            final_args.push(wrapped);
+            index += if index + 1 < args.len() { 2 } else { 1 };
+            continue;
+        }
+        final_args.push(arg.to_string());
+        index += 1;
+    }
+
+    let mut command = Command::new(executable);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command.args(final_args);
+    command
+}
+
 /// Run `command` and wait up to `timeout`. On timeout, kill the child and return
 /// `io::ErrorKind::TimedOut`.
 ///
@@ -134,5 +182,46 @@ fn join_with_deadline<T: Default>(
             ));
         }
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_powershell_always_hides_before_the_script() {
+        let command = build_powershell_command(
+            "pwsh.exe",
+            &[
+                "-NoProfile",
+                "-WindowStyle",
+                "Normal",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "Write-Output '-WindowStyle'",
+            ],
+        );
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap())
+            .collect();
+        assert_eq!(command.get_program(), "pwsh.exe");
+        assert_eq!(
+            &args[..7],
+            &[
+                "-WindowStyle",
+                "Hidden",
+                "-NonInteractive",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command"
+            ]
+        );
+        assert_eq!(args.len(), 8);
+        assert!(args[7].ends_with("Write-Output '-WindowStyle'"));
     }
 }

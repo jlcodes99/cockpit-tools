@@ -1,3 +1,6 @@
+import { useSideNavEntries } from '../components/layout/useSideNavEntries';
+import { useWorkspace } from '../components/workspace/WorkspaceProvider';
+import { jumpShortcut, searchShortcut } from '../components/workspace/workspaceShortcuts';
 import { GuideDirectory, guideDirectory } from '../components/account-guide/GuideDirectory';
 import '../styles/pages/manual.css';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -42,9 +45,11 @@ function normalizeSearchText(text: string): string {
 
 export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps) {
   const { t } = useTranslation();
+  const { setView, requestGuide } = useWorkspace();
+  const { pins } = useSideNavEntries();
   const [query, setQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(
-    () => new Set(['quick-start', 'instances', 'settings']),
+    () => new Set(['quick-start']),
   );
 
   const sections = useMemo<ManualSection[]>(
@@ -67,7 +72,7 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
           t('manual.quickStart.keywords.3', 'onboarding'),
         ],
         actions: [
-          { id: 'go-dashboard', kind: 'navigate', page: 'dashboard', label: t('manual.actions.goDashboard', '前往仪表盘') },
+          { id: 'go-dashboard', kind: 'navigate', page: 'dashboard', label: t('workspaceUi.home') },
           { id: 'go-overview', kind: 'navigate', page: 'overview', label: t('manual.actions.goAntigravity', '前往 Antigravity IDE') },
           { id: 'go-settings', kind: 'navigate', page: 'settings', label: t('manual.actions.goSettings', '前往设置') },
         ],
@@ -75,23 +80,19 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
       {
         id: 'dashboard',
         icon: <Compass size={18} />,
-        title: t('manual.dashboard.title', '仪表盘'),
-        summary: t(
-          'manual.dashboard.summary',
-          '用于全局看板：快速查看各平台账号状态、推荐切换账号、进入具体功能页。',
-        ),
+        title: t('workspaceUi.home'),
+        summary: t('workspaceUi.guideOverview'),
         outcomes: [
           t('manual.dashboard.outcomes.0', '在一个页面看到多平台“当前账号/推荐账号/配额概览”。'),
           t('manual.dashboard.outcomes.1', '通过快捷切换按钮，减少来回切页成本。'),
         ],
         steps: [
-          t('manual.dashboard.steps.0', '先看每个平台卡片是否有账号和配额数据。'),
-          t('manual.dashboard.steps.1', '若状态异常，点击刷新或进入对应平台页处理。'),
-          t('manual.dashboard.steps.2', '需要改平台显示顺序时，打开“平台布局”管理。'),
+          t('workspaceUi.guideJump', { shortcut: jumpShortcut }),
+          t('workspaceUi.guideShortcuts', { shortcut: jumpShortcut, find: searchShortcut }),
+          t('workspaceUi.guideCompare'),
+          t('workspaceUi.guidePins', { shortcut: jumpShortcut }),
         ],
-        cautions: [
-          t('manual.dashboard.cautions.0', '仪表盘适合“看全局”，细粒度操作请进入具体平台页。'),
-        ],
+        cautions: [t('workspaceUi.layoutHint')],
         keywords: [
           t('manual.dashboard.keywords.0', '仪表盘'),
           t('manual.dashboard.keywords.1', '概览'),
@@ -99,7 +100,7 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
           t('manual.dashboard.keywords.3', 'dashboard'),
         ],
         actions: [
-          { id: 'go-dashboard', kind: 'navigate', page: 'dashboard', label: t('manual.actions.goDashboard', '前往仪表盘'), primary: true },
+          { id: 'go-dashboard', kind: 'navigate', page: 'dashboard', label: t('workspaceUi.home'), primary: true },
           { id: 'open-layout', kind: 'layout', label: t('manual.actions.openLayout', '打开平台布局') },
         ],
       },
@@ -368,6 +369,7 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
       onOpenPlatformLayout();
       return;
     }
+    if (action.page === 'dashboard') setView('home');
     onNavigate(action.page);
   };
 
@@ -399,6 +401,9 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
           />
         </div>
         <div className="manual-toolbar-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => requestGuide(true)}>
+            <Rocket size={15} />{t('workspaceUi.replay')}
+          </button>
           <span className="manual-count">
             {t('manual.resultCount', '共 {{count}} 个章节', { count: filteredSections.length })}
           </span>
@@ -444,13 +449,13 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
                   <div className="manual-card-body">
                     {section.id === 'quick-start' ? (
                       <>
-                        <GuideDirectory onNavigate={onNavigate} query={normalizedQuery} />
+                        <GuideDirectory onNavigate={onNavigate} query={normalizedQuery} pins={pins} />
                         <div className="manual-guide-notes">{section.cautions.join(' ')}</div>
                       </>
                     ) : (
                       <div className="manual-info-grid">
                         <section className="manual-info-block">
-                          <h4>💡 {t('manual.blocks.outcomes', '这个功能能帮你什么')}</h4>
+                          <h4>{t('manual.blocks.outcomes', '这个功能能帮你什么')}</h4>
                           <ul>
                             {section.outcomes.map((item, idx) => (
                               <li key={`${section.id}-outcome-${idx}`}>{item}</li>
@@ -458,7 +463,7 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
                           </ul>
                         </section>
                         <section className="manual-info-block">
-                          <h4>🎯 {t('manual.blocks.steps', '推荐操作步骤')}</h4>
+                          <h4>{t('manual.blocks.steps', '推荐操作步骤')}</h4>
                           <ol>
                             {section.steps.map((item, idx) => (
                               <li key={`${section.id}-step-${idx}`}>{item}</li>
@@ -466,7 +471,7 @@ export function ManualPage({ onNavigate, onOpenPlatformLayout }: ManualPageProps
                           </ol>
                         </section>
                         <section className="manual-info-block caution">
-                          <h4>⚠️ {t('manual.blocks.cautions', '常见坑位 / 注意事项')}</h4>
+                          <h4>{t('manual.blocks.cautions', '常见坑位 / 注意事项')}</h4>
                           <ul>
                             {section.cautions.map((item, idx) => (
                               <li key={`${section.id}-caution-${idx}`}>{item}</li>

@@ -27,9 +27,17 @@ pub(super) fn message(platform: Platform) -> String {
 
 async fn check(platform: Platform, force: bool) -> Result<bool, String> {
     match platform {
-        Platform::Workbuddy => tokio::task::spawn_blocking(|| discover_cli().is_ok())
+        Platform::Workbuddy => tokio::task::spawn_blocking(|| {
+            match super::workbuddy_cli::configured() {
+                Ok(false) => Ok(discover_cli().is_ok()),
+                Ok(true) => Ok(true),
+                // The API view displays a CLI-specific setup warning. Do
+                // not offer the unrelated desktop installer on startup.
+                Err(_) => Err("WORKBUDDY_STANDALONE_CLI_SETUP_FAILED".to_string()),
+            }
+        })
             .await
-            .map_err(|error| error.to_string()),
+            .map_err(|error| error.to_string())?,
         Platform::Antigravity => {
             let status = crate::modules::antigravity_cli_install::status(force).await;
             match status.state.as_str() {

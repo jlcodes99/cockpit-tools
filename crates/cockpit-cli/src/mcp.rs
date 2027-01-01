@@ -1,4 +1,4 @@
-use cockpit_core::modules::automation_protocol::{Operation, Outcome};
+use cockpit_core::modules::automation_protocol::{Operation, Outcome, PelicanProviderTarget};
 use rmcp::handler::server::common::schema_for_output;
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
@@ -14,6 +14,10 @@ use crate::automation::{self, AccountCommand, ApiServiceCommand, RequestError};
 struct PlatformInput {
     /// Exact platform or target ID returned by list_platforms.
     platform: String,
+    /// Only return accounts carrying at least one of these tags.
+    tags: Option<Vec<String>>,
+    /// Only return pinned accounts.
+    pinned: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -161,16 +165,35 @@ struct MemberIds {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct PelicanStartInput {
-    /// Saved Codex account IDs to test.
-    account_ids: Vec<String>,
-    /// Prompt sent to every tested account.
-    prompt: String,
-    /// Model ID for the test, for example gpt-6.3-astra.
-    model: String,
-    /// Reasoning effort accepted by the model.
-    effort: String,
-    /// Number of accounts tested at the same time (1-10). Defaults to 3.
+    /// Test mode: benchmark (default) or fingerprint.
+    mode: Option<String>,
+    /// Saved Codex account IDs to test. Required for benchmark mode.
+    account_ids: Option<Vec<String>>,
+    /// Saved model-provider targets for fingerprint tests.
+    provider_targets: Option<Vec<PelicanProviderTargetInput>>,
+    /// Prompt sent to every tested account. Required in benchmark mode.
+    prompt: Option<String>,
+    /// Model ID for the test, for example gpt-6.3-astra. Required for accounts.
+    model: Option<String>,
+    /// Reasoning effort accepted by the model. Required in benchmark mode.
+    effort: Option<String>,
+    /// Number of targets tested at the same time (1-10). Defaults to 3.
     concurrency: Option<usize>,
+    /// Use rendered prompt images in fingerprint mode.
+    fingerprint_image: Option<bool>,
+    /// Enable the differential tokenizer probe in fingerprint mode.
+    fingerprint_tokenizer: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct PelicanProviderTargetInput {
+    /// Provider ID from list_pelican_provider_targets.
+    provider_id: String,
+    /// API key ID from list_pelican_provider_targets.
+    api_key_id: String,
+    /// Model ID for this provider target.
+    model: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -198,6 +221,13 @@ struct CodexTagUpdateInput {
     add: Option<Vec<String>>,
     /// Tags to remove; omitted when only adding tags.
     remove: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CodexPinInput {
+    /// Saved Codex account IDs.
+    account_ids: Vec<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -253,13 +283,15 @@ impl CockpitMcp {
     }
 
     #[tool(
-        description = "List a platform's saved Cockpit accounts with IDs, display information, original plans, and tags.",
+        description = "List a platform's saved Cockpit accounts with IDs, display information, original plans, tags, and pinned state. Optional tags filter by any matching tag; pinned limits results to pinned accounts.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_accounts(&self, Parameters(input): Parameters<PlatformInput>) -> CallToolResult {
         tool_result(
             automation::call_account(AccountCommand::List {
                 platform: input.platform,
+                tags: input.tags.unwrap_or_default(),
+                pinned: input.pinned.unwrap_or(false),
             })
             .await,
             Some("accounts"),
@@ -421,7 +453,7 @@ impl CockpitMcp {
     }
 
     #[tool(
-        description = "Start a Codex account test (Pelican test) with one prompt across saved Codex accounts. The desktop app runs the test in the background and consumes each account's quota; the new batch is returned immediately. Inspect it with get_pelican_test or list_pelican_tests.",
+        description = "Start a Codex Pelican test. The default benchmark mode runs one prompt across saved Codex accounts. Fingerprint mode (mode=fingerprint) identifies the underlying model and supports official accounts, saved model-provider targets and image/tokenizer options. The desktop app runs the test in the background and consumes quota; the new batch is returned immediately. Inspect it with get_pelican_test or list_pelican_tests.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -433,16 +465,55 @@ impl CockpitMcp {
         &self,
         Parameters(input): Parameters<PelicanStartInput>,
     ) -> CallToolResult {
-        tool_result(
-            automation::call(Operation::CodexPelicanStart {
-                account_ids: input.account_ids,
-                prompt: input.prompt,
-                model: input.model,
-                effort: input.effort,
-                concurrency: input.concurrency.unwrap_or(3),
+        let mode = match automation::parse_pelican_mode(input.mode.as_deref()) {
+            Ok(mode) => mode,
+            Err(message) => {
+                return CallToolResult::structured_error(json!({
+                    "code": "invalid_request",
+                    "message": message,
+                }))
+            }
+        };
+        let provider_targets = input
+            .provider_targets
+            .unwrap_or_default()
+            .into_iter()
+            .map(|target| PelicanProviderTarget {
+                provider_id: target.provider_id,
+                api_key_id: target.api_key_id,
+                model: target.model,
             })
-            .await,
-            None,
+            .collect();
+        let operation = match automation::pelican_start_operation(
+            mode,
+            input.account_ids.unwrap_or_default(),
+            provider_targets,
+            input.prompt,
+            input.model,
+            input.effort,
+            input.concurrency.unwrap_or(3),
+            input.fingerprint_image.unwrap_or(false),
+            input.fingerprint_tokenizer.unwrap_or(false),
+        ) {
+            Ok(operation) => operation,
+            Err(message) => {
+                return CallToolResult::structured_error(json!({
+                    "code": "invalid_request",
+                    "message": message,
+                }))
+            }
+        };
+        tool_result(automation::call(operation).await, None)
+    }
+
+    #[tool(
+        description = "List saved Codex model-provider API key targets available to Pelican fingerprint tests. Returns provider and API key IDs with their saved model catalogs; API key secrets are not returned.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_pelican_provider_targets(&self) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexPelicanProviderTargets).await,
+            Some("targets"),
         )
     }
 
@@ -528,6 +599,52 @@ impl CockpitMcp {
                 account_ids: input.account_ids,
                 add: input.add.unwrap_or_default(),
                 remove: input.remove.unwrap_or_default(),
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Pin saved Codex accounts so they stay at the top in the image account picker and account overview. Pin state is display-only and does not change routing priority.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn pin_codex_accounts(
+        &self,
+        Parameters(input): Parameters<CodexPinInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountPinUpdate {
+                account_ids: input.account_ids,
+                pinned: true,
+            })
+            .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Remove the pin from saved Codex accounts.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn unpin_codex_accounts(
+        &self,
+        Parameters(input): Parameters<CodexPinInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountPinUpdate {
+                account_ids: input.account_ids,
+                pinned: false,
             })
             .await,
             None,
@@ -644,7 +761,11 @@ fn tool_result(result: Result<Outcome, RequestError>, field: Option<&str>) -> Ca
                 Some(field) => json!({ field: data }),
                 None => data,
             };
-            CallToolResult::structured(data)
+            if data.is_object() {
+                CallToolResult::structured(data)
+            } else {
+                CallToolResult::success(vec![rmcp::model::ContentBlock::text(data.to_string())])
+            }
         }
         Ok(Outcome::Error { code, message }) => {
             CallToolResult::structured_error(json!({ "code": code, "message": message }))
@@ -662,4 +783,29 @@ pub(crate) async fn serve() -> anyhow::Result<()> {
         .waiting()
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_result_omits_structured_content_for_null_and_preserves_objects() {
+        let null_result = tool_result(Ok(Outcome::Ok { data: serde_json::Value::Null }), None);
+        assert!(null_result.structured_content.is_none());
+        assert_ne!(null_result.is_error, Some(true));
+        assert!(!null_result.content.is_empty());
+
+        for value in [json!(["one", "two"]), json!(123), json!("a")] {
+            let result = tool_result(Ok(Outcome::Ok { data: value }), None);
+            assert!(result.structured_content.is_none());
+            assert!(!result.content.is_empty());
+        }
+
+        let obj_result = tool_result(
+            Ok(Outcome::Ok { data: json!({ "status": "idle" }) }),
+            None,
+        );
+        assert_eq!(obj_result.structured_content, Some(json!({ "status": "idle" })));
+    }
 }

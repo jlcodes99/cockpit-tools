@@ -31,11 +31,14 @@ export function shouldIgnoreEnterTarget(target: EventTarget | null, dialog?: HTM
     return true;
   }
 
-  if (!dialog) return false;
+  // Some account pages register the shortcut in their controller, without a DOM ref.
+  // Let a focused Cancel / Close button handle Enter before the page-wide shortcut.
+  const owner = dialog ?? target.closest('dialog[open], [aria-modal="true"], .modal, .modal-content');
+  if (!owner) return false;
   const control = target.closest(
     'button, a[href], summary, input[type="button"], input[type="submit"], input[type="reset"], [role="button"], [role="link"]',
   );
-  return control !== null && dialog.contains(control);
+  return control !== null && owner.contains(control);
 }
 
 function handleGlobalEnterKeyDown(event: KeyboardEvent) {

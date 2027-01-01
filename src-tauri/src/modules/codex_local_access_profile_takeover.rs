@@ -1353,6 +1353,9 @@ fn restore_takeover_profiles_after_disable_with_projects(
     let default_profile = codex_account::get_codex_home();
     let default_key = normalize_profile_dir_key(&default_profile);
     let protect_default_profile = account::is_dev_profile();
+    if !protect_default_profile && !collection.enabled {
+        wsl::restore();
+    }
     let mut target_profiles = collect_local_access_profile_takeover_dirs()
         .into_iter()
         .map(|profile_dir| (normalize_profile_dir_key(&profile_dir), profile_dir))

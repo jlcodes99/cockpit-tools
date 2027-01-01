@@ -240,6 +240,61 @@ impl AppServerPoller {
     }
 }
 
+// A launch can complete before the desktop has loaded its new login.
+// Only user/workspace mismatches are actionable. A different mode can be
+// intentional (e.g. API key with a bound OAuth account).
+async fn desktop_login_status(url: &str, expression: &str) -> &'static str {
+    let value = timeout(
+        Duration::from_secs(6),
+        activity::evaluate_owned_target(url, expression),
+    )
+    .await
+    .ok()
+    .flatten();
+    match value.as_ref().and_then(Value::as_str) {
+        Some("matched") => "matched",
+        Some("mode_mismatch") => "desktop_mode_mismatch",
+        Some("user_mismatch") => "desktop_user_mismatch",
+        Some("workspace_mismatch") => "desktop_workspace_mismatch",
+        _ => "desktop_unknown",
+    }
+}
+
+fn actionable_mismatch(status: &str) -> bool {
+    matches!(status, "desktop_user_mismatch" | "desktop_workspace_mismatch")
+}
+
+// The profile write and the app-server's currently loaded login are separate
+// observations. The warning must never change the switch result or credentials.
+async fn check_desktop_login(
+    observation: &ProfileOAuthIdentityObservation,
+    url: Option<String>,
+    confirm: bool,
+) -> bool {
+    let result = match observation {
+        ProfileOAuthIdentityObservation::Mismatched { .. } => "profile_mismatch",
+        ProfileOAuthIdentityObservation::Unknown { .. } => "profile_unknown",
+        ProfileOAuthIdentityObservation::Matched { observed, .. } => {
+            let Some(url) = url else { return false };
+            let expression = format!("({})({}, {}, {})",
+                include_str!("codex_app_enhancements/session_login_check.js"),
+                activity::SESSION_RPC, json!(observed.user_id), json!(observed.account_id));
+            let status = desktop_login_status(&url, &expression).await;
+            if confirm && actionable_mismatch(status) {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let latest = desktop_login_status(&url, &expression).await;
+                logger::log_info(&format!(
+                    "[Codex Switch] desktop_login_check={status}, recheck={latest}"
+                ));
+                return latest == status;
+            }
+            status
+        }
+    };
+    logger::log_info(&format!("[Codex Switch] desktop_login_check={result}"));
+    false
+}
+
 pub(super) async fn capture_auth_network(
     instance_id: String,
     profile_key: String,
@@ -247,12 +302,38 @@ pub(super) async fn capture_auth_network(
     bind_account_id: Option<String>,
     targets: Vec<CdpTarget>,
     gate: std::sync::Arc<tokio::sync::Semaphore>,
+    check_login: bool,
 ) {
     let started = crate::modules::codex_device_restrictions::now();
     let before =
         observe_profile_oauth_identity(profile_dir.clone(), bind_account_id.clone(), gate.clone())
             .await;
     let mut windows = JoinSet::new();
+    if check_login {
+        let url = targets.iter().find(|t| t.url.starts_with("app://-/index.html"))
+            .and_then(|t| t.websocket_url.clone());
+        let observation = before.clone();
+        let confirm = instance_id == crate::commands::codex_instance::DEFAULT_INSTANCE_ID
+            && matches!(&observation, ProfileOAuthIdentityObservation::Matched { account_id, .. }
+                if Some(account_id.as_str()) == bind_account_id.as_deref());
+        let profile = profile_dir.clone();
+        let binding = bind_account_id.clone();
+        let login_gate = gate.clone();
+        windows.spawn(async move {
+            if check_desktop_login(&observation, url, confirm).await
+                && observe_profile_oauth_identity(profile, binding, login_gate).await == observation
+            {
+                if let (Some(app), ProfileOAuthIdentityObservation::Matched { account_id, .. }) =
+                    (crate::get_app_handle(), observation)
+                {
+                    use tauri::Emitter;
+                    // Only the local catalog key, never the desktop's identity.
+                    let _ = app.emit("codex:desktop-login-mismatch", account_id);
+                }
+            }
+            None
+        });
+    }
     for target in targets {
         let instance_id = instance_id.clone();
         let profile_key = profile_key.clone();
@@ -290,6 +371,15 @@ pub(super) async fn capture_auth_network(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_login_warning_requires_an_explicit_user_or_workspace_mismatch() {
+        assert!(actionable_mismatch("desktop_user_mismatch"));
+        assert!(actionable_mismatch("desktop_workspace_mismatch"));
+        for status in ["desktop_mode_mismatch", "profile_mismatch", "desktop_unknown", "matched"] {
+            assert!(!actionable_mismatch(status));
+        }
+    }
 
     #[test]
     fn sockets_are_assigned_to_each_process_in_one_lsof_response() {

@@ -578,7 +578,7 @@ fn collect_running_process_exe_by_pid() -> HashMap<u32, String> {
                     Err(_) => continue,
                 };
                 // Extract exe path: for .app bundles, find Contents/MacOS/ boundary
-                let lower = cmdline.to_lowercase();
+                let lower = cmdline.to_ascii_lowercase();
                 let exe = if let Some(contents_pos) = lower.find(".app/contents/macos/") {
                     let after = contents_pos + ".app/contents/macos/".len();
                     let rest = &cmdline[after..];
@@ -748,8 +748,7 @@ pub fn collect_cursor_process_entries() -> Vec<(u32, Option<String>)> {
                     Ok(value) => value,
                     Err(_) => continue,
                 };
-                let lower = cmdline.to_lowercase();
-                if !lower.contains("cursor.app/contents/") || lower.contains("--type=") {
+                if !modules::cursor_macos::is_main_process(cmdline) {
                     continue;
                 }
                 let dir = extract_user_data_dir_from_command_line(cmdline).and_then(|value| {
@@ -851,8 +850,6 @@ fn focus_window_by_pid(pid: u32) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn focus_window_by_pid(pid: u32) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-
     let command = format!(
         r#"$targetPid={pid};$h=[IntPtr]::Zero;for($i=0;$i -lt 20;$i++){{$p=Get-Process -Id $targetPid -ErrorAction Stop;$h=$p.MainWindowHandle;if ($h -ne 0) {{ break }};Start-Sleep -Milliseconds 150}};if ($h -eq 0) {{ throw 'MAIN_WINDOW_HANDLE_EMPTY' }};Add-Type @'
 using System;
@@ -863,11 +860,15 @@ public class Win32 {{
 }}
 '@;[Win32]::ShowWindowAsync($h, 9) | Out-Null;[Win32]::SetForegroundWindow($h) | Out-Null;"#
     );
-    let output = Command::new("powershell")
-        .creation_flags(0x08000000)
-        .args(["-NoProfile", "-NonInteractive", "-Command", &command])
-        .output()
-        .map_err(|e| format!("调用 PowerShell 失败: {}", e))?;
+    let mut probe = crate::modules::process_timeout::build_powershell_command(
+        "powershell",
+        &["-Command", &command],
+    );
+    let output = crate::modules::process_timeout::output_with_timeout(
+        &mut probe,
+        std::time::Duration::from_secs(10),
+    )
+    .map_err(|e| format!("调用 PowerShell 失败: {}", e))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -957,15 +958,8 @@ fn detect_cursor_exec_path() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         // On macOS, check well-known paths first to avoid sysinfo TCC dialogs
-        let candidates = [
-            "/Applications/Cursor.app/Contents/MacOS/Cursor",
-            "/Applications/Cursor.app/Contents/MacOS/Electron",
-        ];
-        for candidate in candidates {
-            let path = PathBuf::from(candidate);
-            if path.exists() {
-                return Some(path);
-            }
+        if let Some(path) = modules::cursor_macos::detect_in(Path::new("/Applications")) {
+            return Some(path);
         }
         // Fallback: try to find from running processes via ps
         for (pid, _) in collect_cursor_process_entries() {
@@ -974,7 +968,7 @@ fn detect_cursor_exec_path() -> Option<PathBuf> {
                 .output()
             {
                 let cmdline = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                let lower = cmdline.to_lowercase();
+                let lower = cmdline.to_ascii_lowercase();
                 if let Some(contents_pos) = lower.find(".app/contents/macos/") {
                     let after = contents_pos + ".app/contents/macos/".len();
                     let rest = &cmdline[after..];

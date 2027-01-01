@@ -148,43 +148,24 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
     }
   }
 
+  const activity = readFailed ? t('codex.apiService.largeUpload.readFailed')
+    : status ? t('codex.apiService.largeUpload.status', {
+      preparing: status.preparing, active: status.active, waiting: status.waiting, limit: status.limit,
+    }) : t('common.loading');
+
   return (
-    <details ref={card} style={{
-      marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--codex-api-border)',
-      minWidth: 0, overflowWrap: 'anywhere',
-    }}>
-      <summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--text-primary)' }}>
+    <details ref={card} className="codex-large-upload">
+      <summary>
         <strong>{t('codex.apiService.largeUpload.title')}</strong>
         {status && !readFailed && (
-          <strong style={{ marginInlineStart: 8, fontSize: 12, color: status.settings.enabled ? 'var(--primary)' : 'var(--text-muted)' }}>
+          <strong style={{ marginInlineStart: 8, color: status.settings.enabled ? 'var(--primary)' : 'var(--text-secondary)' }}>
             {status.settings.enabled ? t('common.enabled') : t('common.disabled')}
           </strong>
         )}
-        <span className="codex-api-service-panel-desc" style={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
-          {readFailed ? t('codex.apiService.largeUpload.readFailed')
-            : status ? t('codex.apiService.largeUpload.status', {
-              preparing: status.preparing, active: status.active, waiting: status.waiting, limit: status.limit,
-            }) : t('common.loading')}
+        <span className={status && !readFailed ? 'codex-large-upload-preview' : undefined}>
+          {activity}
         </span>
       </summary>
-      {status && !readFailed && (
-        <p className="codex-api-service-panel-desc" style={{ marginBlock: 8, fontVariantNumeric: 'tabular-nums' }}>
-          {t('codex.apiService.largeUpload.budget', {
-            slots: `${status.waiting}/${status.waitingLimit}`,
-            size: `${Math.ceil(status.waitingBytes / 1048576)}/${status.waitingLimitBytes / 1048576} MiB`,
-          })}
-          <br />
-          {status.waiting > 0 && status.preOutputBytes >= status.preOutputWatermark && (
-            <>{t('codex.apiService.largeUpload.pressure')}<br /></>
-          )}
-          {t('codex.apiService.largeUpload.counts', {
-            rejected: status.rejected, timedOut: status.timedOut,
-          })}
-        </p>
-      )}
-      <p className="codex-api-service-panel-desc" style={{ marginBlock: 10 }}>
-        {t('codex.apiService.largeUpload.hint')}
-      </p>
       {readFailed && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBlockEnd: 8 }}>
           <button type="button" className="btn btn-secondary btn-sm" disabled={saving} onClick={() => setRetry(n => n + 1)}>
@@ -198,17 +179,18 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
         </div>
       )}
       {values && (
-        <form className="codex-api-service-config-list" onSubmit={submit}>
-          <label>
+        <form className="codex-api-service-config-list codex-api-service-routing-form" onSubmit={submit}>
+          <label className="codex-large-upload-switch">
             <span>{t('common.enabled')}</span>
             <input type="checkbox" role="switch" disabled={saving} checked={values.enabled}
               onChange={e => edit({ ...values, enabled: e.target.checked })} />
+            {status && !readFailed && <span className="codex-large-upload-activity">{activity}</span>}
           </label>
           {fields.map(([key, min, max, unit]) => (
-            <label key={key} style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(72px, 0.65fr)' }}>
+            <label key={key}>
               <span>
                 {fieldLabels[key]}
-                <small className="codex-api-service-field-hint" style={{ display: 'block', fontWeight: 400 }}>
+                <small className="codex-large-upload-range">
                   {min}–{max} {unit === 's' ? t('common.secondUnit') : unit}
                 </small>
               </span>
@@ -238,6 +220,24 @@ export function CodexLargeUploadQueue({ active }: { active: boolean }) {
           </span>}
         </form>
       )}
+      {status && !readFailed && (
+        <p className="codex-large-upload-stats">
+          {t('codex.apiService.largeUpload.budget', {
+            slots: `${status.waiting}/${status.waitingLimit}`,
+            size: `${Math.ceil(status.waitingBytes / 1048576)}/${status.waitingLimitBytes / 1048576} MiB`,
+          })}
+          <br />
+          {status.waiting > 0 && status.preOutputBytes >= status.preOutputWatermark && (
+            <>{t('codex.apiService.largeUpload.pressure')}<br /></>
+          )}
+          {t('codex.apiService.largeUpload.counts', {
+            rejected: status.rejected, timedOut: status.timedOut,
+          })}
+        </p>
+      )}
+      <p className="codex-large-upload-hint">
+        {t('codex.apiService.largeUpload.hint').replace(/(。|\. +)(?!\p{Ll})/gu, end => end.trimEnd() + '\n')}
+      </p>
     </details>
   );
 }

@@ -101,17 +101,28 @@ pub async fn minimax_code_get_instance_defaults() -> Result<modules::instance::I
 
 #[tauri::command]
 pub async fn minimax_code_list_instances() -> Result<Vec<InstanceProfileView>, String> {
+    use super::instance_list::InstanceList;
+    static READER: InstanceList<InstanceProfileView> = InstanceList::new();
+    READER.read("minimax_code", read_instance_list).await
+}
+
+fn read_instance_list() -> Result<Vec<InstanceProfileView>, String> {
     let store = modules::minimax_code_instance::load_instance_store()?;
     let default_dir = modules::minimax_code_instance::get_default_minimax_code_user_data_dir()?;
     let default_dir_str = default_dir.to_string_lossy().to_string();
 
     let default_settings = store.default_settings.clone();
+    let entries = modules::process::collect_minimax_code_process_entries();
 
     let mut result: Vec<InstanceProfileView> = store
         .instances
         .into_iter()
         .map(|instance| {
-            let running_pid = resolve_running_pid(instance.last_pid, Some(&instance.user_data_dir));
+            let running_pid = modules::process::resolve_minimax_code_pid_from_entries(
+                instance.last_pid,
+                Some(&instance.user_data_dir),
+                &entries,
+            );
             let running = running_pid.is_some();
             let initialized = is_profile_initialized(&instance.user_data_dir);
             let mut view = InstanceProfileView::from_profile(instance, running, initialized);
@@ -120,7 +131,11 @@ pub async fn minimax_code_list_instances() -> Result<Vec<InstanceProfileView>, S
         })
         .collect();
 
-    let default_pid = resolve_running_pid(default_settings.last_pid, None);
+    let default_pid = modules::process::resolve_minimax_code_pid_from_entries(
+        default_settings.last_pid,
+        None,
+        &entries,
+    );
     result.push(InstanceProfileView {
         id: DEFAULT_INSTANCE_ID.to_string(),
         name: String::new(),

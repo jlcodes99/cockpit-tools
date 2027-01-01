@@ -1792,9 +1792,12 @@
 }
 
 .ghcp-accounts-page .empty-state p {
+  max-width: min(100%, 36em);
   font-size: 14px;
+  line-height: 1.6;
   color: var(--text-secondary);
-  max-width: 300px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 /* 加载状态 */

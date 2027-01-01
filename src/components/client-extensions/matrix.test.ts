@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Children, isValidElement, type ReactNode } from 'react';
+import { loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
 import {
   buildPlan,
   byPlatform,
@@ -10,7 +12,10 @@ import {
   physicalGroups,
   readLayout,
   rowsFor,
+  matrixColumnLimit,
+  splitMatrixTitle,
   visibleWindow,
+  type Row,
   type Target,
 } from './matrix';
 import { changedClients } from './reload';
@@ -96,6 +101,54 @@ const mcp: McpSnapshot = {
   ],
 };
 
+test('MCP captures the new checkbox state before the queued save runs', async (t) => {
+  const requests: unknown[] = [];
+  const page = loadHookModule(new URL('../../pages/ClientExtensionsPage.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '../components/layout/useSideNavEntries': { useSideNavEntries: () => ({ sidebarMenuEntries: [], moreMenuEntries: [] }) },
+    '../components/SingleSelectDropdown': {},
+    '../components/client-extensions/Elements': { targetName: () => 'client', targetPath: () => '/fixture' },
+    '../components/client-extensions/MatrixDialogs': {},
+    '../components/client-extensions/McpEditor': {},
+    '../components/client-extensions/SkillImport': {},
+    '../components/client-extensions/ReloadNotice': {},
+    '../components/client-extensions/RowDetails': {},
+    '../components/client-extensions/useInventory': {
+      useInventory: () => ({ data: mcp, save: (run: () => void) => Promise.resolve().then(run) }),
+    },
+    '../services/clientExtensionsService': { toggleMcp: (request: object) => requests.push({ ...request }) },
+  });
+  t.after(page.unmount);
+  const view = page.render(() => page.exports.default({ kind: 'mcp' }));
+  type Input = { checked: boolean };
+  type Toggle = { checked: boolean; onChange: (event: { target: Input; currentTarget: Input }) => void };
+  type MatrixRow = {
+    children?: ReactNode;
+    row?: Row;
+    control?: (row: Row, site: Target) => { props: { children: { props: Toggle } } };
+  };
+  function visit(children: ReactNode) {
+    Children.forEach(children, child => {
+      if (!isValidElement<MatrixRow>(child)) return;
+      if (child.props.row?.id === 'GitHub' && child.props.control) {
+        for (const site of targets.slice(0, 2)) {
+          const toggle = child.props.control(child.props.row, site).props.children.props;
+          const input = { checked: !toggle.checked };
+          toggle.onChange({ target: input, currentTarget: input });
+          input.checked = toggle.checked;
+        }
+      }
+      visit(child.props.children);
+    });
+  }
+  visit(view);
+  await settlePromises();
+  assert.deepEqual(requests, [
+    { serverId: 'GitHub', targetId: 'default', enabled: false },
+    { serverId: 'GitHub', targetId: 'work', enabled: true },
+  ]);
+});
+
 test('platform focus leaves missing entries searchable, only explicit active filter removes them', () => {
   const rows = rowsFor(mcp);
   assert.equal(rows[0].platformCount, 2);
@@ -127,6 +180,39 @@ test('enabling in a batch never replaces a configured target or needs an unrelat
   const overwrite = buildPlan([rows[0]], [targets[0]], new Map([['GitHub', 'work']]), true);
   assert.equal(overwrite.overwrites, 1);
   assert.equal(overwrite.mcp[0].enableOnly, false);
+});
+
+test('skill order keeps the built-in pinned, counts platforms once per client and keeps filters usable', () => {
+  const entry = (skillId: string, ids: string[]) => ({
+    skillId, name: skillId, description: '', isBuiltin: skillId === 'cockpit-local', inLibrary: true,
+    canonicalSourceTargetId: COCKPIT_LIBRARY_SOURCE, hasVariantConflict: skillId === 'z',
+    placements: ids.map(targetId => ({
+      targetId, isSharedLink: false, disabled: false, fileCount: 1, skillPath: 'x', contentHash: 'a', matchesCanonical: true,
+    })),
+  });
+  const data: SkillsSnapshot = {
+    targets, warnings: [], entries: [
+      entry('z', ['work', 'Claude']), entry('b', ['default', 'work', 'test']),
+      entry('a', []), entry('cockpit-local', []),
+    ],
+  };
+  const ids = (rows: Row[]) => rows.map(row => row.id);
+  assert.deepEqual(ids(rowsFor(data)), ['cockpit-local', 'a', 'b', 'z']);
+  assert.deepEqual(ids(rowsFor(data, 'installed')), ['cockpit-local', 'b', 'z', 'a']);
+  const byCount = rowsFor(data, 'platforms');
+  assert.deepEqual(ids(byCount), ['cockpit-local', 'z', 'b', 'a']);
+  assert.deepEqual(ids(filterRows(byCount, '', true, [targets[1]])), ['z']);
+  const sources = [target('cache', 'plugin_cache'), target('shared', 'agents'), target('system', 'codex_system')];
+  const inventory = {
+    ...data,
+    targets: [...targets, ...sources],
+    entries: [...data.entries, entry('archive', sources.map(t => t.targetId))],
+  };
+  const ranked = rowsFor(inventory, 'installed');
+  assert.deepEqual(ids(ranked), ['cockpit-local', 'b', 'z', 'a', 'archive']);
+  assert.deepEqual(ids(ranked.filter(r => r.activeCount > 0)), ['b', 'z']);
+  assert.equal(ranked.find(r => r.id === 'b')?.platformCount, 1);
+  assert.deepEqual(ids(filterRows(ranked, 'archive', false, [sources[0]])), ['archive']);
 });
 
 test('shared skills group once for installation and show all affected names', () => {
@@ -296,4 +382,19 @@ test('reload skips untouched and failed writes, expanding shared profiles and ag
     targets: [target('agents', 'agents'), ...shared.map(t => ({...t, readsAgentSkills: true})), target('elsewhere')],
   };
   assert.deepEqual([...changedClients('skills', agent).keys()], ids);
+});
+
+test('narrow extension matrices keep the distinguishing end of names and leave room for controls', () => {
+  assert.equal(matrixColumnLimit(760, false), 3);
+  assert.equal(matrixColumnLimit(340, true), 1);
+  assert.equal(matrixColumnLimit(1210, false), 8);
+  const names = ['artifact-template-create', 'artifact-template-extract', '工作空间📚模板批量导入到当前账号'];
+  const parts = names.map(splitMatrixTitle);
+  assert.notEqual(parts[0][1], parts[1][1]);
+  parts.forEach(([start, end], index) => {
+    assert.equal(start + end, names[index]);
+    assert.ok(end && start);
+    assert.doesNotMatch(start, /[\uD800-\uDBFF]$/);
+  });
+  assert.deepEqual(splitMatrixTitle('short'), ['short', '']);
 });

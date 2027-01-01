@@ -16,7 +16,7 @@ export type CodexLocalAccessImageGenerationPolicy =
   | "disabled";
 
 export const CODEX_CAPABILITY_IDS = [
-  'function', 'custom', 'namespace', 'tool_search_client', 'tool_search', 'web_search',
+  'function', 'custom', 'namespace', 'tool_search_client', 'responses_tool_search', 'code_mode_only', 'tool_search', 'web_search',
   'image_generation', 'file_search', 'code_interpreter', 'computer_use', 'mcp',
   'programmatic_tool_calling', 'image_input', 'file_input', 'audio_input', 'video_input', 'compact',
 ] as const;
@@ -324,6 +324,7 @@ export interface CodexLocalAccessUsageTrendPoint {
 }
 
 export interface CodexLocalAccessAccountWindowQuery {
+  sampleAt?: number | null;
   accountId: string;
   windowKey: string;
   startAt: number;
@@ -331,6 +332,7 @@ export interface CodexLocalAccessAccountWindowQuery {
 }
 
 export interface CodexLocalAccessAccountWindowStats {
+  sampleCostUsd?: number | null;
   accountId: string;
   windowKey: string;
   requestCount: number;
@@ -709,9 +711,43 @@ export interface CodexServiceMemberAccess {
   paused: boolean;
 }
 
+export interface WorkbuddyCliCredits {
+  /** Changes on queue, identity and freshness transitions, not only successful billing requests. */
+  revision?: number;
+  queued?: boolean;
+  remaining: number | null;
+  expiring24h: number | null;
+  nextExpiryAt: number | null;
+  updatedAt: number | null;
+  stale: boolean;
+  refreshing: boolean;
+  error: string | null;
+}
+
+export interface WorkbuddyCliMember {
+  memberId: string;
+  inPool: boolean;
+  setupError: string | null;
+  credits?: WorkbuddyCliCredits | null;
+}
+
+export interface WorkbuddyCliCreditRow {
+  memberId: string;
+  credits: WorkbuddyCliCredits;
+}
+
 export interface CodexLocalAccessState {
   projectStateDeferred?: boolean;
   terminalLaunchError?: string;
+  /** Present only when this build routes WorkBuddy through a standalone CLI. */
+  workbuddyCli?: {
+    memberId: string | null;
+    inPool: boolean;
+    version: string | null;
+    setupError: string | null;
+    /** In the same order as the local CLI sign-in entries. */
+    members?: WorkbuddyCliMember[];
+  } | null;
   collection: CodexLocalAccessCollection | null;
   /** Logical source identity is separate from the credential endpoint. */
   serviceMembers?: CodexServiceMemberAccess[];

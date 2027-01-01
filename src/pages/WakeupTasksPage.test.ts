@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { WakeupTaskGrid } from '../components/workspace/features/WakeupTaskGrid';
 import { Children, isValidElement, type ReactNode } from 'react';
 import { loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import type { AntigravityWakeupState, ScheduleConfig } from '../services/antigravityWakeupStateService';
@@ -13,6 +14,10 @@ const selectedAccounts = ['ORIGINAL@example.invalid', 'removed@example.invalid']
 function find(node: unknown, predicate: (props: Record<string, unknown>) => boolean): Record<string, any> | undefined {
   if (!isValidElement<{ children?: ReactNode }>(node)) return undefined;
   if (predicate(node.props)) return node.props;
+  if (node.type === WakeupTaskGrid) {
+    const { items, children } = node.props as unknown as { items: unknown[]; children: (item: unknown) => ReactNode };
+    return items.map(item => find(children(item), predicate)).find(Boolean);
+  }
   return Children.toArray(node.props.children).map((child) => find(child, predicate)).find(Boolean);
 }
 
@@ -39,12 +44,18 @@ test('wakeup rules keep explicit targets across loading, refresh, and an unrelat
     '../components/DiagnosticDialog': { DiagnosticDialog: 'diagnostic-dialog' },
     '../components/antigravity/AntigravityErrorDialog': { AntigravityErrorActions: 'error-actions' },
     '../components/ResponsiveDisclosure': {},
+    '../components/DialogSectionNav': {},
+    '../components/workspace/features/WakeupTaskGrid': { WakeupTaskGrid },
     '../components/SingleSelectDropdown': {},
     '../components/MultiSelectFilterDropdown': {},
     '../components/ModalErrorMessage': { useModalErrorState: () => ({ clear: noop, report: noop }) },
     '../components/OverviewTabsHeader': {},
     '../hooks/useLocalHistory': { useLocalHistory: () => ({ records: [], refresh: noop, cleared: noop }) },
-    '../hooks/useEscClose': { useEscClose: noop },
+    '../hooks/useEscClose': { useEscCloseTopmost: noop },
+    '../hooks/useModalFocusTrap': { useModalFocusTrap: noop },
+    '../components/codex/useWakeupTaskValidation': { useWakeupTaskValidation: () => ({
+      dialog: { current: null }, clear: noop, report: noop, invalid: () => false, message: noop, description: noop,
+    }) },
     '../hooks/useAntigravityRuntimeTarget': { useAntigravityRuntimeTarget: () => 'ide' },
     '../stores/useAccountStore': {
       useAccountStore: () => ({ accounts, currentAccountsByTarget: {}, fetchAccounts: noop, fetchCurrentAccount: noop }),

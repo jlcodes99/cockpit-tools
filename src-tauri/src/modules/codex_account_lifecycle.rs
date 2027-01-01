@@ -30,7 +30,7 @@ fn persist_codex_account_profile(
     let mut current =
         load_account(&account.id).ok_or_else(|| "CODEX_STALE_ACCOUNT".to_string())?;
     if merge_codex_account_profile(&mut current, account, name, structure, remote_id) {
-        save_account_with_tombstone_guard(&current)?;
+        save_account_after_workspace_update(&mut current, account.account_id.as_deref())?;
     }
     Ok(current)
 }
@@ -216,6 +216,8 @@ pub fn upsert_api_key_account(
     account_name: Option<String>,
     api_model_context_windows: Option<HashMap<String, i64>>,
     api_auth_scheme: Option<String>,
+    api_responses_tools: Option<String>,
+    api_model_audio_support: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<CodexAccount, String> {
     let (api_key, api_base_url) = validate_api_key_credentials(&api_key, api_base_url.as_deref())?;
     let provider_config = resolve_api_provider_config(
@@ -250,6 +252,8 @@ pub fn upsert_api_key_account(
             api_vision_routing_model.clone(),
             api_model_context_windows.clone(),
             api_auth_scheme.clone(),
+            api_responses_tools.clone(),
+            api_model_audio_support,
         );
         if acc.email.trim().is_empty() {
             acc.email = build_api_key_email(&api_key);
@@ -275,10 +279,13 @@ pub fn upsert_api_key_account(
         acc.api_sync_model_catalog_to_codex = api_sync_model_catalog_to_codex.unwrap_or(false);
         acc.api_wire_api = normalize_api_wire_api(api_wire_api.clone());
         acc.api_auth_scheme = api_auth_scheme.clone();
+        acc.api_responses_tools = normalize_responses_tools(api_responses_tools);
         acc.api_supports_websockets = api_supports_websockets;
         let _ = normalize_api_key_websocket_capability(&mut acc);
         acc.api_supports_vision = api_supports_vision;
-        acc.api_model_vision_support = normalize_api_model_vision_support(api_model_vision_support);
+        acc.api_model_vision_support = normalize_api_model_input_support(api_model_vision_support);
+        acc.api_model_audio_support =
+            normalize_api_model_input_support(api_model_audio_support.unwrap_or_default());
         acc.api_vision_routing_model = normalize_optional_value(api_vision_routing_model);
         acc
     };
@@ -404,6 +411,10 @@ fn oauth_reauth_matches_user_and_workspace(
         && organization_matches
 }
 
+#[cfg(test)]
+#[path = "codex_reauth_workspace_tests.rs"]
+mod reauth_workspace_tests;
+
 fn resolve_reauth_target_account_id(
     target_account_id: Option<&str>,
     email: &str,
@@ -460,6 +471,15 @@ fn resolve_reauth_target_account_id(
     // 历史混合记录保留原文件及引用；本次授权回到 OAuth 身份域独立保存。
     if !is_oauth_identity_candidate(&target) {
         return Ok(None);
+    }
+    let merging = generated_id != target_id && generated_id != target.id
+        && index_accounts.iter().any(|row| row.id == generated_id);
+    reauth_identity::verify(&target, user_id, account_id, organization_id, merging)?;
+    if merging {
+        let duplicate = load_account_checked(generated_id)?
+            .filter(is_oauth_identity_candidate)
+            .ok_or(reauth_identity::MISMATCH)?;
+        reauth_identity::verify(&duplicate, user_id, account_id, organization_id, true)?;
     }
     let id = if target.id.trim().is_empty() {
         target_id
@@ -564,7 +584,8 @@ fn upsert_account_with_hints_and_reauth_target(
         acc.user_id = user_id;
         acc.plan_type = plan_type.clone();
         acc.subscription_active_until = subscription_active_until.clone();
-        acc.account_id = account_id.clone();
+        let previous_workspace = std::mem::replace(&mut acc.account_id, account_id.clone());
+        discard_previous_workspace_quota(&mut acc, previous_workspace.as_deref());
         acc.organization_id = organization_id.clone();
         acc.update_last_used();
         acc
@@ -610,7 +631,12 @@ fn upsert_account_with_hints_and_reauth_target(
     // 远端 API 鉴权拒绝描述的是旧 access_token。OAuth 已换入新凭据后继续
     // 保留它，会让 sidecar 账号池错误地把新凭据当成仍被远端拒绝。
     // 普通额度、限流和网络错误仍由额度状态独立保留和刷新。
-    if account_has_remote_api_auth_rejection(&account) {
+    if account_has_remote_api_auth_rejection(&account)
+        || (account_has_refresh_token(&account)
+            && account.quota_error.as_ref().is_some_and(|error| {
+                is_missing_refresh_token_reason(&error.message)
+            }))
+    {
         account.quota_error = None;
     }
 
@@ -725,7 +751,6 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
         .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
 
     let mut index = load_account_index_checked()?;
-    let accounts_dir = get_accounts_dir();
     // Stage every recoverable snapshot before deleting any account. A failed
     // read/encryption/write leaves the original account available.
     let mut generations = HashMap::new();
@@ -752,34 +777,11 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
             String::new(),
         )?;
     }
-    let mut missing_detail_ids = HashSet::new();
-    index.accounts.retain(|account| {
-        if remove_ids.contains(&account.id) {
-            return false;
-        }
-        if !accounts_dir.join(format!("{}.json", account.id)).exists() {
-            missing_detail_ids.insert(account.id.clone());
-            return false;
-        }
-        true
-    });
-    if !missing_detail_ids.is_empty() {
-        logger::log_warn(&format!(
-            "[Codex Account] 删除账号时清理缺失详情文件的孤儿索引: {}",
-            missing_detail_ids
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
+    index.accounts.retain(|row| !remove_ids.contains(&row.id));
     if index
         .current_account_id
         .as_ref()
-        .map(|current_id| {
-            remove_ids.contains(current_id) || missing_detail_ids.contains(current_id)
-        })
-        .unwrap_or(false)
+        .is_some_and(|id| remove_ids.contains(id))
     {
         index.current_account_id = None;
     }
@@ -799,6 +801,7 @@ pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
     for id in &deleted_account_ids {
         crate::modules::codex_device_restrictions::retire_account(id);
     }
+    crate::modules::codex_pelican::monitor::retire_accounts(deleted_account_ids.clone());
     // 账号删除后，引用它的混合模型路由必须自动关闭（渠道配置保留），
     // 否则后台监控会反复尝试恢复失败的网关，并弹出与删除账号无关的报错。
     match crate::modules::codex_instance::disable_model_routing_for_deleted_accounts(

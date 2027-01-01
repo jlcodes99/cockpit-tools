@@ -13,6 +13,7 @@ export interface Account {
     quota?: QuotaData;
     quota_error?: QuotaErrorInfo;
     agy_quota_check?: AgyQuotaCheck;
+    direct_quota?: boolean;
     disabled?: boolean;
     disabled_reason?: string;
     disabled_at?: number;

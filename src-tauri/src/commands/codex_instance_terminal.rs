@@ -19,6 +19,7 @@ fn escape_applescript(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
+        .replace('\r', "\\r")
         .replace('\n', "\\n")
 }
 
@@ -155,39 +156,57 @@ fn build_windows_codex_terminal_launch_plan_with_availability(
     let (program, args, terminal_name) = if normalized == "pwsh" {
         (
             "pwsh",
-            vec!["-NoExit", "-Command", command],
+            vec![
+                "-NoExit".to_string(),
+                "-Command".to_string(),
+                command.to_string(),
+            ],
             "PowerShell Core",
         )
     } else if normalized == "powershell" {
         (
             "powershell",
-            vec!["-NoExit", "-Command", command],
+            vec![
+                "-NoExit".to_string(),
+                "-Command".to_string(),
+                command.to_string(),
+            ],
             "PowerShell",
         )
     } else if normalized == "cmd" {
+        let encoded = encode_powershell_command(command);
         (
             "cmd",
             vec![
-                "/C",
-                "start",
-                "",
-                "powershell",
-                "-NoExit",
-                "-Command",
-                command,
+                "/C".to_string(),
+                "start".to_string(),
+                "".to_string(),
+                "powershell".to_string(),
+                "-NoExit".to_string(),
+                "-EncodedCommand".to_string(),
+                encoded,
             ],
             "Command Prompt",
         )
     } else if use_windows_terminal {
         (
             "wt",
-            vec!["powershell", "-NoExit", "-Command", command],
+            vec![
+                "powershell".to_string(),
+                "-NoExit".to_string(),
+                "-Command".to_string(),
+                command.to_string(),
+            ],
             "Windows Terminal",
         )
     } else {
         (
             "powershell",
-            vec!["-NoExit", "-Command", command],
+            vec![
+                "-NoExit".to_string(),
+                "-Command".to_string(),
+                command.to_string(),
+            ],
             "PowerShell",
         )
     };
@@ -198,7 +217,6 @@ fn build_windows_codex_terminal_launch_plan_with_availability(
     } else {
         program.to_string()
     };
-    let args = args.into_iter().map(str::to_string).collect::<Vec<_>>();
 
     CodexTerminalLaunchPlan {
         display_command: format_terminal_display_command(&program, &args),
@@ -284,10 +302,10 @@ fn build_macos_codex_terminal_launch_plan(
 }
 
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
-fn build_linux_codex_terminal_launch_plan(
-    command: &str,
+pub(crate) fn resolve_linux_terminal_launch(
     terminal: &str,
-) -> CodexTerminalLaunchPlan {
+    shell_command: &str,
+) -> (String, Vec<String>) {
     let normalized = terminal.trim();
     let use_system_terminal = normalized.is_empty() || normalized.eq_ignore_ascii_case("system");
     let program = if use_system_terminal {
@@ -295,25 +313,54 @@ fn build_linux_codex_terminal_launch_plan(
     } else {
         normalized
     };
-    let shell_command = format!("{}; exec bash", command);
     let args = match program {
-        "gnome-terminal" => vec!["--", "bash", "-lc", shell_command.as_str()],
-        "kitty" => vec!["bash", "-lc", shell_command.as_str()],
-        "xfce4-terminal" => vec!["-x", "bash", "-lc", shell_command.as_str()],
-        _ => vec!["-e", "bash", "-lc", shell_command.as_str()],
+        "gnome-terminal" => vec!["--", "bash", "-lc", shell_command],
+        "kitty" => vec!["bash", "-lc", shell_command],
+        "xfce4-terminal" => vec!["-x", "bash", "-lc", shell_command],
+        _ => vec!["-e", "bash", "-lc", shell_command],
     };
-    let args = args.into_iter().map(str::to_string).collect::<Vec<_>>();
+    (
+        program.to_string(),
+        args.into_iter().map(str::to_string).collect(),
+    )
+}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+fn build_linux_codex_terminal_launch_plan(
+    command: &str,
+    terminal: &str,
+) -> CodexTerminalLaunchPlan {
+    let normalized = terminal.trim();
+    let use_system_terminal = normalized.is_empty() || normalized.eq_ignore_ascii_case("system");
+    let shell_command = format!("{}; exec bash", command);
+    let (program, args) = resolve_linux_terminal_launch(terminal, &shell_command);
     let terminal_name = if use_system_terminal {
-        "系统终端"
+        "系统终端".to_string()
     } else {
-        program
+        program.clone()
     };
 
     CodexTerminalLaunchPlan {
-        program: program.to_string(),
-        display_command: format_terminal_display_command(program, &args),
+        display_command: format_terminal_display_command(&program, &args),
+        program,
         args,
-        terminal_name: terminal_name.to_string(),
+        terminal_name,
+    }
+}
+
+#[cfg(test)]
+mod terminal_escaping_tests {
+    use super::{escape_applescript, resolve_linux_terminal_launch};
+
+    #[test]
+    fn escapes_cr_in_applescript_and_preserves_custom_linux_terminals() {
+        assert_eq!(escape_applescript("a\rb\nc\"d\\e"), r#"a\rb\nc\"d\\e"#);
+        let (prog, args) = resolve_linux_terminal_launch("gnome-terminal", "echo hi; exec bash");
+        assert_eq!(prog, "gnome-terminal");
+        assert_eq!(args[0], "--");
+        let (custom, custom_args) = resolve_linux_terminal_launch("my-term", "echo hi; exec bash");
+        assert_eq!(custom, "my-term");
+        assert_eq!(custom_args[0], "-e");
     }
 }
 
@@ -427,10 +474,39 @@ pub(super) fn execute_codex_terminal_command(
     Err("Codex CLI 终端执行仅支持 macOS、Windows 和 Linux".to_string())
 }
 
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn powershell_quote(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len() + 2);
+    escaped.push('\'');
+    for ch in value.chars() {
+        escaped.push(ch);
+        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            escaped.push(ch);
+        }
+    }
+    escaped.push('\'');
+    escaped
+}
+
+#[cfg(test)]
+#[test]
+fn powershell_quotes_keep_unicode_paths_and_embedded_quotes_literal() {
+    assert_eq!(powershell_quote("目录/O’Neil's"), "'目录/O’’Neil''s'");
+}
+
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) fn encode_powershell_command(command: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    STANDARD.encode(
+        command
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    )
+}
+
 #[cfg(target_os = "windows")]
 pub(super) fn powershell_cli_script(setup: &[String], binary: &str, script: &str) -> String {
-    use super::powershell_quote;
-    use base64::{engine::general_purpose::STANDARD, Engine};
     use std::path::Path;
     let mut commands = setup.to_vec();
     if let Some(dir) = Path::new(binary).parent().filter(|dir| dir.is_absolute()) {
@@ -440,12 +516,61 @@ pub(super) fn powershell_cli_script(setup: &[String], binary: &str, script: &str
         ));
     }
     commands.push(script.to_owned());
-    let encoded = STANDARD.encode(
-        commands
-            .join("\n")
-            .encode_utf16()
-            .flat_map(u16::to_le_bytes)
-            .collect::<Vec<_>>(),
-    );
+    let encoded = encode_powershell_command(&commands.join("\n"));
     format!("powershell -NoProfile -EncodedCommand {encoded}")
+}
+
+#[cfg(test)]
+mod windows_terminal_encoding_tests {
+    use super::{
+        build_windows_codex_terminal_launch_plan_with_availability, encode_powershell_command,
+    };
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    fn decode_utf16le_base64(encoded: &str) -> String {
+        let bytes = STANDARD.decode(encoded).unwrap();
+        let units = bytes
+            .chunks_exact(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect::<Vec<_>>();
+        String::from_utf16(&units).unwrap()
+    }
+
+    #[test]
+    fn encodes_cmd_launch_preserving_unicode_and_keeps_terminal_choices() {
+        let command = "cd 'C:\\软件\\O''Brien\\user'; echo 'ok'";
+        let cmd_plan =
+            build_windows_codex_terminal_launch_plan_with_availability(command, "cmd", false);
+        assert_eq!(cmd_plan.program, "cmd");
+        let idx = cmd_plan
+            .args
+            .iter()
+            .position(|arg| arg == "-EncodedCommand")
+            .expect("cmd plan should use -EncodedCommand");
+        assert_eq!(decode_utf16le_base64(&cmd_plan.args[idx + 1]), command);
+        assert_eq!(
+            encode_powershell_command(command),
+            cmd_plan.args[idx + 1]
+        );
+
+        let pwsh_plan =
+            build_windows_codex_terminal_launch_plan_with_availability(command, "pwsh", false);
+        assert_eq!(pwsh_plan.terminal_name, "PowerShell Core");
+        assert!(pwsh_plan.args.contains(&"-Command".to_string()));
+
+        let ps_plan = build_windows_codex_terminal_launch_plan_with_availability(
+            command,
+            "powershell",
+            false,
+        );
+        assert_eq!(ps_plan.program, "powershell");
+
+        let wt_plan =
+            build_windows_codex_terminal_launch_plan_with_availability(command, "wt", true);
+        assert_eq!(wt_plan.program, "wt");
+
+        let sys_wt_plan =
+            build_windows_codex_terminal_launch_plan_with_availability(command, "system", true);
+        assert_eq!(sys_wt_plan.program, "wt");
+    }
 }

@@ -6,6 +6,10 @@ import {
 } from '../utils/durableUiSettings';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+export function paginationLayoutKey(key: PageSizeSettingKey): PageSizeSettingKey {
+  return key.replace(/^agtools\./, 'agtools.v2_') as PageSizeSettingKey;
+}
+
 const DEFAULT_PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 const DEFAULT_PAGE_SIZE = DEFAULT_PAGE_SIZE_OPTIONS[0];
 
@@ -104,10 +108,11 @@ export function buildPaginatedGroups<TItem extends { id: string }>(
 
 export function usePagination<TItem>({
   items,
-  storageKey,
+  storageKey: originalKey,
   pageSizeOptions,
   defaultPageSize,
 }: UsePaginationOptions<TItem>): UsePaginationReturn<TItem> {
+  const storageKey = paginationLayoutKey(originalKey);
   const resolvedPageSizeOptions = useMemo(
     () => normalizePageSizeOptions(pageSizeOptions),
     [pageSizeOptions],

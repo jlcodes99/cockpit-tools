@@ -231,16 +231,25 @@ export function PelicanResults({ batch, mask }: { batch: CodexPelicanBatch; mask
       )}
       <div className={fingerprintBatch ? 'pelican-fp-grid' : 'pelican-canvas-table'} aria-label={t('pelican.results')}>
         {batch.items.map((item) => {
-          const account = accountsById.get(item.accountId);
+          const account = item.provider ? undefined : accountsById.get(item.accountId);
           const email = item.accountEmail && item.accountEmail !== item.accountId
             ? item.accountEmail : account?.email || item.accountId;
           const context = item.provider ? [] : pelicanAccountContext(account, item.accountId, email).map(mask);
           const label = [mask(email), ...context].join(' · ');
+          const identity = <>
+            <span className="pelican-account-email">{mask(email)}</span>
+            {context.length > 0 && <small className="pelican-account-context">{context.join(' · ')}</small>}
+          </>;
           return <article className={`pelican-account-tile${fingerprintBatch ? ' pelican-fp-tile' : ''}`} key={item.id}>
-            <h3><span className="pelican-result-identity" title={label}>
-              <span className="pelican-account-email">{mask(email)}</span>
-              {context.length > 0 && <small className="pelican-account-context">{context.join(' · ')}</small>}
-            </span>{account && <span className="pelican-account-plan"><PelicanPlanBadge account={account} /></span>}</h3>
+            <h3>{account ? (
+              <button type="button" className="pelican-result-identity pelican-open-account"
+                title={`${t('accounts.actions.viewDetails')} · ${label}`}
+                aria-label={`${t('accounts.actions.viewDetails')} · ${label}`}
+                onClick={() => useCodexPelicanStore.getState().openAccountPreview(account.id)}>
+                {identity}
+              </button>
+            ) : <span className="pelican-result-identity" title={label}>{identity}</span>}
+            {account && <span className="pelican-account-plan"><PelicanPlanBadge account={account} /></span>}</h3>
             {item.provider && <div className="pelican-provider-attribution"><span>{t('codex.modelProviders.selectSavedApiKey')}: {mask(item.provider.apiKeyName || item.provider.apiKeyId)}</span><span>{item.provider.model}</span></div>}
             {fingerprintBatch
               ? <PelicanFingerprintCard batch={batch} item={item} label={label} mask={mask} />

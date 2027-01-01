@@ -44,7 +44,7 @@ pub(super) struct ReplayOwner {
     thread: Option<String>,
 }
 impl ReplayOwner {
-    fn from_prepared(prepared: &Prepared) -> Self {
+    pub(super) fn from_prepared(prepared: &Prepared) -> Self {
         Self {
             account: prepared.route.continuity_id().to_owned(),
             owner: prepared.route.owner_id.clone(),
@@ -214,6 +214,11 @@ impl History {
         let mut full = body.clone();
         full["input"] = Value::Array(input);
         full.as_object_mut().unwrap().remove("previous_response_id");
+        for (key, value) in &checkpoint.parameters {
+            if full.get(key).is_none() {
+                full[key.as_str()] = rebuild::inherited_parameter(key, value.clone());
+            }
+        }
         Ok(Some(full))
     }
 
@@ -221,18 +226,7 @@ impl History {
         &self,
         prepared: &Prepared,
     ) -> Result<Option<Value>, ServiceError> {
-        let Some(checkpoint) = &self.checkpoint else {
-            return Ok(None);
-        };
-        let Some(mut body) = self.completed_replay(prepared, prepared.replay_body())? else {
-            return Ok(None);
-        };
-        for (key, value) in &checkpoint.parameters {
-            if body.get(key).is_none() {
-                body[key.as_str()] = rebuild::inherited_parameter(key, value.clone());
-            }
-        }
-        Ok(Some(body))
+        self.completed_replay(prepared, prepared.replay_body())
     }
 
     pub fn resolve_prewarm(&mut self, mut body: Value) -> Result<Value, ServiceError> {

@@ -1,7 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listenSafely } from './tauriEventListener';
-import { isWindowsRuntime } from './windowsOperationError';
+import { isMacOSRuntime, isWindowsRuntime } from './windowsOperationError';
 
 const VISIBILITY_EVENT = 'main-window-content-visibility';
 const listeners = new Set<() => void>();
@@ -15,11 +15,25 @@ export function isMainWindowContentVisible(): boolean {
 function watchVisibility() {
   let disposed = false;
   let unlisten: (() => void) | undefined;
-  const nativeWindow = isTauri() && isWindowsRuntime() ? getCurrentWindow() : undefined;
+  const nativeWindow =
+    isTauri() && (isWindowsRuntime() || isMacOSRuntime()) ? getCurrentWindow() : undefined;
   const useNativeVisibility = nativeWindow?.label === 'main';
-  // Wait for the HWND state before starting UI-only work in a hidden window.
+  // Wait for the native window state before starting UI-only work in a hidden window.
   nativeVisible = !useNativeVisibility;
   let visible = isMainWindowContentVisible();
+  const RETRY_DELAYS_MS = [500, 1_500, 4_500];
+  let receivedNativeEvent = false;
+  let connectingNative = false;
+  let needsNativeRetry = false;
+  let retryAttempts = 0;
+  let retryTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+
+  function clearRetryTimer() {
+    if (retryTimer !== undefined) {
+      globalThis.clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
+  }
 
   function notifyIfChanged() {
     const next = isMainWindowContentVisible();
@@ -28,34 +42,82 @@ function watchVisibility() {
     for (const listener of listeners) listener();
   }
 
-  document.addEventListener('visibilitychange', notifyIfChanged);
-  if (useNativeVisibility) {
-    let receivedNativeEvent = false;
-    void listenSafely<boolean>(VISIBILITY_EVENT, ({ payload }) => {
-      if (disposed) return;
-      receivedNativeEvent = true;
-      nativeVisible = payload;
-      notifyIfChanged();
-    }, { target: { kind: 'WebviewWindow', label: 'main' } }).then(async (cleanup) => {
-      if (disposed) {
-        cleanup();
-        return;
-      }
-      unlisten = cleanup;
-      const [shown, minimized] = await Promise.all([nativeWindow.isVisible(), nativeWindow.isMinimized()]);
-      if (disposed || receivedNativeEvent) return;
-      nativeVisible = shown && !minimized;
-      notifyIfChanged();
-    }).catch(() => {
-      if (disposed || receivedNativeEvent) return;
-      nativeVisible = true;
-      notifyIfChanged();
-    });
+  async function refreshNativeSnapshot() {
+    if (!nativeWindow || disposed || receivedNativeEvent) return;
+    const [shown, minimized] = await Promise.all([nativeWindow.isVisible(), nativeWindow.isMinimized()]);
+    if (disposed || receivedNativeEvent) return;
+    nativeVisible = shown && !minimized;
+    notifyIfChanged();
   }
+
+  function scheduleNativeRetry() {
+    if (disposed || receivedNativeEvent || retryTimer !== undefined || retryAttempts >= RETRY_DELAYS_MS.length) {
+      return;
+    }
+    const delay = RETRY_DELAYS_MS[retryAttempts++];
+    retryTimer = globalThis.setTimeout(() => {
+      retryTimer = undefined;
+      if (!disposed && !receivedNativeEvent && needsNativeRetry) {
+        connectNativeVisibility();
+      }
+    }, delay);
+  }
+
+  function connectNativeVisibility() {
+    if (!useNativeVisibility || !nativeWindow || disposed || connectingNative) {
+      return;
+    }
+    clearRetryTimer();
+    connectingNative = true;
+    needsNativeRetry = false;
+    const attach = unlisten
+      ? Promise.resolve()
+      : listenSafely<boolean>(VISIBILITY_EVENT, ({ payload }) => {
+          if (disposed) return;
+          receivedNativeEvent = true;
+          needsNativeRetry = false;
+          clearRetryTimer();
+          nativeVisible = payload;
+          notifyIfChanged();
+        }, { target: { kind: 'WebviewWindow', label: 'main' } }).then((cleanup) => {
+          if (disposed) {
+            cleanup();
+            return;
+          }
+          unlisten = cleanup;
+        });
+    void attach
+      .then(() => refreshNativeSnapshot())
+      .then(() => {
+        connectingNative = false;
+        retryAttempts = 0;
+      })
+      .catch(() => {
+        connectingNative = false;
+        if (disposed) return;
+        needsNativeRetry = true;
+        if (!receivedNativeEvent) {
+          nativeVisible = true;
+          notifyIfChanged();
+          scheduleNativeRetry();
+        }
+      });
+  }
+
+  function handleDocumentVisibilityChange() {
+    if (needsNativeRetry) {
+      connectNativeVisibility();
+    }
+    notifyIfChanged();
+  }
+
+  document.addEventListener('visibilitychange', handleDocumentVisibilityChange);
+  connectNativeVisibility();
 
   return () => {
     disposed = true;
-    document.removeEventListener('visibilitychange', notifyIfChanged);
+    clearRetryTimer();
+    document.removeEventListener('visibilitychange', handleDocumentVisibilityChange);
     unlisten?.();
     nativeVisible = true;
   };

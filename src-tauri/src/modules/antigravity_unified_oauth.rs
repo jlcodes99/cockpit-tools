@@ -25,12 +25,35 @@ pub(crate) const UNIFIED_LOGIN_MIN_VERSION: (u32, u32, u32) = (1, 5, 28);
 const OUTPUT_LIMIT: u64 = 256 * 1024;
 const AUTH_URL_PREFIX: &str = "https://accounts.google.com/o/oauth2/auth";
 
-pub(crate) struct UnifiedOAuthResult {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum LoginMode {
+    #[default]
+    Unified,
+    Legacy,
+}
+
+impl LoginMode {
+    pub(crate) fn for_token(token: &TokenData) -> Self {
+        if token.is_unified_oauth() { Self::Unified } else { Self::Legacy }
+    }
+
+    pub(crate) fn env_value(self) -> &'static str {
+        if self == Self::Unified { "1" } else { "0" }
+    }
+
+    pub(crate) fn configure(self, command: &mut Command) {
+        command.env("AGY_UNIFIED_LOGIN", self.env_value());
+    }
+}
+
+pub(crate) struct OAuthResult {
     pub(crate) token: TokenData,
     pub(crate) email: String,
 }
 
-pub(crate) struct UnifiedOAuthSession {
+pub(crate) struct OAuthSession {
+    mode: LoginMode,
     pub(crate) auth_url: String,
     binary: PathBuf,
     proxy: Option<Vec<(String, String)>>,
@@ -39,7 +62,7 @@ pub(crate) struct UnifiedOAuthSession {
     stderr: tokio::task::JoinHandle<io::Result<Vec<u8>>>,
 }
 
-impl Drop for UnifiedOAuthSession {
+impl Drop for OAuthSession {
     fn drop(&mut self) {
         self.stderr.abort();
         let Some((mut child, home)) = self.process.take() else {
@@ -190,7 +213,10 @@ fn login_failure(output: &str) -> &'static str {
     }
 }
 
-pub(crate) async fn start_session(account_id: Option<&str>) -> Result<UnifiedOAuthSession, String> {
+pub(crate) async fn start_session(
+    account_id: Option<&str>,
+    mode: LoginMode,
+) -> Result<OAuthSession, String> {
     let binary = resolve_unified_cli().await?;
     // Reauthorization must use the same exit as the account's quota and switch
     // commands. A new account has no binding, so it follows the platform.
@@ -198,25 +224,28 @@ pub(crate) async fn start_session(account_id: Option<&str>) -> Result<UnifiedOAu
         Some(id) => super::antigravity_proxy::launch_proxy(id).await?,
         None => LaunchProxy::Follow,
     };
-    start_login(binary, antigravity_cli_proxy_pairs(&route)).await
+    start_login(binary, antigravity_cli_proxy_pairs(&route), mode).await
 }
 
 async fn start_login(
     binary: PathBuf,
     proxy: Option<Vec<(String, String)>>,
-) -> Result<UnifiedOAuthSession, String> {
+    mode: LoginMode,
+) -> Result<OAuthSession, String> {
     let temp_dir = tokio::task::spawn_blocking(|| create_isolated_home("cockpit-agy-login-"))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| format!("创建 agy 登录临时目录失败: {error}"))?;
     let mut command = build_isolated_agy_command(&binary, temp_dir.path(), proxy.as_deref())?;
+    mode.configure(&mut command);
     command.args(["login", "--no-browser"]);
     let mut child = antigravity_background::spawn(command, Input::Piped)
         .await
         .map_err(|error| format!("启动 agy 登录流程失败: {error}"))?;
     // Drain stderr immediately. A full diagnostic pipe must not block the URL on stdout.
     let stderr = child.stderr.take().ok_or("agy stderr")?;
-    let mut session = UnifiedOAuthSession {
+    let mut session = OAuthSession {
+        mode,
         auth_url: String::new(),
         binary,
         proxy,
@@ -406,8 +435,10 @@ async fn login_email(
     binary: &Path,
     home: &Path,
     proxy: Option<&[(String, String)]>,
+    mode: LoginMode,
 ) -> Result<String, String> {
     let mut command = build_isolated_agy_command(binary, home, proxy)?;
+    mode.configure(&mut command);
     command.args(["login", "--status"]);
     let (status, stdout, stderr) =
         super::antigravity_cli_quota::run(command, Duration::from_secs(15))
@@ -421,6 +452,15 @@ async fn login_email(
 
 pub(crate) async fn check_import_login(token: &TokenData) -> Result<String, String> {
     let binary = resolve_unified_cli().await?;
+    let proxy = antigravity_cli_proxy_pairs(&LaunchProxy::Follow);
+    verify_import_login(&binary, token, proxy.as_deref()).await
+}
+
+async fn verify_import_login(
+    binary: &Path,
+    token: &TokenData,
+    proxy: Option<&[(String, String)]>,
+) -> Result<String, String> {
     let account = crate::models::Account::new(
         String::new(),
         token.email.clone().unwrap_or_default(),
@@ -436,13 +476,12 @@ pub(crate) async fn check_import_login(token: &TokenData) -> Result<String, Stri
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    let proxy = antigravity_cli_proxy_pairs(&LaunchProxy::Follow);
-    let email = login_email(&binary, home.path(), proxy.as_deref()).await?;
+    let email = login_email(binary, home.path(), proxy, LoginMode::for_token(token)).await?;
     check_email(token.email.as_deref(), &email)?;
     Ok(email)
 }
 
-fn check_email(expected: Option<&str>, actual: &str) -> Result<(), String> {
+pub(super) fn check_email(expected: Option<&str>, actual: &str) -> Result<(), String> {
     if expected.is_some_and(|mail| !mail.trim().eq_ignore_ascii_case(actual.trim())) {
         return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
     }
@@ -450,17 +489,17 @@ fn check_email(expected: Option<&str>, actual: &str) -> Result<(), String> {
 }
 
 pub(crate) async fn submit_and_finish(
-    mut session: UnifiedOAuthSession,
+    mut session: OAuthSession,
     raw_input: &str,
-) -> Result<UnifiedOAuthResult, String> {
+) -> Result<OAuthResult, String> {
     finish_login(&mut session, raw_input, Duration::from_secs(45)).await
 }
 
 async fn finish_login(
-    session: &mut UnifiedOAuthSession,
+    session: &mut OAuthSession,
     raw_input: &str,
     timeout: Duration,
-) -> Result<UnifiedOAuthResult, String> {
+) -> Result<OAuthResult, String> {
     let input = sanitize_login_input(raw_input)?;
     let (child, temp_dir) = session.process.as_mut().ok_or("ANTIGRAVITY_OAUTH_FAILED")?;
     let mut stdin = child.stdin.take().ok_or("ANTIGRAVITY_OAUTH_FAILED")?;
@@ -515,7 +554,9 @@ async fn finish_login(
     .map_err(|error| error.to_string())?
     .map_err(|error| format!("读取 agy 登录凭据失败: {error}"))?;
     let (mut token, expected) = parse_cli_token_file(&raw, is_unified_file)?;
-    if !token.is_unified_oauth()
+    // Only accept the grant requested for this session. A legacy grant must
+    // retain its own client metadata for subsequent renewals.
+    if token.is_unified_oauth() != (session.mode == LoginMode::Unified)
         || token.access_token.is_empty()
         || token.expiry_timestamp <= chrono::Utc::now().timestamp()
     {
@@ -523,11 +564,19 @@ async fn finish_login(
     }
     // The status check belongs to the same login. Do not re-resolve another
     // installation or start a second version probe after the code was accepted.
-    let email = login_email(&session.binary, temp_dir.path(), session.proxy.as_deref()).await?;
+    let email = login_email(
+        &session.binary,
+        temp_dir.path(),
+        session.proxy.as_deref(),
+        session.mode,
+    )
+    .await?;
     check_email(expected.as_deref(), &email)?;
     token.email = Some(email.clone());
-    token.oauth_client_key = Some(UNIFIED_OAUTH_CLIENT_KEY.to_string());
-    Ok(UnifiedOAuthResult { token, email })
+    if session.mode == LoginMode::Legacy {
+        token.oauth_client_key = Some(super::oauth::DEFAULT_OAUTH_CLIENT_KEY.into());
+    }
+    Ok(OAuthResult { token, email })
 }
 
 fn validate_renewal(previous: &TokenData, next: &TokenData, now: i64) -> Result<(), String> {
@@ -672,11 +721,12 @@ impl Drop for IsolatedHomeCleanup {
 }
 
 async fn request_renewal(
+    binary: &Path,
     refresh_token: String,
-    unified: bool,
+    mode: LoginMode,
     proxy_pairs: Option<Vec<(String, String)>>,
 ) -> Result<TokenData, String> {
-    let binary = resolve_unified_cli().await?;
+    let unified = mode == LoginMode::Unified;
     // Never seed a usable access token: agy can reuse it throughout Cockpit's
     // early renewal window. Let the CLI supply the identity and the new expiry.
     let mut seed = serde_json::json!({
@@ -705,7 +755,8 @@ async fn request_renewal(
     })
     .await
     .map_err(|error| error.to_string())??;
-    let command = build_isolated_agy_command(&binary, home.path(), proxy_pairs.as_deref())?;
+    let mut command = build_isolated_agy_command(binary, home.path(), proxy_pairs.as_deref())?;
+    mode.configure(&mut command);
     let _cleanup = IsolatedHomeCleanup(Some(home));
     tokio::time::timeout(
         Duration::from_secs(20),
@@ -745,14 +796,15 @@ pub(crate) async fn refresh_saved_token(
     launch_proxy: &LaunchProxy,
 ) -> Result<TokenData, String> {
     let proxy_pairs = antigravity_cli_proxy_pairs(launch_proxy);
-    let unified = current_token.is_unified_oauth();
+    let mode = LoginMode::for_token(current_token);
     let key = super::antigravity_credential::token_fingerprint(
-        &serde_json::json!([current_token.refresh_token, unified, proxy_pairs]).to_string(),
+        &serde_json::json!([current_token.refresh_token, mode == LoginMode::Unified, proxy_pairs]).to_string(),
     );
-    let refreshed = shared_renewal(
-        key,
-        request_renewal(current_token.refresh_token.clone(), unified, proxy_pairs),
-    )
+    let refresh_token = current_token.refresh_token.clone();
+    let refreshed = shared_renewal(key, async move {
+        let binary = resolve_unified_cli().await?;
+        request_renewal(&binary, refresh_token, mode, proxy_pairs).await
+    })
     .await?;
     merge_renewal(current_token, refreshed, chrono::Utc::now().timestamp())
 }
@@ -819,8 +871,17 @@ echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"e
 "#).unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
 
-        for input in ["rejected", "ask_for_verification", "wrong", "wait", "cancel", "success"] {
-            let mut session = start_login(binary.clone(), None).await.unwrap();
+        for input in [
+            "rejected",
+            "ask_for_verification",
+            "wrong",
+            "wait",
+            "cancel",
+            "success",
+        ] {
+            let mut session = start_login(binary.clone(), None, LoginMode::Unified)
+                .await
+                .unwrap();
             let (child, home) = session.process.as_ref().unwrap();
             let home = home.path().to_owned();
             let pid = child.id().unwrap() as i32;
@@ -828,7 +889,9 @@ echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"e
                 "cancel" => drop(session),
                 "wait" => {
                     let err = finish_login(&mut session, input, Duration::from_millis(100))
-                        .await.err().unwrap();
+                        .await
+                        .err()
+                        .unwrap();
                     assert_eq!(err, "ANTIGRAVITY_OAUTH_TIMEOUT");
                     drop(session);
                 }
@@ -844,7 +907,10 @@ echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"e
                             assert!(error.contains("invalid_grant"));
                             assert!(!error.contains(input));
                         }
-                        "ask_for_verification" => assert!(error.contains("Verify account: https://accounts.google.com/verify")),
+                        "ask_for_verification" => {
+                            assert!(error
+                                .contains("Verify account: https://accounts.google.com/verify"))
+                        }
                         _ => assert_eq!(error, "ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH"),
                     }
                 }
@@ -853,11 +919,99 @@ echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"e
                 while home.exists() {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
             // Signal 0 only queries the PID. A zombie would still exist.
             assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
             assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn legacy_login_reads_only_the_selected_grant_before_any_quota_check() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agy");
+        fs::write(&binary, r#"#!/bin/sh
+set -eu
+test "$1" = login
+if [ "$2" = --status ]; then
+    test "$AGY_UNIFIED_LOGIN" = 0
+    echo "Signed in as fixture@example.invalid (Google OAuth)."
+    exit 0
+fi
+echo "https://accounts.google.com/o/oauth2/auth?state=$AGY_UNIFIED_LOGIN"
+read -r input
+mkdir -p "$GEMINI_HOME/antigravity-cli"
+echo '{"token":{"access_token":"fixture","refresh_token":"legacy-rt","expires_in":3600},"id_token_email":"fixture@example.invalid"}' > "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token"
+"#).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        let (legacy, unified) = tokio::join!(
+            start_login(binary.clone(), None, LoginMode::Legacy),
+            start_login(binary, None, LoginMode::Unified)
+        );
+        let (legacy, unified) = (legacy.unwrap(), unified.unwrap());
+        assert!(legacy.auth_url.ends_with("state=0"));
+        assert!(unified.auth_url.ends_with("state=1"));
+        let saved = submit_and_finish(legacy, "ok").await.unwrap();
+        assert_eq!(saved.email, "fixture@example.invalid");
+        assert_eq!(saved.token.refresh_token, "legacy-rt");
+        assert_eq!(
+            saved.token.oauth_client_key.as_deref(),
+            Some(crate::modules::oauth::DEFAULT_OAUTH_CLIENT_KEY)
+        );
+        assert!(!saved.token.is_unified_oauth());
+        assert_eq!(
+            submit_and_finish(unified, "wrong-mode")
+                .await
+                .err()
+                .as_deref(),
+            Some("ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE")
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn import_renews_and_checks_only_the_selected_grant() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agy");
+        fs::write(&binary, r#"#!/bin/sh
+set -eu
+cd "$GEMINI_HOME/antigravity-cli"
+case "$AGY_UNIFIED_LOGIN" in
+  0) file=antigravity-oauth-token
+     test ! -e antigravity-oauth-token-unified
+     test ! -e antigravity-oauth-token-unified-session ;;
+  1) file=antigravity-oauth-token-unified
+     test ! -e antigravity-oauth-token
+     test -f antigravity-oauth-token-unified-session ;;
+  *) exit 1 ;;
+esac
+case "$1 $2" in
+  "usage --json")
+    grep -q "sample-$AGY_UNIFIED_LOGIN" "$file"
+    printf '{"token":{"access_token":"fresh-%s","refresh_token":"rotated","expires_in":3600},"id_token_email":"fixture@example.org"}' "$AGY_UNIFIED_LOGIN" > "$file" ;;
+  "login --status")
+    grep -q "fresh-$AGY_UNIFIED_LOGIN" "$file"
+    echo "Signed in as fixture@example.org (Google OAuth)." ;;
+  *) exit 1 ;;
+esac
+"#).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        for (mode, refresh) in [(LoginMode::Legacy, "sample-0"), (LoginMode::Unified, "sample-1")] {
+            let mut token = request_renewal(&binary, refresh.into(), mode, None).await.unwrap();
+            assert_eq!(LoginMode::for_token(&token), mode);
+            assert_eq!(verify_import_login(&binary, &token, None).await.unwrap(), "fixture@example.org");
+            token.email = Some("different@example.org".into());
+            assert_eq!(
+                verify_import_login(&binary, &token, None).await.unwrap_err(),
+                "ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH"
+            );
+        }
+        assert!(request_renewal(&binary, "sample-1".into(), LoginMode::Legacy, None).await.is_err());
     }
 
     #[test]

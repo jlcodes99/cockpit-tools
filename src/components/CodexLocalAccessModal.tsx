@@ -1,3 +1,4 @@
+import { DialogSurface } from './DialogFrame';
 import { useRefreshSafeDraft } from "../hooks/useRefreshSafeDraft";
 import { useApiServiceKeyVisibility } from "./codex/CodexApiServiceFields";
 import { SwitchNoticeSelect } from "./codex/SwitchNoticeSelect";
@@ -125,7 +126,6 @@ import {
 import { useDurableUiSetting } from "../hooks/useDurableUiSetting";
 import { useCodexStatsRangeSelection } from "../hooks/useCodexStatsRangeSelection";
 import { previewDurableUiSetting } from "../utils/durableUiSettings";
-import { useEscClose } from "../hooks/useEscClose";
 import {
   buildPaginationPageSizeStorageKey,
   usePagination,
@@ -147,6 +147,7 @@ import {
   normalizeCustomRoutingPriority,
   normalizeCustomRoutingWeight,
   resolveAccountUsagePriority,
+  formatAccountPoolHealthDetail,
   summarizeAccountPoolHealth,
   summarizeQuotaPoolsByPlan,
   type AccountUsagePriority,
@@ -335,6 +336,7 @@ export function CodexLocalAccessModal({
     useState("3600");
   const [sessionAffinityTtlError, setSessionAffinityTtlError] = useState("");
   const sessionAffinityTtlErrorId = useId();
+  const [memberSettingsOpen, setMemberSettingsOpen] = useState(false);
   const sessionAffinityLabel = t("codex.apiService.routing.sessionAffinity");
   const sessionAffinityTtlLabel = t("codex.apiService.routing.sessionAffinityTtl");
   const [imageGenerationPolicies, setImageGenerationPolicies] = useState<Record<string, CodexLocalAccessImageGenerationPolicy>>({});
@@ -392,7 +394,6 @@ export function CodexLocalAccessModal({
   const [customRoutingDraft, setCustomRoutingDraft] = useState<
     Record<string, CustomRoutingDraftRule>
   >({});
-  useEscClose(isOpen, onClose);
   const [customRoutingBulkPriority, setCustomRoutingBulkPriority] =
     useState("10");
   const [customRoutingBulkWeight, setCustomRoutingBulkWeight] = useState("1");
@@ -590,6 +591,7 @@ export function CodexLocalAccessModal({
     setTagFilter([]);
     setGroupFilter([]);
     setSessionAffinityTtlError("");
+    setMemberSettingsOpen(false);
     setFailedRuntimes([]);
     setError("");
     setNotice("");
@@ -766,7 +768,7 @@ export function CodexLocalAccessModal({
 
   // Grok 平台账号：仅 OAuth(订阅) 账号可作为 API 服务上游，API Key 账号不在此处展示。
   const grokMemberCandidates = useMemo(
-    () => grokMemberAccounts?.filter((account) => !isGrokApiKeyAccount(account)) ?? [],
+    () => grokMemberAccounts?.filter((account) => !isGrokApiKeyAccount(account) && account.auth_mode !== "cursor") ?? [],
     [grokMemberAccounts],
   );
   const legacyGrokBindings = useMemo(
@@ -1451,6 +1453,7 @@ export function CodexLocalAccessModal({
         max: 86400,
         defaultValue: "请输入 {{min}} 到 {{max}} 之间的数字",
       });
+      setMemberSettingsOpen(true);
       setSessionAffinityTtlError(message);
       requestAnimationFrame(() => sessionAffinityTtlInputRef.current?.focus());
       return;
@@ -2038,7 +2041,7 @@ export function CodexLocalAccessModal({
           isMembersMode ? "" : " codex-local-access-modal-overlay-panel"
         }`}
       >
-        <div
+        <DialogSurface onDismiss={onClose} aria-labelledby="codex-local-access-title"
           className={`modal codex-local-access-modal${
             isMembersMode
               ? " codex-local-access-modal-members"
@@ -2048,7 +2051,7 @@ export function CodexLocalAccessModal({
         >
           <div className="modal-header codex-local-access-modal-header">
             <div className="codex-local-access-header-main">
-              <h2 className="group-account-picker-title">
+              <h2 id="codex-local-access-title" className="group-account-picker-title">
                 <Server size={18} />
                 <span>
                   {isMembersMode
@@ -2325,7 +2328,7 @@ export function CodexLocalAccessModal({
 
           <div className="modal-body codex-local-access-modal-body">
             {isOpen && pageActive && acpRuntimeMembers(
-              isMembersMode ? selected : collection?.accountIds ?? [], collection?.pausedAccountIds,
+              isMembersMode ? selected : collection?.accountIds ?? [], collection?.pausedAccountIds, state?.workbuddyCli,
             ).map(platform => <AcpRuntimeHelp key={platform} platform={platform}
               reported={isMembersMode && failedRuntimes.includes(platform)}
               onReady={() => setFailedRuntimes(current => current.filter(id => id !== platform))} />)}
@@ -2400,17 +2403,7 @@ export function CodexLocalAccessModal({
                             ? " has-issue"
                             : ""
                         }`}
-                        title={t("codex.localAccess.accountPoolHealth.detail", {
-                          available: accountPoolHealthSummary.available,
-                          total: accountPoolHealthSummary.total,
-                          abnormal: accountPoolHealthSummary.abnormal,
-                          cooldown: accountPoolHealthSummary.cooldown,
-                          missing: accountPoolHealthSummary.missing,
-                          authError: accountPoolHealthSummary.authError,
-                          quotaLimited: accountPoolHealthSummary.quotaLimited,
-                          defaultValue:
-                            "可用 {{available}}/{{total}}，异常 {{abnormal}}，冷却 {{cooldown}}，缺失 {{missing}}，鉴权 {{authError}}，额度 {{quotaLimited}}",
-                        })}
+                        title={formatAccountPoolHealthDetail(t, accountPoolHealthSummary)}
                         onClick={() => setHealthModalOpen(true)}
                         aria-label={t(
                           "codex.localAccess.accountPoolHealth.openDetails",
@@ -2444,6 +2437,13 @@ export function CodexLocalAccessModal({
                                 },
                               )}
                         </span>
+                        {accountPoolHealthSummary.unconfirmed > 0 && (
+                          <span className="codex-local-access-quota-pool-value">
+                            {t("codex.localAccess.accountPoolHealth.unconfirmed", {
+                              count: accountPoolHealthSummary.unconfirmed,
+                            })}
+                          </span>
+                        )}
                         {(accountPoolHealthSummary.abnormal > 0 ||
                           accountPoolHealthSummary.cooldown > 0) && (
                           <span className="codex-local-access-quota-pool-value codex-local-access-health-issue">
@@ -2892,7 +2892,7 @@ export function CodexLocalAccessModal({
             )}
 
             {isMembersMode && (
-              <section className="codex-local-access-section codex-local-access-section-surface codex-local-access-member-section">
+              <section className="codex-local-access-section codex-local-access-member-section">
                 <div className="codex-local-access-section-head">
                   <div className="codex-local-access-section-title">
                     <FolderPlus size={16} />
@@ -2900,71 +2900,10 @@ export function CodexLocalAccessModal({
                       {t("codex.localAccess.memberTitle", "集合成员")}
                     </span>
                   </div>
-                  <div className="codex-local-access-member-head-actions">
-                    <div className="codex-local-access-session-affinity-settings">
-                      <div className="codex-local-access-member-setting">
-                        <label className="codex-local-access-member-toggle">
-                          <input
-                            type="checkbox"
-                            checked={sessionAffinity}
-                            onChange={() => void handleToggleSessionAffinity()}
-                            disabled={membersInteractionDisabled}
-                          />
-                          <span title={sessionAffinityLabel}>{sessionAffinityLabel}</span>
-                        </label>
-                        <div className="codex-local-access-session-affinity-expiry">
-                          <input
-                            ref={sessionAffinityTtlInputRef}
-                            type="number"
-                            min={60}
-                            max={86400}
-                            value={sessionAffinityTtlSeconds}
-                            aria-label={sessionAffinityTtlLabel}
-                            title={sessionAffinityTtlLabel}
-                            aria-invalid={Boolean(sessionAffinityTtlError)}
-                            aria-describedby={sessionAffinityTtlError ? sessionAffinityTtlErrorId : undefined}
-                            onChange={(event) => {
-                              setMembersDraftDirty(true);
-                              setSessionAffinityTtlError("");
-                              setSessionAffinityTtlSeconds(event.target.value);
-                            }}
-                            disabled={membersInteractionDisabled}
-                          />
-                          <span aria-hidden="true">{t("common.secondUnit")}</span>
-                        </div>
-                      </div>
-                      {sessionAffinityTtlError && (
-                        <small id={sessionAffinityTtlErrorId} className="codex-local-access-session-affinity-error">
-                          {sessionAffinityTtlError}
-                        </small>
-                      )}
-                    </div>
-                    <SwitchNoticeSelect value={switchNoticeMode} disabled={membersInteractionDisabled}
-                      onChange={mode => { setMembersDraftDirty(true); setSwitchNoticeMode(mode); }} />
-                    {collection?.gatewayMode === "native" && (
-                      <CodexChatToolSearchControl
-                        compact
-                        checked={chatClientToolSearch}
-                        disabled={membersInteractionDisabled}
-                        onChange={(enabled) => {
-                          setMembersDraftDirty(true);
-                          setChatClientToolSearch(enabled);
-                        }}
-                      />
-                    )}
-                    <CodexSessionIdentityMappingControl
-                      compact
-                      checked={sessionIdentityMappingEnabled}
-                      disabled={membersInteractionDisabled}
-                      onChange={(enabled) => {
-                        setError("");
-                        setNotice("");
-                        setMembersDraftDirty(true);
-                        setSessionIdentityMappingEnabled(enabled);
-                      }}
-                    />
+                  <div className="codex-local-access-member-controls">
                     {collection && (
                       <div className="codex-local-access-member-routing">
+                        <span>{t("codex.localAccess.routingLabel")}</span>
                         <SingleSelectDropdown
                           value={routingStrategy}
                           options={routingStrategyOptions}
@@ -2997,7 +2936,75 @@ export function CodexLocalAccessModal({
                         )}
                       </div>
                     )}
+                    <button type="button" className="btn btn-secondary btn-sm" aria-expanded={memberSettingsOpen}
+                      onClick={() => setMemberSettingsOpen(open => !open)}>
+                      {t("common.advancedSettings")} <ChevronDown size={14} aria-hidden="true" />
+                    </button>
                   </div>
+                </div>
+                <div className="codex-local-access-member-head-actions" hidden={!memberSettingsOpen}>
+                  <div className="codex-local-access-session-affinity-settings">
+                    <div className="codex-local-access-member-setting">
+                      <label className="codex-local-access-member-toggle">
+                        <input
+                          type="checkbox"
+                          checked={sessionAffinity}
+                          onChange={() => void handleToggleSessionAffinity()}
+                          disabled={membersInteractionDisabled}
+                        />
+                        <span title={sessionAffinityLabel}>{sessionAffinityLabel}</span>
+                      </label>
+                      <div className="codex-local-access-session-affinity-expiry">
+                        <input
+                          ref={sessionAffinityTtlInputRef}
+                          type="number"
+                          min={60}
+                          max={86400}
+                          value={sessionAffinityTtlSeconds}
+                          aria-label={sessionAffinityTtlLabel}
+                          title={sessionAffinityTtlLabel}
+                          aria-invalid={Boolean(sessionAffinityTtlError)}
+                          aria-describedby={sessionAffinityTtlError ? sessionAffinityTtlErrorId : undefined}
+                          onChange={(event) => {
+                            setMembersDraftDirty(true);
+                            setSessionAffinityTtlError("");
+                            setSessionAffinityTtlSeconds(event.target.value);
+                          }}
+                          disabled={membersInteractionDisabled}
+                        />
+                        <span aria-hidden="true">{t("common.secondUnit")}</span>
+                      </div>
+                    </div>
+                    {sessionAffinityTtlError && (
+                      <small id={sessionAffinityTtlErrorId} className="codex-local-access-session-affinity-error">
+                        {sessionAffinityTtlError}
+                      </small>
+                    )}
+                  </div>
+                  <SwitchNoticeSelect value={switchNoticeMode} disabled={membersInteractionDisabled}
+                    onChange={mode => { setMembersDraftDirty(true); setSwitchNoticeMode(mode); }} />
+                  {collection?.gatewayMode === "native" && (
+                    <CodexChatToolSearchControl
+                      compact
+                      checked={chatClientToolSearch}
+                      disabled={membersInteractionDisabled}
+                      onChange={(enabled) => {
+                        setMembersDraftDirty(true);
+                        setChatClientToolSearch(enabled);
+                      }}
+                    />
+                  )}
+                  <CodexSessionIdentityMappingControl
+                    compact
+                    checked={sessionIdentityMappingEnabled}
+                    disabled={membersInteractionDisabled}
+                    onChange={(enabled) => {
+                      setError("");
+                      setNotice("");
+                      setMembersDraftDirty(true);
+                      setSessionIdentityMappingEnabled(enabled);
+                    }}
+                  />
                 </div>
 
                 <div className="group-account-toolbar">
@@ -3125,7 +3132,7 @@ export function CodexLocalAccessModal({
                   </div>
                 </div>
 
-                <div className="group-account-item group-account-item-header">
+                <label className="codex-local-access-member-select-all">
                   <input
                     ref={selectAllCheckboxRef}
                     type="checkbox"
@@ -3136,8 +3143,9 @@ export function CodexLocalAccessModal({
                       visibleEnabledAccounts.length === 0
                     }
                   />
-                  <div className="group-account-main" />
-                </div>
+                  <span>{t("common.selectAll")}</span>
+                  <span>{t("codex.localAccess.customRoutingSelected", { count: selectedVisibleCount })} / {visibleEnabledAccounts.length}</span>
+                </label>
 
                 <div className="group-account-list codex-local-access-member-list">
                   {!accountsLoaded ? (
@@ -3251,6 +3259,11 @@ export function CodexLocalAccessModal({
                                 >
                                   {memberLabel}
                                 </button>
+                                <span
+                                  className={`tier-badge ${presentation.planClass}`}
+                                >
+                                  {presentation.planLabel}
+                                </span>
                               </div>
                               <span
                                 className="codex-local-access-member-priority-slot"
@@ -3312,11 +3325,6 @@ export function CodexLocalAccessModal({
                                     }
                                   />
                                 )}
-                                <span
-                                  className={`tier-badge ${presentation.planClass}`}
-                                >
-                                  {presentation.planLabel}
-                                </span>
                               </span>
                               <span className="codex-local-access-member-metric">
                                 {t("codex.localAccess.stats.accountRequests", {
@@ -3404,12 +3412,12 @@ export function CodexLocalAccessModal({
               </button>
             )}
           </div>
-        </div>
+        </DialogSurface>
       </div>
 
       {customRoutingOpen && collection && (
         <div className="modal-overlay codex-local-access-custom-routing-overlay">
-          <div
+          <DialogSurface onDismiss={saving ? undefined : closeCustomRoutingDialog}
             className="modal codex-local-access-custom-routing-dialog"
             role="dialog"
             aria-modal="true"
@@ -3774,13 +3782,13 @@ export function CodexLocalAccessModal({
                   : t("codex.localAccess.customRoutingSave", "保存自定义调度")}
               </button>
             </div>
-          </div>
+          </DialogSurface>
         </div>
       )}
 
       {testDialogOpen && (
         <div className="modal-overlay codex-local-access-test-dialog-overlay">
-          <div
+          <DialogSurface onDismiss={closeTestDialog}
             className="modal codex-local-access-test-dialog"
             role="dialog"
             aria-modal="true"
@@ -3941,7 +3949,7 @@ export function CodexLocalAccessModal({
                 {t("common.close")}
               </button>
             </div>
-          </div>
+          </DialogSurface>
         </div>
       )}
       <CodexAccountPoolHealthModal
@@ -3951,6 +3959,7 @@ export function CodexLocalAccessModal({
         officialAccountBindings={collection?.officialAccountBindings}
         accounts={healthAccounts}
         unconfirmedAccountIds={unconfirmedAccountIds}
+        unconfirmedCount={accountPoolHealthSummary.unconfirmed}
         accountHealth={state?.accountHealth ?? []}
         accountPoolHealth={state?.accountPoolHealth ?? []}
         recoverySuppressedAccountIds={

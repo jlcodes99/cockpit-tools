@@ -46,3 +46,17 @@ test('the hourly usage range covers exactly 24 elapsed hours across the DST chan
   assert.equal(query.sinceTime, '2026-03-08T04:30:00.000Z');
   assert.equal(query.untilTime, '2026-03-09T04:30:00.000Z');
 });
+
+test('visiting many instances releases older snapshots but keeps the current range available', async () => {
+  const { loadHookModule } = await import('../../tests/helpers/reactHookHarness');
+  const { exports: service } = loadHookModule(new URL('./t3codeUsageService.ts', import.meta.url), {
+    '@tauri-apps/api/core': {
+      invoke: async (_: string, { query }: { query: { instanceId: string } }) =>
+        ({ instanceId: query.instanceId, summary: { buckets: [] } }),
+    },
+  });
+  for (let i = 0; i < 48; i++) await service.getT3codeUsageSummary({ instanceId: String(i), rangeDays: 90 });
+  assert.equal(service.peekT3codeUsageCache('0', 90), null);
+  assert.equal(service.peekT3codeUsageCache('47', 90).instanceId, '47');
+  assert.equal(service.peekT3codeUsageCache('47', 30), null);
+});

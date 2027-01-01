@@ -79,7 +79,7 @@ export function CodebuddyLaunchDialog({
     kind: 'account', account, workingDir: workingDir.trim() || undefined, rememberWorkingDir: true,
   };
   const directoryPending = isCli && loadingDirectory && !edited.current;
-  const title = t('codebuddyCli.launchTitle', { app: account.region === 'china' ? 'CodeBuddy CN' : 'CodeBuddy' });
+  const title = t('codebuddyCli.launchTitle', { app: account.region === 'china' ? 'WorkBuddy Code CN' : 'CodeBuddy' });
   const launchLabel = t(isInject ? 'codebuddyCn.injectToEditors' : isCli ? 'instances.launchDialog.runInTerminal' : 'codebuddyCli.launchDesktop');
   const LaunchIcon = isCli ? Terminal : Monitor;
 

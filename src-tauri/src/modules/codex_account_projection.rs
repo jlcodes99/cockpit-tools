@@ -188,55 +188,7 @@ fn build_auth_file_value(account: &CodexAccount) -> Result<serde_json::Value, St
         }));
     }
 
-    if account.tokens.access_token.trim().is_empty() {
-        return Err("OAuth 账号缺少 access_token，无法写入 auth.json".to_string());
-    }
-
-    // Access-token-only accounts: prefer official personal_access_token shape
-    // (no empty id_token / fabricated refresh) when neither id nor refresh exist.
-    if account.tokens.id_token.trim().is_empty()
-        && normalize_optional_ref(account.tokens.refresh_token.as_deref()).is_none()
-    {
-        // 官方 personal access token 形态：只写凭据字段，不写 auth_mode（兼容旧版 Codex 反序列化）。
-        return Ok(serde_json::json!({
-            "OPENAI_API_KEY": null,
-            "personal_access_token": account.tokens.access_token,
-        }));
-    }
-
-    // 与官方 codex `AuthDotJson` 一致：last_refresh 由 chrono 默认序列化（纳秒为 0 时不带小数位）。
-    let last_refresh = account
-        .token_updated_at
-        .and_then(|timestamp| chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0))
-        .and_then(|value| serde_json::to_value(value).ok());
-    let value = serde_json::to_value(CodexAuthFile {
-        auth_mode: Some(CODEX_AUTH_MODE_CHATGPT.to_string()),
-        openai_api_key: Some(serde_json::Value::Null),
-        base_url: None,
-        tokens: Some(CodexAuthTokens {
-            oauth_provenance: None,
-            login_owner_id: None,
-            id_token: account.tokens.id_token.clone(),
-            access_token: account.tokens.access_token.clone(),
-            // Codex CLI's auth.json parser requires the refresh_token key to
-            // exist even for access-token-only accounts. Use an empty string so
-            // Cockpit can switch short-lived opaque `at-...` credentials without
-            // inventing a refresh token that would be sent to OAuth refresh.
-            refresh_token: Some(
-                normalize_optional_ref(account.tokens.refresh_token.as_deref()).unwrap_or_default(),
-            ),
-            // Missing id_token metadata must not discard an available workspace identity.
-            // Preserve an explicit stored identity; otherwise use the access-token claim.
-            account_id: normalize_optional_ref(account.account_id.as_deref()).or_else(|| {
-                extract_chatgpt_account_id_from_access_token(&account.tokens.access_token)
-            }),
-        }),
-        agent_identity: None,
-        personal_access_token: None,
-        last_refresh,
-    })
-    .map_err(|e| format!("auth.json 序列化失败: {}", e))?;
-    Ok(value)
+    crate::modules::codex_client_policy::oauth_auth_value(account)
 }
 
 #[cfg(target_os = "macos")]
@@ -460,6 +412,7 @@ fn build_managed_projection_with_credential_owner(
         version: CODEX_AUTH_PROJECTION_VERSION,
         writer: CODEX_AUTH_PROJECTION_WRITER.to_string(),
         account_id: runtime_account.id.clone(),
+        owns_model_catalog: Some(account_has_dedicated_model_source(runtime_account)),
         email: runtime_account.email.clone(),
         token_generation: runtime_account.token_generation,
         credential_account_id: Some(credential_account.id.clone()),
@@ -569,6 +522,12 @@ fn persist_managed_projection_credential_owner_best_effort(
 
 pub fn read_managed_projection_account_id_from_dir(base_dir: &Path) -> Option<String> {
     read_managed_projection_from_dir(base_dir).map(|projection| projection.account_id)
+}
+
+pub(super) fn managed_runtime_credential_owner(base_dir: &Path, runtime_id: &str) -> Option<String> {
+    read_managed_projection_from_dir(base_dir)
+        .filter(|projection| projection.account_id == runtime_id)
+        .and_then(|projection| projection.credential_account_id)
 }
 
 pub(crate) fn has_managed_oauth_api_projection(base_dir: &Path) -> bool {
@@ -993,10 +952,32 @@ fn resolve_account_for_bundle_write(
     Ok(resolved)
 }
 
+// No provider route exists on the first launch after deleting config.toml.
+// Never project a third-party bearer key onto the built-in OpenAI endpoint.
+pub(crate) fn write_login_without_config(dir: &Path, account: &CodexAccount) -> Result<(), String> {
+    reject_chatgpt_plan_client_injection(account)?;
+    if account.is_api_key_auth() && (account.api_provider_mode == CodexApiProviderMode::Custom
+        || account.api_base_url.as_deref().is_some_and(|url| !is_default_openai_base_url(url))) {
+        return Ok(());
+    }
+    let account = resolve_account_for_bundle_write(dir, account)?;
+    let (auth, changed) = build_merged_auth_file_value(dir, &account)?;
+    write_auth_value_to_configured_store(dir, &dir.join("auth.json"), &auth)?;
+    record_switch_auth_write(dir);
+    let result = write_managed_projection_to_dir(dir, &account);
+    if changed {
+        crate::modules::codex_cli_daemon::after_profile_write(dir, result.is_ok());
+    }
+    result
+}
+
 pub(crate) fn write_prepared_account_bundle_to_dir(
     base_dir: &Path,
     account: &CodexAccount,
 ) -> Result<(), String> {
+    if crate::modules::codex_config_format::client_initializes_config(base_dir) {
+        return write_login_without_config(base_dir, account);
+    }
     write_bundle_with_cli_daemon_notice(
         base_dir,
         |credentials_changed| {
@@ -1181,6 +1162,9 @@ pub(crate) fn write_api_key_account_bundle_with_oauth_to_dir(
         return Err("API Key 账号绑定的 OAuth 账号不匹配".to_string());
     }
 
+    if crate::modules::codex_config_format::client_initializes_config(base_dir) {
+        return write_login_without_config(base_dir, oauth_account);
+    }
     if oauth_account.tokens.id_token.trim().is_empty() {
         write_prepared_account_bundle_to_dir(base_dir, api_key_account)?;
         logger::log_info(&format!(
@@ -1444,7 +1428,7 @@ pub(crate) fn build_projection_bundle_for_remote(
     })
 }
 
-fn configured_codex_wsl_config_dir() -> Option<PathBuf> {
+pub(super) fn configured_codex_wsl_config_dir() -> Option<PathBuf> {
     #[cfg(not(target_os = "windows"))]
     {
         None
@@ -1453,15 +1437,14 @@ fn configured_codex_wsl_config_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         let cfg = crate::modules::config::get_user_config();
-        if !cfg.codex_sync_wsl {
-            return None;
-        }
-        let trimmed = cfg.codex_wsl_config_dir.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        Some(PathBuf::from(trimmed))
+        codex_wsl_target(cfg.codex_sync_wsl, &cfg.codex_wsl_config_dir)
     }
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(super) fn codex_wsl_target(enabled: bool, dir: &str) -> Option<PathBuf> {
+    let dir = dir.trim();
+    (enabled && !dir.is_empty()).then(|| PathBuf::from(dir))
 }
 
 fn sync_default_codex_account_to_wsl<F>(account_id: &str, write_bundle: F)
@@ -1472,6 +1455,7 @@ where
         return;
     };
 
+    crate::modules::codex_local_access::wsl::cancel_pending();
     match write_bundle(&wsl_dir) {
         Ok(()) => logger::log_info(&format!(
             "[Codex切号] 已同步默认账号到 WSL 配置目录: account_id={}, target_dir={}",
@@ -1791,10 +1775,13 @@ fn renderer_project_owner_from_auth(
         .or_else(|| claims["account_id"].as_str());
     Ok(match (user, account) {
         (Some(user), Some(account)) if !user.is_empty() && !account.is_empty() => {
-            let identity = serde_json::to_vec(&serde_json::json!([user, account]))
-                .map_err(|e| e.to_string())?;
-            Some(Some(format!("{:x}", Sha256::digest(identity))))
+            Some(Some(desktop_renderer_owner_id(user, account)))
         }
         _ => None,
     })
+}
+
+pub(super) fn desktop_renderer_owner_id(user: &str, account: &str) -> String {
+    let identity = serde_json::json!([user, account]).to_string();
+    format!("{:x}", Sha256::digest(identity.as_bytes()))
 }

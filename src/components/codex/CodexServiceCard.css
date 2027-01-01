@@ -1,0 +1,438 @@
+/* A single grid item. Filtering members never stretches adjacent accounts. */
+.codex-accounts-grid > .codex-service-card.codex-shelf {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-height: 0;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--ws-paper);
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.codex-service-group { margin-block-end: 14px; }
+.codex-service-card-hint { color: var(--text-secondary); margin: 0; line-height: 1.65; }
+.workspace-shell .codex-service-card-setup {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 8px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.workspace-shell .codex-service-card-setup .codex-service-card-hint { max-width: 22em; text-wrap: balance; }
+.workspace-shell .codex-service-card-setup .codex-shelf-split { max-width: 100%; }
+.workspace-shell .codex-service-card-setup .codex-shelf-primary {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--shelf-unit);
+  padding-inline: 16px;
+}
+.workspace-shell .codex-service-card-setup .codex-shelf-primary span { display: block; }
+.codex-accounts-grid.codex-grid-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.codex-accounts-grid.codex-grid-feedback > .codex-service-card {
+  flex: 1 1 305px;
+  max-width: 100%;
+}
+.codex-grid-feedback > :is(.empty-state, .loading-container) {
+  min-width: 0;
+  flex: 3 1 420px;
+  align-self: stretch;
+  justify-content: center;
+  overflow-wrap: anywhere;
+}
+.codex-accounts-grid.codex-grid-feedback > .codex-service-card:only-child { max-width: min(440px, 100%); }
+.codex-service-card-title,
+.codex-service-card-health,
+.codex-service-card-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.codex-service-card-title { flex-wrap: wrap; }
+.codex-service-card-title > strong {
+  flex: 1 0 auto;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 620;
+}
+.codex-service-card-title .codex-service-gateway {
+  max-width: 50%;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 12px;
+  gap: 5px;
+}
+.codex-service-card-title .codex-shelf-state > span { display: inline; }
+.codex-service-card-title .workspace-icon-btn { width: 26px; height: 26px; }
+.codex-service-card .codex-service-card-health {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--ws-edge);
+  padding-bottom: 9px;
+  gap: 4px 14px;
+}
+.codex-service-card-health .codex-shelf-count { min-height: 26px; padding: 0; gap: 6px; }
+.codex-service-card .codex-shelf-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: none;
+  padding: 0;
+  flex: 1 0 auto;
+  justify-content: space-around;
+  gap: 14px;
+}
+.codex-service-card .codex-shelf-details > section {
+  min-width: 0;
+  width: 100%;
+  border: none;
+  padding: 0;
+}
+.codex-service-card .codex-shelf-details > section + section { border: 0; padding: 0; }
+.codex-service-card .codex-shelf-details h3 { display: none; }
+.codex-service-card .codex-shelf-details .codex-shelf-network {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.codex-service-card .codex-local-access-meta { display: grid; gap: 10px; }
+.codex-service-card .codex-local-access-code { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.codex-service-card .codex-shelf-network .codex-shelf-scope { margin-inline-end: auto; }
+.codex-service-card .codex-shelf-network .codex-account-proxy-card { flex-basis: 100%; }
+.codex-service-card .codex-shelf-network .codex-speed-control { min-width: 0; }
+.codex-service-card .codex-shelf-pool .codex-local-access-pool-pill {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 12px;
+}
+.codex-service-card .codex-local-access-pool-pill > strong { margin-inline-end: auto; }
+
+/* Keep the service status with its name and the gateway action at the far edge. */
+.workspace-shell .codex-service-card-title { column-gap: 10px; }
+.workspace-shell .codex-service-card-title > strong { flex: 0 1 auto; }
+.workspace-shell .codex-service-card-title .codex-service-gateway {
+  order: 1;
+  margin-inline-start: auto;
+  max-width: 100%;
+  padding-inline: 4px;
+}
+.workspace-shell .codex-service-card-title:has(.current-tag) { column-gap: 6px; }
+.workspace-shell .codex-service-card-title:has(.current-tag) .codex-service-gateway { gap: 4px; padding-inline: 0; }
+.workspace-shell .codex-service-card-health:has(> :nth-child(5)) { gap: 0 12px; padding-bottom: 6px; }
+.workspace-shell .codex-service-card-health .codex-shelf-count {
+  font-size: 12px;
+  font-weight: 500;
+}
+.workspace-shell .codex-service-card-health .codex-shelf-count[aria-pressed="true"] {
+  color: var(--ws-ink);
+  background: var(--ws-active);
+}
+.workspace-shell .codex-service-card .codex-shelf-details {
+  --service-label-width: 66px;
+  justify-content: space-between;
+  gap: 12px;
+}
+.workspace-shell .codex-service-card .codex-local-access-meta {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.workspace-shell .codex-service-card .codex-local-access-code:has(> span) {
+  display: flex;
+  direction: ltr;
+}
+.workspace-shell .codex-service-card .codex-local-access-code > span:last-child { flex: none; }
+@container codex-shelf (max-width: 284px) {
+  .workspace-shell .codex-service-card .codex-local-access-code { font-size: 11px; }
+}
+.workspace-shell .codex-service-card .codex-local-access-oauth-line { gap: 4px 8px; }
+.workspace-shell .codex-service-card .codex-local-access-oauth-line:not([data-bound]) > .codex-local-access-label {
+  width: auto;
+  min-width: var(--service-label-width);
+  max-width: 40%;
+}
+.workspace-shell .codex-service-card .codex-shelf-binding { flex: 1 1 0; }
+.workspace-shell .codex-service-card .codex-local-access-oauth-line[data-bound] {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.workspace-shell .codex-service-card [data-bound] .codex-login-subline { font-size: 11px; }
+[data-theme="dark"] .workspace-shell .codex-service-card [data-bound] .codex-oauth-binding-action:not(:hover) {
+  color: var(--ws-ink);
+}
+.workspace-shell .codex-service-card:has(.codex-service-runtime) .codex-shelf-details { gap: 8px; }
+.workspace-shell .codex-service-card .codex-service-runtime {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--ws-quiet);
+  overflow-wrap: anywhere;
+}
+.codex-service-runtime summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 26px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.codex-service-runtime summary::-webkit-details-marker { display: none; }
+.codex-service-runtime summary:hover { background: var(--ws-ground); }
+.codex-service-runtime summary:focus-visible { outline: 2px solid var(--primary); }
+.codex-service-runtime-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  gap: 4px;
+  color: var(--ws-ink);
+  font-size: 12px;
+}
+.codex-service-runtime[open] .codex-service-runtime-toggle svg { transform: rotate(90deg); }
+.codex-service-runtime summary .codex-local-access-quota-reserve-warning { margin: 0; }
+.workspace-shell .codex-service-card .codex-local-access-quota-runtime { color: var(--ws-quiet); }
+.workspace-shell .codex-service-card .codex-local-access-quota-reserve-warning.is-blocked { color: var(--text-negative); }
+.workspace-shell .codex-service-card .codex-local-access-label { width: var(--service-label-width); }
+.workspace-shell .codex-service-card :is(.codex-local-access-label, .codex-login-subline) {
+  color: var(--ws-quiet);
+  font-size: 12px;
+}
+.workspace-shell .codex-service-card .single-select-dropdown-trigger:disabled {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: default;
+  opacity: 1;
+}
+.workspace-shell .codex-service-card .single-select-dropdown-trigger:disabled .single-select-dropdown-value {
+  color: var(--ws-quiet);
+  font: inherit;
+}
+.workspace-shell .codex-service-card .single-select-dropdown-trigger:disabled .single-select-dropdown-arrow { display: none; }
+.workspace-shell .codex-service-card .codex-local-access-row-actions .folder-icon-btn:not(:hover, :disabled) {
+  color: var(--ws-quiet);
+}
+.workspace-shell .codex-service-card .codex-speed-trigger,
+.workspace-shell .codex-service-card .codex-local-access-oauth-line:not([data-bound]) .codex-oauth-binding-action {
+  height: 26px;
+  min-width: 58px;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+.workspace-shell .codex-service-card .codex-local-access-oauth-line:not([data-bound]) .codex-oauth-binding-action:not(:hover) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+  border-color: transparent;
+}
+
+/* One quota surface, with a common name column and right-aligned readings. */
+.workspace-shell .codex-service-card .codex-service-empty-members,
+.codex-shelf.codex-service-card .codex-local-access-pool-row {
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--ws-ground, var(--bg-secondary));
+}
+.codex-service-card .codex-local-access-pool-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.codex-shelf.codex-service-card .codex-shelf-pool .codex-local-access-pool-row > * {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  gap: 2px 8px;
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+.codex-shelf.codex-service-card .codex-shelf-pool .codex-local-access-pool-row > * + * {
+  border-block-start: 1px solid var(--ws-edge, var(--border-light));
+}
+.codex-shelf.codex-service-card .codex-local-access-pool-row:has(> :nth-child(3)) > * { padding-block: 6px; }
+.codex-shelf.codex-service-card .codex-local-access-pool-pill > strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.codex-shelf.codex-service-card .codex-local-access-pool-pill > strong svg { flex: none; }
+.codex-service-quota-sum {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  min-width: 0;
+  gap: 2px 8px;
+}
+.codex-service-quota-sum > :first-child {
+  font-weight: 400;
+  font-size: 11px;
+}
+.codex-shelf.codex-service-card .btn.codex-acp-quota-pill {
+  grid-template-columns: 15px fit-content(54%) 13px minmax(0, 1fr);
+}
+.codex-shelf.codex-service-card .codex-acp-quota-reading { display: contents; }
+.codex-shelf.codex-service-card .codex-acp-quota-reading > :first-child:not(:last-child) {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  font-size: 11px;
+  font-weight: 400;
+}
+.codex-shelf.codex-service-card .codex-acp-quota-reading > :last-child {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.codex-shelf.codex-service-card :is(.codex-local-access-pool-pill > span, .codex-acp-quota-reading > :last-child) {
+  font-weight: 550;
+}
+.codex-shelf.codex-service-card .codex-local-access-pool-more { color: var(--ws-ink); }
+.codex-shelf.codex-service-card .codex-local-access-pool-row > button:hover:not(:disabled) { background: var(--ws-active); }
+
+.codex-shelf.codex-service-card .codex-account-proxy-card-open {
+  grid-template-columns: var(--service-label-width) minmax(0, 1fr) 14px;
+  gap: 4px 8px;
+  min-height: 28px;
+  padding: 4px 0;
+  border: none;
+}
+.codex-shelf.codex-service-card .is-summary .codex-account-proxy-card-open {
+  grid-template-columns: var(--service-label-width) fit-content(30%) minmax(0, 1fr) 14px;
+}
+.codex-shelf.codex-service-card .codex-account-proxy-card-emblem {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ws-quiet);
+}
+.codex-shelf.codex-service-card .codex-account-proxy-card-emblem svg { flex: none; }
+.codex-shelf.codex-service-card .codex-account-proxy-card-mode { font-size: 12px; color: var(--text-primary); }
+.codex-shelf.codex-service-card .is-summary .codex-account-proxy-card-nodes > small {
+  text-align: end;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.codex-shelf.codex-service-card .codex-shelf-network .codex-shelf-scope {
+  display: flex;
+  flex: 1 1 110px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.codex-shelf.codex-service-card .codex-shelf-scope .codex-local-access-label {
+  width: auto;
+  min-width: var(--service-label-width);
+  max-width: 100%;
+}
+.codex-shelf.codex-service-card .codex-shelf-network .codex-speed-control { margin-inline-start: auto; }
+
+/* Share the spare height between readings when service details stretch the grid row. */
+.workspace-shell .codex-service-card:has(.codex-service-runtime) ~ .codex-overview-card > .codex-quota-section:has(> .codex-quota-mini-list:only-child),
+.workspace-shell .codex-service-card:has(.codex-service-runtime) ~ .codex-overview-card > .codex-quota-section > .codex-quota-mini-list:only-child {
+  flex: 1 0 auto;
+  justify-content: space-evenly;
+}
+
+.codex-service-card .codex-shelf-members { padding: 0; border: none; }
+.codex-shelf.codex-service-card .codex-shelf-member-list { padding-top: 0; }
+.codex-shelf.codex-service-card .codex-shelf-member:first-child { border-top: 0; }
+.codex-shelf.codex-service-card .codex-shelf-member-actions { justify-content: space-between; }
+.codex-shelf.codex-service-card .codex-shelf-member-actions .workspace-plain-btn {
+  min-height: 30px;
+  font-size: 12px;
+  padding-inline: 4px;
+}
+.codex-service-card .codex-shelf-member-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(230px, 35vh);
+  overflow: auto;
+}
+.codex-service-card .codex-shelf-guide { flex-wrap: wrap; padding: 8px; }
+.codex-service-card .quota-error-inline { margin: 0; }
+.codex-service-card-controls {
+  border-top: 1px solid var(--ws-edge);
+  padding-top: 10px;
+  margin-top: auto;
+}
+.codex-service-card-controls .quick-strip { min-width: 0; flex: 1; }
+.codex-service-card-controls .codex-shelf-split { max-width: 54%; flex: none; }
+.classic-shell .codex-accounts-grid > .codex-service-card {
+  gap: 16px;
+  font-size: 12px;
+  padding: 12px 14px;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.classic-shell .codex-service-card-title > strong { font-size: 13px; }
+.classic-shell .codex-service-card-title .codex-service-gateway { background: var(--bg-secondary); font-size: 11px; }
+.classic-shell .codex-service-card .codex-service-card-health {
+  order: 2;
+  border: none;
+  padding: 0;
+}
+.classic-shell .codex-service-card-health .workspace-plain-btn {
+  width: 100%;
+  padding: 0;
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.classic-shell .codex-service-card-health strong { color: var(--text-positive); }
+.classic-shell .codex-service-card-controls { order: 4; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.classic-shell .codex-service-card-controls .card-action-btn { width: 32px; height: 32px; }
+
+.codex-service-card .codex-service-card-controls.codex-shelf-main {
+  gap: 6px;
+  padding: 10px 0 0;
+}
+.codex-service-card-controls .codex-shelf-split .codex-shelf-primary span { display: inline; }
+.workspace-shell .codex-service-card { --shelf-unit: var(--ws-control); }
+.workspace-shell .codex-service-card .codex-shelf-primary.btn.btn-primary:not(:disabled, :hover) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+}
+.codex-service-card-controls .codex-shelf-split .codex-shelf-primary { min-width: 0; }
+.codex-service-card .codex-shelf-member-list { overscroll-behavior: contain; }
+.codex-service-card .codex-shelf-member { width: 100%; }
+.classic-shell .codex-service-card .codex-shelf-state {
+  padding: 4px 10px;
+  background: color-mix(in srgb, currentColor 8%, var(--bg-surface));
+  border-radius: var(--radius-full);
+}
+.classic-shell .codex-service-card .codex-shelf-state i { display: none; }
+.codex-service-card-title .codex-shelf-state { max-width: 100%; }
+.codex-accounts-grid .codex-service-card .codex-shelf-members { min-width: 0; }

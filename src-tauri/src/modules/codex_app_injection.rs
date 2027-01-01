@@ -52,9 +52,14 @@ mod diagnostics;
 
 #[path = "codex_app_injection_resume.rs"]
 mod resume;
+#[path = "codex_app_injection_wakeup.rs"]
+pub(crate) mod wakeup;
+#[path = "codex_quota_resume.rs"]
+pub(crate) mod quota_resume;
 pub(crate) use resume::{
-    capture_desktop_resume_anchor, clear_desktop_resume_retry, retry_desktop_resume,
-    observe_desktop_recovery, run_active_desktop_recovery, run_desktop_resume, schedule_desktop_resume,
+    capture_desktop_resume_anchor, capture_quota_switch, finish_quota_switch,
+    clear_desktop_resume_retry, retry_desktop_resume,
+    schedule_desktop_quota_recovery, observe_desktop_recovery, run_active_desktop_recovery, run_desktop_resume, schedule_desktop_resume,
     take_pending as cancel_pending_resume, DesktopResumeAnchor,
 };
 
@@ -63,7 +68,7 @@ mod activity;
 pub(crate) use activity::{
     capture_active_desktop_threads, capture_before_desktop_stop, capture_before_profile_switch,
     capture_default_desktop_thread,
-    capture_desktop_thread_for_guardian_repair, default_desktop_activity,
+    capture_desktop_thread_for_guardian_repair, default_desktop_activity, desktop_composers_clear,
     record_after_desktop_stop, reload_extensions, reopen_desktop_thread_after_switch,
     DesktopActivity, DesktopStop,
 };
@@ -941,6 +946,8 @@ struct InjectionGrokQuotaLine {
 #[derive(Debug, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 struct QuotaResponse {
+    resume_ready: Option<bool>,
+    resume_reset_at: Option<i64>,
     #[serde(default)]
     remote: Option<Value>,
     weekly_remaining_percent: Option<i64>,
@@ -962,6 +969,8 @@ struct QuotaResponse {
 impl QuotaResponse {
     fn empty_pool() -> Self {
         Self {
+            resume_ready: None,
+            resume_reset_at: None,
             remote: None,
             weekly_remaining_percent: None,
             five_hour_remaining_percent: None,
@@ -1470,7 +1479,7 @@ fn deepseek_model_injection_script(
     transport::RendererUpdate {
         kind: DEEPSEEK_MODEL_SCRIPT_KIND,
         definition: include_str!("codex_app_injection_model_picker.js"),
-        configuration_key: "",
+        configuration_key: "model-inputs-v2",
         configuration: REASONING
             .get_or_init(|| json!(crate::modules::codex_protocol::DEEPSEEK_REASONING_EFFORTS)),
         payload: std::sync::Arc::new(
@@ -2376,13 +2385,22 @@ async fn monitor_cdp_target_snapshot(
     let Ok(Ok((mut socket, _))) = socket else {
         return None;
     };
+    // Arm IME tracking before the first quota-triggered switch. No composer
+    // content is included in the authentication snapshot.
+    let expression = if instance_id == crate::commands::codex_instance::DEFAULT_INSTANCE_ID
+        && config::get_user_config().codex_auto_switch_enabled
+    {
+        format!("({})(true);\n{AUTH_DIAGNOSTIC_SCRIPT}", activity::DRAFT_SCRIPT)
+    } else {
+        AUTH_DIAGNOSTIC_SCRIPT.to_owned()
+    };
     let _ = socket
         .send(Message::Text(
             json!({
                 "id": 1,
                 "method": "Runtime.evaluate",
                 "params": {
-                    "expression": AUTH_DIAGNOSTIC_SCRIPT,
+                    "expression": expression,
                     "returnByValue": true,
                     "awaitPromise": false
                 }
@@ -2483,6 +2501,7 @@ async fn run_auth_diagnostic_loop(
     let mut previous_app_server: Option<AppServerDiagnosticObservation> = None;
     let mut app_server_poller = diagnostics::AppServerPoller::default();
     let mut last_network_diagnostic_at: Option<Instant> = None;
+    let mut checked_login = false;
     let mut network_diagnostic = JoinSet::new();
     let oauth_read_gate = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
     loop {
@@ -2596,6 +2615,9 @@ async fn run_auth_diagnostic_loop(
             .unwrap_or(true);
         while network_diagnostic.try_join_next().is_some() {}
         if network_diagnostic_due && !targets.is_empty() && network_diagnostic.is_empty() {
+            let check_login = !checked_login && selected_snapshot.as_ref()
+                .is_some_and(|snapshot| snapshot.ready_state == "complete");
+            checked_login |= check_login;
             last_network_diagnostic_at = Some(Instant::now());
             logger::log_codex_auth_diagnostic(&format!(
                 "[Codex Auth Network] capture_scheduled: instance_id={}, profile={}, target_count={}, interval_secs={}",
@@ -2611,6 +2633,7 @@ async fn run_auth_diagnostic_loop(
                 bind_account_id.clone(),
                 targets.clone(),
                 oauth_read_gate.clone(),
+                check_login,
             ));
         }
 
@@ -2738,6 +2761,7 @@ async fn run_injection_loop(
     let mut balance_fetch_tasks = JoinSet::new();
     let mut quota_fetch_due = true;
     let mut quota_read = QuotaReadState::default();
+    let mut monitor = quota_resume::Monitor::new(&instance_id);
     let mut balance_fetch_due = true;
     let mut balance_snapshot_pending = false;
     let mut snapshot_wait_started: Option<Instant> = None;
@@ -2769,6 +2793,7 @@ async fn run_injection_loop(
             voice_failure_logged = failed;
         }
         let mut refreshed_empty_pool = false;
+        let mut received_snapshot = false;
         let mut usage_state = usage_poller.collect();
         if let Some(state) = usage_state.as_object_mut() {
             state.insert("__dialog".into(), live_dialog.collect());
@@ -2778,6 +2803,7 @@ async fn run_injection_loop(
             // A manual refresh supersedes the old in-flight snapshot, including its errors.
             if !quota_fetch_due {
                 let result = result.unwrap_or_else(|_| Err("快照任务异常结束".into()));
+                received_snapshot = result.is_ok();
                 quota_read.finish(result, &mut quota);
             }
         }
@@ -3092,6 +3118,11 @@ async fn run_injection_loop(
         );
         let targets = transport.targets(&client, port, &mut polled_targets).await;
         live_dialog.reconcile(targets, port);
+        if received_snapshot && supports_bind_account(bind_account_id.as_deref())
+            && quota.remote.is_none() && quota.acp_pools.is_empty() && quota.provider_quotas.is_empty()
+        {
+            monitor.poll(targets, quota.resume_ready, quota.resume_reset_at);
+        }
         let mut refresh_request_token = None;
         let mut visible_model = None;
         let mut model_reported = false;

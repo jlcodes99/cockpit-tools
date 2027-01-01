@@ -104,10 +104,31 @@ def private_primary_group(gid):
         return False
 
 
+def check_xattr(fd, name):
+    getxattr = getattr(os, "getxattr", None)
+    if getxattr is not None:
+        getxattr(fd, name)
+        return
+    # Some Linux CPython builds omit os.getxattr even though libc exposes
+    # fgetxattr. Query the same open directory, never a path that can change.
+    if sys.platform != "linux":
+        raise SwitchError("manualSignIn")
+    try:
+        import ctypes
+        read_size = ctypes.CDLL(None, use_errno=True).fgetxattr
+    except (ImportError, AttributeError, OSError):
+        raise SwitchError("manualSignIn") from None
+    read_size.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t)
+    read_size.restype = ctypes.c_ssize_t
+    if read_size(fd, name.encode("ascii"), None, 0) < 0:
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number))
+
+
 def has_posix_acl(fd):
     for name in ("system.posix_acl_access", "system.posix_acl_default"):
         try:
-            os.getxattr(fd, name)
+            check_xattr(fd, name)
         except OSError as error:
             if error.errno in (errno.ENODATA, errno.ENOTSUP):
                 continue
@@ -200,6 +221,21 @@ def running_server(gemini, install):
     return Server(pid, verify_server_process(install, discovery, pid, version), port, token)
 
 
+def require_legacy_slot(fallback, forced, error="manualSignIn"):
+    # Match the server's selected slot. The inactive backend can retain a
+    # marker after switching storage, even during a valid legacy session.
+    marker = ("jetski-standalone-oauth-token-unified-session" if forced
+              else "antigravity-unified-session")
+    try:
+        info = (fallback.parent / marker).stat()
+    except FileNotFoundError:
+        return
+    except OSError:
+        raise SwitchError(error) from None
+    if forced or stat.S_ISREG(info.st_mode):
+        raise SwitchError(error)
+
+
 def ensure_file_storage(pid, fallback):
     try:
         consumer_credential(json.loads(read_owned_file(fallback)))
@@ -210,10 +246,14 @@ def ensure_file_storage(pid, fallback):
     if os.path.realpath(os.fsdecode(env.get(b"HOME", b""))) != str(fallback.parent.parent):
         raise SwitchError("manualSignIn")
 
+    forced = env.get(b"AGY_CLI_FORCE_FILE_TOKEN_STORAGE", b"").strip().lower() in (b"1", b"true")
+    require_legacy_slot(fallback, forced)
+    if forced:
+        return forced
     runtime = os.fsdecode(env.get(b"XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}".encode()))
     bus = env.get(b"DBUS_SESSION_BUS_ADDRESS")
     if not bus and not (Path(runtime) / "bus").exists() and not env.get(b"DISPLAY"):
-        return
+        return forced
     try:
         names = subprocess.run(
             ["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
@@ -224,6 +264,7 @@ def ensure_file_storage(pid, fallback):
         raise SwitchError("manualSignIn") from None
     if b'"org.freedesktop.secrets"' in names or env.get(b"KDE_FULL_SESSION"):
         raise SwitchError("manualSignIn")
+    return forced
 
 
 @contextlib.contextmanager
@@ -343,9 +384,15 @@ def main():
     with install_lock(install):
         if running_server(gemini, install) != server:
             raise SwitchError("changed")
-        ensure_file_storage(server.pid, fallback)
+        forced = ensure_file_storage(server.pid, fallback)
         ensure_profile_directories(gemini, server=server)
-        apply_fallback(fallback, payload, lambda: stop_server(server))
+
+        def stop_legacy_server():
+            require_legacy_slot(fallback, forced)
+            stop_server(server)
+            require_legacy_slot(fallback, forced, "interrupted")
+
+        apply_fallback(fallback, payload, stop_legacy_server)
     emit("written")
 
 

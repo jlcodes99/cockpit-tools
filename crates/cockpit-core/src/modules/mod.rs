@@ -17,6 +17,7 @@ pub mod codebuddy_ext_session;
 pub mod codebuddy_instance;
 pub mod codebuddy_oauth;
 pub mod codex_account;
+pub(crate) mod codex_client_policy;
 pub mod codex_instance;
 pub mod codex_oauth;
 pub mod codex_quota;
@@ -29,6 +30,8 @@ pub mod config;
 pub mod cursor_account;
 pub(crate) mod cursor_account_recovery;
 pub mod cursor_instance;
+#[cfg(target_os = "macos")]
+pub(crate) mod cursor_macos;
 pub mod cursor_oauth;
 pub mod data_paths;
 pub mod db;

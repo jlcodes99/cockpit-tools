@@ -61,6 +61,72 @@ pub struct WorkbuddyModelProbeResult {
     pub cleanup_error: Option<String>,
 }
 
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelFreeQuota {
+    remain_percent: f64,
+    reset_at: Option<i64>,
+}
+
+fn model_free_quota(body: &Value, model: &str) -> Result<Option<ModelFreeQuota>, String> {
+    let invalid = || "WORKBUDDY_PROBE_INVALID_RESPONSE".to_string();
+    if body["code"] != 0 && body["code"] != "0" {
+        return Err(invalid());
+    }
+    let Some(models) = body.pointer("/data/models").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let rows = models.as_array().ok_or_else(invalid)?;
+    let Some(row) = rows.iter().find(|item| item["model"] == model).or_else(|| {
+        rows.iter().find(|item| item["shared_models"].as_array()
+            .is_some_and(|models| models.iter().any(|name| name == model)))
+    }) else {
+        return Ok(None);
+    };
+    let used = row["percent"].as_f64().filter(|v| (0.0..=100.0).contains(v)).ok_or_else(invalid)?;
+    let reset_at = row.get("reset_at").or_else(|| row.get("resetAt"))
+        .and_then(Value::as_i64).filter(|seconds| *seconds > 0)
+        .and_then(|seconds| seconds.checked_mul(1000));
+    Ok(Some(ModelFreeQuota { remain_percent: 100.0 - used, reset_at }))
+}
+
+// Requested only when a user opens a result. A matrix run never waits for
+// this endpoint or repeats its request for each account/model combination.
+pub(crate) async fn fetch_model_free_quota(
+    account: ProbeAccount<'_>,
+    model: &str,
+) -> Result<Option<ModelFreeQuota>, String> {
+    let model = model.trim();
+    if model.is_empty() {
+        return Err("WORKBUDDY_PROBE_MODEL_REQUIRED".into());
+    }
+    let headers = billing_headers(account.access_token, account.uid, account.enterprise_id, account.domain, "en")?;
+    let response = build_client()?
+        .post(format!("{}/v2/chat/rate-limit/progress", super::workbuddy_oauth::WORKBUDDY_API_ENDPOINT))
+        .headers(headers)
+        .timeout(std::time::Duration::from_secs(5))
+        .json(&json!({ "models": [model] }))
+        .send().await.and_then(reqwest::Response::error_for_status)
+        .map_err(|error| error.without_url().to_string())?;
+    let body = response.json::<Value>().await.map_err(|_| "WORKBUDDY_PROBE_INVALID_RESPONSE")?;
+    model_free_quota(&body, model)
+}
+
+#[test]
+fn free_quota_matches_exact_or_shared_model_and_never_invents_a_balance() {
+    let response = json!({"code": 0, "data":{"models":[
+        {"model":"other","shared_models":["alias","exact"],"percent":100},
+        {"model":"exact","percent":12.5,"reset_at":123}
+    ]}});
+    assert_eq!(model_free_quota(&response, "exact").unwrap(), Some(ModelFreeQuota {
+        remain_percent: 87.5, reset_at: Some(123000)
+    }));
+    assert_eq!(model_free_quota(&response, "alias").unwrap().unwrap().remain_percent, 0.0);
+    assert_eq!(model_free_quota(&response, "missing").unwrap(), None);
+    assert!(model_free_quota(&json!({"code":401}), "exact").is_err());
+    assert!(model_free_quota(&json!({"code":"0","data":{"models":[{"model":"exact"}]}}), "exact").is_err());
+}
+
 static ACTIVE_PROBES: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashSet<(String, String)>>,
 > = std::sync::LazyLock::new(Default::default);

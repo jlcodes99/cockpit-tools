@@ -7,7 +7,7 @@ export const MIN_CURRENT_ACCOUNT_REFRESH_MINUTES = 1;
 export const MAX_CURRENT_ACCOUNT_REFRESH_MINUTES = 999;
 export const WORKBUDDY_REFRESH_MAX_MINUTES = 7 * 24 * 60;
 export const refreshLimit = (platform?: string | null) =>
-  platform === 'workbuddy' ? WORKBUDDY_REFRESH_MAX_MINUTES : MAX_CURRENT_ACCOUNT_REFRESH_MINUTES;
+  platform === 'workbuddy' || platform === 'workbuddy_ai' ? WORKBUDDY_REFRESH_MAX_MINUTES : MAX_CURRENT_ACCOUNT_REFRESH_MINUTES;
 
 export type CurrentAccountRefreshPlatform =
   | 'antigravity'
@@ -21,6 +21,7 @@ export type CurrentAccountRefreshPlatform =
   | 'codebuddy'
   | 'codebuddy_cn'
   | 'workbuddy'
+  | 'workbuddy_ai'
   | 'minimaxcode'
   | 'qoder'
   | 'qoder_cn'
@@ -44,6 +45,7 @@ export const CURRENT_ACCOUNT_REFRESH_PLATFORMS: CurrentAccountRefreshPlatform[] 
   'codebuddy',
   'codebuddy_cn',
   'workbuddy',
+  'workbuddy_ai',
   'minimaxcode',
   'qoder',
   'qoder_cn',
@@ -86,6 +88,7 @@ export function buildDefaultCurrentAccountRefreshMinutesMap(): CurrentAccountRef
     codebuddy: DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES,
     codebuddy_cn: DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES,
     workbuddy: DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES,
+    workbuddy_ai: DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES,
     minimaxcode: DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES,
     qoder: DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES,
     qoder_cn: DEFAULT_CURRENT_ACCOUNT_REFRESH_MINUTES,

@@ -22,7 +22,31 @@ pub(super) fn is_opencode_go_endpoint(base_url: &str) -> bool {
         )
 }
 
+pub(super) fn kimi_code_endpoint(base_url: &str) -> Option<&'static str> {
+    let url = reqwest::Url::parse(base_url.trim()).ok()?;
+    if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty()
+        || url.password().is_some() || !matches!(url.path().trim_end_matches('/'), "/coding" | "/coding/v1")
+    {
+        return None;
+    }
+    match url.host_str()? {
+        "api.kimi.ai" => Some("https://api.kimi.ai/coding/v1/usages"),
+        "api.kimi.com" => Some("https://api.kimi.com/coding/v1/usages"),
+        _ => None,
+    }
+}
+
+pub(super) async fn query_kimi_code(url: &str, key: &str) -> Result<CodexModelProviderUsageSummary, String> {
+    let (body, latency) = fetch_windows(url, key).await?;
+    summarize_kimi_code(&body, latency)
+}
+
 pub(super) async fn query_opencode_go(key: &str) -> Result<CodexModelProviderUsageSummary, String> {
+    let (body, latency) = fetch_windows(OPENCODE_GO_USAGE_URL, key).await?;
+    summarize_opencode_go(&body, latency)
+}
+
+async fn fetch_windows(url: &str, key: &str) -> Result<(Value, u64), String> {
     let started = Instant::now();
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -30,7 +54,7 @@ pub(super) async fn query_opencode_go(key: &str) -> Result<CodexModelProviderUsa
         .build()
         .map_err(|_| "CREATE_HTTP_CLIENT_FAILED")?;
     let response = client
-        .get(OPENCODE_GO_USAGE_URL)
+        .get(url)
         .bearer_auth(key)
         .send()
         .await
@@ -44,8 +68,8 @@ pub(super) async fn query_opencode_go(key: &str) -> Result<CodexModelProviderUsa
     let body = response
         .json()
         .await
-        .map_err(|_| "PROVIDER_USAGE_PARSE_FAILED: OpenCode Go")?;
-    summarize_opencode_go(&body, started.elapsed().as_millis() as u64)
+        .map_err(|_| "PROVIDER_USAGE_PARSE_FAILED")?;
+    Ok((body, started.elapsed().as_millis() as u64))
 }
 
 fn summarize_opencode_go(
@@ -189,4 +213,74 @@ pub(super) fn summarize_codex_proxy_rs(
         details,
         ..Default::default()
     })
+}
+
+fn summarize_kimi_code(body: &Value, latency_ms: u64) -> Result<CodexModelProviderUsageSummary, String> {
+    let mut details = Vec::new();
+    let mut remaining: f64 = 100.0;
+    for (field, prefix, label) in [
+        ("limit_5h", "interval", "5h"),
+        ("limit_7d", "weekly", "Weekly"),
+        ("limit_month_total", "monthly", "Monthly"),
+        ("limit_month_code", "codeMonthly", "Code monthly"),
+    ] {
+        let Some(window) = body["usages"].get(field).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let used = json_f64_field(window, &["used_ratio"])
+            .filter(|ratio| (0.0..=1.0).contains(ratio))
+            .ok_or("PROVIDER_USAGE_PARSE_FAILED: Kimi Code ratio")?;
+        let percent = 100.0 - 100.0 * used;
+        remaining = remaining.min(percent);
+        push_usage_detail(&mut details, &format!("{prefix}RemainingPercent"), label,
+            Some(percent.to_string()));
+        push_usage_detail(&mut details, &format!("{prefix}ExpiresAt"), &format!("{label} reset"),
+            json_timestamp_field(window, &["reset_time"]).map(|time| time.to_string()));
+    }
+    if details.is_empty() {
+        return Err("PROVIDER_USAGE_PARSE_FAILED: Kimi Code windows missing".into());
+    }
+    Ok(CodexModelProviderUsageSummary {
+        mode: Some("token_plan".into()),
+        is_valid: Some(true),
+        plan_name: Some("Kimi Code".into()),
+        unit: Some("%".into()),
+        quota_limit: Some(100.0),
+        quota_used: Some(100.0 - remaining),
+        quota_remaining: Some(remaining),
+        latency_ms,
+        details,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn kimi_code_usage_stays_on_the_configured_origin() {
+    for host in ["api.kimi.ai", "api.kimi.com"] {
+        let base = format!("https://{host}/coding");
+        assert_eq!(kimi_code_endpoint(&format!("{base}/v1/")), Some(format!("{base}/v1/usages").as_str()));
+    }
+    for base in ["http://api.kimi.ai/coding", "https://api.kimi.ai.example.org/coding",
+        "https://api.kimi.com:8443/coding", "https://api.moonshot.cn/v1", "https://api.kimi.ai/v1"] {
+        assert!(kimi_code_endpoint(base).is_none());
+    }
+}
+
+#[test]
+fn kimi_code_usage_preserves_distinct_windows_and_rejects_missing_data() {
+    use serde_json::json;
+    let summary = summarize_kimi_code(&json!({"usages":{
+        "limit_5h":{"used_ratio":0.25,"reset_time":"2026-01-01T00:00:00Z"},
+        "limit_month_total":{"used_ratio":0.5},
+        "limit_month_code":{"used_ratio":1.0}
+    }}), 1).unwrap();
+    assert_eq!(summary.quota_remaining, Some(0.0));
+    let detail = |key: &str| summary.details.iter().find(|row| row.key == key).map(|row| row.value.as_str());
+    assert_eq!(detail("intervalRemainingPercent"), Some("75"));
+    assert_eq!(detail("intervalExpiresAt"), Some("1767225600"));
+    assert_eq!(detail("monthlyRemainingPercent"), Some("50"));
+    assert_eq!(detail("codeMonthlyRemainingPercent"), Some("0"));
+    assert_eq!(detail("weeklyRemainingPercent"), None);
+    assert!(summarize_kimi_code(&json!({}), 0).is_err());
+    assert!(summarize_kimi_code(&json!({"usages":{"limit_5h":{"used_ratio":2}}}), 0).is_err());
 }

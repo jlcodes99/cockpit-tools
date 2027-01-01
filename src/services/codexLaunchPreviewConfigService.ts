@@ -1,5 +1,17 @@
 import type { CodexQuickConfig } from "../types/codex";
-import { getCodexInstanceQuickConfig } from "./codexInstanceService";
+import { invoke } from "@tauri-apps/api/core";
+
+export async function getCodexInstanceQuickConfig(
+  instanceId: string,
+  apiServicePreview = false,
+  previewAccountId?: string | null,
+): Promise<CodexQuickConfig> {
+  return await invoke("codex_get_instance_quick_config", {
+    instanceId,
+    apiServicePreview,
+    previewAccountId,
+  });
+}
 
 export const CODEX_LAUNCH_PREVIEW_CONFIG_TIMEOUT =
   "CODEX_LAUNCH_PREVIEW_CONFIG_TIMEOUT";
@@ -8,6 +20,7 @@ interface ConfigServiceOptions {
   loader: (
     instanceId: string,
     apiServicePreview?: boolean,
+    previewAccountId?: string | null,
   ) => Promise<CodexQuickConfig>;
   timeoutMs?: number;
   maxEntries?: number;
@@ -29,9 +42,13 @@ export function createCodexLaunchPreviewConfigService({
   const cache = new Map<string, CodexQuickConfig>();
   const pendingReads = new Map<string, PendingRead>();
 
-  const cacheConfig = (instanceId: string, config: CodexQuickConfig) => {
-    cache.delete(instanceId);
-    cache.set(instanceId, config);
+  // Two different accounts can be previewed against the same profile concurrently.
+  const targetKey = (instanceId: string, apiServicePreview = false, accountId?: string | null) =>
+    JSON.stringify([instanceId, apiServicePreview, apiServicePreview ? null : accountId ?? null]);
+
+  const cacheConfig = (key: string, config: CodexQuickConfig) => {
+    cache.delete(key);
+    cache.set(key, config);
     while (cache.size > Math.max(1, maxEntries)) {
       const oldestId = cache.keys().next().value;
       if (oldestId === undefined) break;
@@ -40,40 +57,62 @@ export function createCodexLaunchPreviewConfigService({
   };
 
   const getCachedCodexLaunchPreviewConfig = (
-    instanceId: string,
+    profile: string,
+    apiServicePreview = false,
+    previewAccountId?: string | null,
   ): CodexQuickConfig | null => {
-    const config = cache.get(instanceId);
+    const key = targetKey(profile, apiServicePreview, previewAccountId);
+    const config = cache.get(key);
     if (!config) return null;
     // 最近打开的实例保留，避免多开实例的历史缓存无限增长。
-    cache.delete(instanceId);
-    cache.set(instanceId, config);
+    cache.delete(key);
+    cache.set(key, config);
     return config;
   };
 
-  const finishRead = (instanceId: string, request: PendingRead): boolean => {
-    if (pendingReads.get(instanceId) !== request) return false;
-    pendingReads.delete(instanceId);
+  const finishRead = (key: string, request: PendingRead): boolean => {
+    if (pendingReads.get(key) !== request) return false;
+    pendingReads.delete(key);
     clearTimeout(request.timer);
     return true;
   };
 
+  const invalidatePreviewCache = (profile: string, savedTarget?: string) => {
+    // IPC reads cannot be cancelled. Detach earlier snapshots before they can
+    // repopulate a different target with the previous profile settings.
+    for (const [key, request] of pendingReads) {
+      if (key !== savedTarget && JSON.parse(key)[0] === profile && finishRead(key, request)) {
+        request.reject(new Error("CODEX_LAUNCH_PREVIEW_CONFIG_CHANGED"));
+      }
+    }
+    for (const oldKey of cache.keys()) {
+      if (JSON.parse(oldKey)[0] === profile) cache.delete(oldKey);
+    }
+  };
+
   const rememberCodexLaunchPreviewConfig = (
-    instanceId: string,
+    profile: string,
     config: CodexQuickConfig,
+    apiServicePreview = false,
+    previewAccountId?: string | null,
   ): void => {
-    cacheConfig(instanceId, config);
-    const request = pendingReads.get(instanceId);
-    if (request && finishRead(instanceId, request)) {
+    const key = targetKey(profile, apiServicePreview, previewAccountId);
+    invalidatePreviewCache(profile, key);
+    cacheConfig(key, config);
+    const request = pendingReads.get(key);
+    if (request && finishRead(key, request)) {
       // 保存结果比进行中的读取更新：让等待读取的界面也收到保存后的值。
       request.resolve(config);
     }
   };
 
   const loadCodexLaunchPreviewConfig = (
-    instanceId: string,
+    profile: string,
     apiServicePreview = false,
+    previewAccountId?: string | null,
   ): Promise<CodexQuickConfig> => {
-    const existing = pendingReads.get(instanceId);
+    const key = targetKey(profile, apiServicePreview, previewAccountId);
+    const existing = pendingReads.get(key);
     if (existing) return existing.promise;
 
     let resolve!: PendingRead["resolve"];
@@ -83,29 +122,30 @@ export function createCodexLaunchPreviewConfigService({
       reject = onReject;
     });
     const request: PendingRead = { promise, resolve, reject };
-    pendingReads.set(instanceId, request);
+    pendingReads.set(key, request);
     request.timer = setTimeout(() => {
-      if (!finishRead(instanceId, request)) return;
+      if (!finishRead(key, request)) return;
       reject(new Error(CODEX_LAUNCH_PREVIEW_CONFIG_TIMEOUT));
     }, timeoutMs);
 
     // IPC 无法取消；身份检查防止超时、重试或保存后的旧结果覆盖新状态。
     void Promise.resolve()
-      .then(() => loader(instanceId, apiServicePreview))
+      .then(() => loader(profile, apiServicePreview, previewAccountId))
       .then(
         (config) => {
-          if (!finishRead(instanceId, request)) return;
-          cacheConfig(instanceId, config);
+          if (!finishRead(key, request)) return;
+          cacheConfig(key, config);
           resolve(config);
         },
         (error: unknown) => {
-          if (finishRead(instanceId, request)) reject(error);
+          if (finishRead(key, request)) reject(error);
         },
       );
     return promise;
   };
 
   return {
+    invalidatePreviewCache,
     getCachedCodexLaunchPreviewConfig,
     loadCodexLaunchPreviewConfig,
     rememberCodexLaunchPreviewConfig,
@@ -113,6 +153,7 @@ export function createCodexLaunchPreviewConfigService({
 }
 
 export const {
+  invalidatePreviewCache,
   getCachedCodexLaunchPreviewConfig,
   loadCodexLaunchPreviewConfig,
   rememberCodexLaunchPreviewConfig,

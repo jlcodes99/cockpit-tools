@@ -42,6 +42,7 @@ pub(super) struct ThreadOutputSpeed {
     pub binding: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_quota: Option<serde_json::Value>,
+    pub first_response_ms: Option<i64>,
     /// Session aggregate; deliberately independent from the currently selected mode.
     pub tokens_per_second: f64,
     pub samples: u32,
@@ -65,6 +66,7 @@ pub(super) struct ThreadOutputSpeed {
 
 pub(super) struct SpeedRead {
     pub binding: Option<String>,
+    pub account_choice: Option<serde_json::Value>,
     pub selection: OutputSpeedSelection,
     pub result: Result<Option<ThreadOutputSpeed>, String>,
     pub transient_failure: bool,
@@ -74,6 +76,7 @@ impl SpeedRead {
     pub(super) fn failed(selection: OutputSpeedSelection, error: String) -> Self {
         Self {
             binding: None,
+            account_choice: None,
             selection,
             result: Err(error),
             transient_failure: false,
@@ -261,6 +264,7 @@ pub(super) fn read_output_speed_with_selection(
     }
     let selection = selection.normalized();
     let mut verified_binding = None;
+    let mut account_choice = None;
     let mut operation = || -> Result<Option<ThreadOutputSpeed>, String> {
         let thread = uuid::Uuid::parse_str(thread_id)
             .map_err(|_| "invalid output-speed thread ID".to_string())?
@@ -273,15 +277,28 @@ pub(super) fn read_output_speed_with_selection(
             return Ok(None);
         };
         // A local installation_id file is not proof of an outgoing header.
-        if scope.instance_id.is_none()
-            || !super::dialog_data::matches_local_service(profile, &conn, &scope)?
-        {
+        if scope.instance_id.is_none() {
             return Ok(None);
         }
+        let Some(config) = super::dialog_data::matched_service_config(profile, &conn, &scope)? else {
+            return Ok(None);
+        };
         let mut member = None;
         let mut result = read_with_budget(&conn, &thread, &scope, &selection, Some(&mut member));
-        if let (Ok(Some(speed)), Some(id)) = (&mut result, member) {
-            speed.account_quota = current_quota(&conn, &scope, &id);
+        // Share the validated configuration and bounded worker. Account choice
+        // is independent of whether the log contains a throughput measurement.
+        if let (Some(root), Ok(collection)) = (
+            conn.path().and_then(|path| Path::new(path).parent()),
+            serde_json::from_value(config),
+        ) {
+            if let (Ok(Some(speed)), Some(id)) = (&mut result, member) {
+                speed.account_quota = super::codex_local_access::injection_member_quota(
+                    root, &collection, &scope.key_id, &id,
+                );
+            }
+            account_choice = super::dialog_data::footer_choice(
+                root, &scope, &binding, &thread, &collection,
+            ).unwrap_or_else(|_| Some(serde_json::json!({"binding":binding, "readFailed":true})));
         }
         // Check both success and failure; an old measurement cannot survive a
         // key/account/service change during the query.
@@ -300,18 +317,12 @@ pub(super) fn read_output_speed_with_selection(
         .err()
         .is_some_and(|error| transient_query_error(error));
     SpeedRead {
+        account_choice: verified_binding.as_ref().and(account_choice),
         binding: verified_binding,
         selection,
         result,
         transient_failure,
     }
-}
-
-fn current_quota(conn: &Connection, scope: &RequestScope, member: &str) -> Option<serde_json::Value> {
-    let root = Path::new(conn.path()?).parent()?;
-    let raw = read_small_file(&root.join("codex_local_access.json")).ok()??;
-    let collection = serde_json::from_str(&raw).ok()?;
-    super::codex_local_access::injection_member_quota(root, &collection, &scope.key_id, member)
 }
 
 fn transient_query_error(error: &str) -> bool {
@@ -354,6 +365,7 @@ impl DedicatedMetrics {
         });
         SpeedRead {
             binding: Some(self.binding.clone()),
+            account_choice: None,
             selection,
             transient_failure: result.as_ref().is_err_and(|error| transient_query_error(error)),
             result,
@@ -386,7 +398,7 @@ fn dedicated_footer_scopes_generation_and_cache_to_the_dedicated_chat() {
         (6, "other", "desk", &chat, true, 999, 200, 999, 999),
     ] {
         let data = serde_json::json!({"success": success, "outputTokens": output,
-            "outputGenerationMs": ms, "inputTokens": input, "cachedTokens": cached});
+            "outputGenerationMs": ms, "firstResponseMs": id * 10, "inputTokens": input, "cachedTokens": cached});
         conn.execute(
             "INSERT INTO request_display_summaries (log_id,request_id,timestamp,api_key_id,
              client_instance_id,client_thread_id,client_identity_captured,
@@ -399,6 +411,7 @@ fn dedicated_footer_scopes_generation_and_cache_to_the_dedicated_chat() {
     assert_eq!(speed.binding.as_ref(), Some(&metrics.binding));
     assert_eq!(speed.thread_id, chat);
     assert_eq!(speed.samples, 2);
+    assert_eq!(speed.first_response_ms, Some(20));
     assert_eq!(speed.tokens_per_second, 45.0);
     assert_eq!(speed.total_input_tokens, Some(400));
     assert_eq!(speed.total_cached_tokens, Some(140));
@@ -417,7 +430,7 @@ fn dedicated_footer_scopes_generation_and_cache_to_the_dedicated_chat() {
         '$.success',1,'$.accountId','workbuddy-oauth:next') WHERE log_id=3", []).unwrap();
     assert_eq!(current(), (Some("workbuddy-oauth:next".into()), Some(0)));
     conn.execute("UPDATE request_display_summaries SET data_json=json_set(data_json,
-        '$.accountId','other') WHERE log_id=3", []).unwrap();
+        '$.accountId','other','$.firstResponseMs',NULL) WHERE log_id=3", []).unwrap();
     assert_eq!(current(), (None, None));
 }
 
@@ -502,7 +515,8 @@ fn summary_query() -> &'static str {
             json_extract(s.data_json,'$.responseServiceTier'),
             json_extract(s.data_json,'$.inputTokens'),
             json_extract(s.data_json,'$.cachedTokens'),
-            json_extract(s.data_json,'$.accountId'),json_extract(s.data_json,'$.acpGenerationMs')
+            json_extract(s.data_json,'$.accountId'),json_extract(s.data_json,'$.acpGenerationMs'),
+            json_extract(s.data_json,'$.firstResponseMs')
         FROM request_display_summaries AS s INDEXED BY idx_request_display_chat
         WHERE s.api_key_id=?1 AND s.client_instance_id=?2 AND s.client_thread_id=?3
             AND s.dispatched=1 AND length(CAST(s.data_json AS BLOB))<=16384
@@ -533,9 +547,9 @@ fn legacy_query(conn: &Connection) -> Result<String, String> {
             d.client_identity_metadata_captured,d.client_installation_id,
             recent.request_id,recent.model_id,recent.requested_model,
             recent.requested_service_tier,recent.response_service_tier,
-            recent.input_tokens,recent.cached_tokens,recent.account_id,recent.acp_generation_ms
+            recent.input_tokens,recent.cached_tokens,recent.account_id,recent.acp_generation_ms,recent.first_response_ms
         FROM (SELECT id,timestamp,client_instance_id,success,error_category,
-                     output_tokens,output_generation_ms,request_id,{},{},{},{},{},{},{},{}
+                     output_tokens,output_generation_ms,request_id,{},{},{},{},{},{},{},{},{}
               FROM request_logs AS l INDEXED BY idx_codex_local_access_logs_api_key
               WHERE api_key_id=?1 ORDER BY timestamp DESC,id DESC LIMIT ?2) AS recent
         LEFT JOIN request_diagnostics AS d INDEXED BY sqlite_autoindex_request_diagnostics_1
@@ -548,7 +562,8 @@ fn legacy_query(conn: &Connection) -> Result<String, String> {
         optional("input_tokens"),
         optional("cached_tokens"),
         optional("account_id"),
-        crate::modules::codex_request_summary::acp_generation_column(&columns)
+        crate::modules::codex_request_summary::acp_generation_column(&columns),
+        optional("first_response_ms")
     ))
 }
 
@@ -587,6 +602,7 @@ fn read_samples_with_selection(
     let mut generation_ms: i64 = 0;
     let mut samples: u32 = 0;
     let mut observed_at_ms: i64 = 0;
+    let mut first_response = None;
     let mut latest = None;
     let mut cache_totals = Some((0_i64, 0_i64));
     let mut cache_samples = 0;
@@ -626,6 +642,11 @@ fn read_samples_with_selection(
         );
         if success != 1 || !error_category.is_empty() {
             continue;
+        }
+        if first_response.is_none() {
+            // Keep missing timing on the newest success distinct from older samples.
+            first_response = Some(row.get::<_, Option<i64>>(19).map_err(|e| e.to_string())?
+                .filter(|ms| (0..=MAX_SAFE_INTEGER).contains(ms)));
         }
         // The first successful scoped request owns this chat, even when a
         // short tool turn did not produce a measurable speed or cache ratio.
@@ -718,9 +739,10 @@ fn read_samples_with_selection(
         return Err("output-speed query budget exceeded".into());
     }
     Ok(
-        (has_member || samples > 0 || cache_samples > 0 || latest.is_some()).then(|| ThreadOutputSpeed {
+        (has_member || first_response.flatten().is_some() || samples > 0 || cache_samples > 0 || latest.is_some()).then(|| ThreadOutputSpeed {
             thread_id: thread_id.to_string(),
             binding: None,
+            first_response_ms: first_response.flatten(),
             account_quota: None,
             tokens_per_second: if generation_ms > 0 {
                 tokens as f64 / (generation_ms as f64 / 1000.0)

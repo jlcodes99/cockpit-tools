@@ -1,0 +1,27 @@
+.workspace-shell .manual-page .manual-toolbar { padding: 10px 14px; flex-wrap: wrap; gap: 10px; }
+.workspace-shell .manual-page .manual-search { flex: 1 1 280px; min-width: 0; }
+.workspace-shell .manual-page .manual-toolbar-actions { flex-wrap: wrap; gap: 8px; }
+.workspace-shell .manual-page .manual-toolbar-actions .btn { height: var(--ws-control); font-size: 13px; }
+.workspace-shell .manual-page .manual-card { border-radius: var(--radius-md); overflow: hidden; }
+.workspace-shell .manual-page .manual-card .manual-card-header { padding: 13px 16px; }
+.workspace-shell .manual-page .manual-info-grid { gap: 18px; }
+.workspace-shell .manual-page .manual-info-grid .manual-info-block {
+  min-width: 0; background: none; border: none; box-shadow: none; padding: 0;
+}
+.workspace-shell .manual-item-list .manual-card-header h3 { font-size: 14px; }
+.workspace-shell .manual-page .manual-info-block h4 { font-size: 13px; color: var(--ws-ink); }
+.workspace-shell .manual-page .manual-info-block :is(ul,ol) { padding-inline-start: 16px; line-height: 1.65; color: var(--ws-quiet); }
+.workspace-shell .manual-page .manual-card .manual-keywords { display: none; }
+.workspace-shell .manual-page .manual-card-actions { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--ws-edge); }
+.workspace-shell .manual-page .account-guide-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(205px,100%),1fr)); gap: 2px 10px; }
+.workspace-shell .manual-page .account-guide-entry.btn {
+  border: none; background: transparent; padding: 9px 10px; gap: 8px; box-shadow: none;
+  color: var(--text-primary); border-radius: var(--radius-sm); min-width: 0;
+}
+.workspace-shell .manual-page .account-guide-entry.btn:hover:not(:disabled) { background: var(--ws-active); color: var(--ws-ink); }
+.workspace-shell .manual-page .account-guide-entry.btn:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.workspace-shell .manual-page .account-guide-entry .account-guide-start { color: var(--ws-ink); font-size: 12px; }
+.workspace-shell .manual-page .workspace-guide-more { padding: 6px 10px; align-self: start; color: var(--ws-ink); }
+@container workspace-body (max-width: 840px) {
+  .workspace-shell .manual-page .manual-info-grid { grid-template-columns: minmax(0,1fr); }
+}

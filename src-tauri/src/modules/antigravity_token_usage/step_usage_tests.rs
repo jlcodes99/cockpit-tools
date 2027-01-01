@@ -852,3 +852,45 @@ fn sqlite_planner_preserves_exact_totals_when_its_supplement_cannot_be_read() {
         assert_eq!(restarted.scan(false, false).scan.cache_hits, 1);
     }
 }
+
+#[test]
+fn generation_tier_overrides_stale_known_enum_in_summary_detail_and_disk_cache() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("data");
+    let db = database(&root.join("conversations/tier.db"));
+    // The step alone would resolve to Carbon High. The generation says Neon Medium.
+    step(&db, 0, 15, 1, Some(&usage(Some("tier"), 20, 3, 0, 0, 0)));
+    let mut inner = encode_varint_field(3, 1533);
+    inner.extend(encode_bytes_field(19, b"gemini-4-neon"));
+    inner.extend(encode_bytes_field(21, b"Gemini Neon (Medium)"));
+    let mut bytes = encode_bytes_field(1, &inner);
+    bytes.extend(encode_varint_field(2, 0));
+    db.execute("INSERT INTO gen_metadata VALUES (0, ?1)", [bytes]).unwrap();
+    drop(db);
+
+    let open = || AntigravityScanner::new(Some(root.clone()), temp.path().join("cache"), true);
+    let check = |scan: &ScanResult| {
+        assert_eq!(scan.conversations[0].summary.primary_model_id, "gemini-4-neon-medium");
+        let detail = build_conversation_detail(scan, "tier").unwrap();
+        assert_eq!(detail.turns[0].model_id, "gemini-4-neon-medium");
+        assert_eq!(dashboard_total(scan), 23);
+    };
+    check(&open().scan(false, false));
+
+    // A cache from before the f21 reader must be refreshed exactly once.
+    let cache = Connection::open(open().cache_file_path()).unwrap();
+    let data: Vec<u8> = cache.query_row(
+        "SELECT payload FROM conversation WHERE id='tier'", [], |row| row.get(0),
+    ).unwrap();
+    let mut row: ScanCacheRow = serde_json::from_slice(&data).unwrap();
+    row.entry.fp.generation_model_version = 0;
+    cache.execute("UPDATE conversation SET payload=?1 WHERE id='tier'",
+        [serde_json::to_vec(&row).unwrap()]).unwrap();
+    drop(cache);
+    let refreshed = open().scan(false, false);
+    assert_eq!(refreshed.scan.cache_misses, 1);
+    check(&refreshed);
+    let warm = open().scan(false, false);
+    assert_eq!(warm.scan.cache_hits, 1);
+    check(&warm);
+}

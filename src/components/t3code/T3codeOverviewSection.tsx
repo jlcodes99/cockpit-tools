@@ -1,13 +1,14 @@
 import { AccountGuide, EmptyGuide } from '../account-guide/AccountGuide';
 import { getSnapshotPlanBadge } from '../../presentation/platformPlanBadge';
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
-import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { T3codeCommonSettings } from './T3codeCommonSettings';
 import { useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Eye, EyeOff, Play, Plus, RefreshCw, RotateCw, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { QuickSettingsPopover } from '../QuickSettingsPopover';
 import { SingleSelectDropdown, type SingleSelectOption } from '../SingleSelectDropdown';
+import { useBindingGroups } from '../workspace/features/useBindingGroups';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import type { T3CodeDriverKind, T3CodeProviderInstanceView, T3CodeProviderWorkspaceView } from '../../types/t3code';
 import { T3CODE_PLATFORM_ORDER_STORAGE_KEY } from '../../utils/durableUiSettings';
@@ -94,6 +95,7 @@ export function T3codeOverviewSection({
     });
   }, [gatewayName, maskAccountText, providers, savedOrder, search, t, workspace]);
 
+  const { visibleGroups, groupNavigation, clearDriver } = useBindingGroups(groups);
   const privacyLabel = t(privacyModeEnabled ? 'privacy.showSensitive' : 'privacy.hideSensitive');
   const refreshLabel = t('common.shared.refreshAll');
   const linkedAccounts = workspace?.providerInstances.filter(instance => instance.boundAccountId || instance.boundAccountEmail || !instance.isBuiltinDefault).map(instance => ({ id: instance.instanceId })) ?? [];
@@ -122,7 +124,7 @@ export function T3codeOverviewSection({
               aria-label={t('t3code.overview.searchProvidersPlaceholder')}
               placeholder={t('t3code.overview.searchProvidersPlaceholder')}
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { clearDriver(); setSearch(event.target.value); }}
             />
           </div>
           {workspace && (
@@ -146,18 +148,18 @@ export function T3codeOverviewSection({
             <LaunchIcon size={14} className={restarting ? 'loading-spinner' : undefined} aria-hidden="true" />
             {launchLabel}
           </button>
-          <button type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
-            disabled={loading || refreshingAll || busy} title={refreshLabel} aria-label={refreshLabel} onClick={onRefreshAll}>
-            <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : undefined} />
-          </button>
           <T3codeCommonSettings />
-          <ResponsiveDisclosure>
-            <button type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
+          <QuickActions variant="toolbar" scope="t3code.toolbar">
+            <button data-quick="refresh" type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
+              disabled={loading || refreshingAll || busy} title={refreshLabel} aria-label={refreshLabel} onClick={onRefreshAll}>
+              <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : undefined} />
+            </button>
+            <button data-quick="privacy" type="button" className="btn btn-secondary icon-only t3code-toolbar-icon-btn"
               onClick={onTogglePrivacyMode} title={privacyLabel} aria-label={privacyLabel}>
               {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
-            <QuickSettingsPopover type="t3code" />
-          </ResponsiveDisclosure>
+            <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type="t3code" />
+          </QuickActions>
         </div>
       </AccountOverviewToolbar>
 
@@ -185,6 +187,7 @@ export function T3codeOverviewSection({
           )}
         </div>
       )}
+      {groupNavigation}
       {groups.length > 0 && (
         <div className="t3code-overview-list">
           <div className="t3code-overview-columns t3code-overview-aligned" aria-hidden="true">
@@ -193,7 +196,7 @@ export function T3codeOverviewSection({
             <span>{t('t3code.providerWorkspace.runtimeStatus')}</span>
             <span>{t('t3code.overview.actions')}</span>
           </div>
-          {groups.map(({ spec, count, rows }) => (
+          {visibleGroups.map(({ spec, count, rows }) => (
             <section
               key={spec.driver}
               className={`t3code-overview-group ${rows.length > 0 ? 'has-accounts' : 'is-empty'}`}

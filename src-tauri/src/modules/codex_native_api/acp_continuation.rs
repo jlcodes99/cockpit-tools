@@ -47,12 +47,14 @@ pub(super) fn appended_agent_message(
         || active.id.is_none()
         || active.id != config.turn_id
         || !body["previous_response_id"].is_null()
-        || !independent_message(items)
         || protocol::recovery_turn(items).is_none()
     {
         return false;
     }
 
+    // A tool result immediately before this message can already belong to
+    // saved.history. Unlike new_intent, we verify the entire prefix below,
+    // so a new or changed receipt still cannot become a prompt.
     // input_items normalizes agent_message to a user message. Check the wire
     // type too, so an ordinary retry cannot take this recovery path.
     let Some(raw) = body["input"].as_array().and_then(|input| {
@@ -93,11 +95,12 @@ impl Registry {
     pub(super) async fn continue_turn(
         self: &Arc<Self>,
         owner: Owner,
-        config: &LaunchConfig,
+        config: &mut LaunchConfig,
         body: &Value,
         stop: StopSignal,
         compact: bool,
         progress: Option<&Progress>,
+        retry_token: futures_util::future::BoxFuture<'_, Result<String, ServiceError>>,
         active: &mut Option<Arc<Actor>>,
     ) -> Result<Value, ServiceError> {
         let result = Box::pin(self.respond_once(
@@ -114,6 +117,40 @@ impl Registry {
         let Err(failure) = &result else { return result };
         if compact || stop.stopped() || progress.is_some_and(Progress::started) {
             return result;
+        }
+        // A cold CLI may have returned only a temporary catalog. Keep the
+        // turn gate and the original account; retry once, never recursively.
+        if failure.code == catalog_selection::FETCH_FAILED
+            && failure.upstream_not_sent
+            && active.is_none()
+            && config.antigravity_source.is_none()
+            && config.standalone_cli.is_none()
+            && !config.inline_summary
+            && body["previous_response_id"].is_null()
+            && independent_message(&protocol::input_items(body)?)
+            && owner_entry(&self.index.lock().unwrap_or_else(|e| e.into_inner()), &owner).is_none()
+        {
+            let Some(delay) = failure.retry_after else { return result };
+            if let Some(p) = progress {
+                p.phase(Phase::Waiting);
+            }
+            tracing::info!(target: "codex_api", delay_ms = delay.as_millis() as u64,
+                "[NativeAPI][workbuddy] catalog=cooldown_before_retry");
+            let mut shutdown = stop.clone();
+            tokio::select! {
+                biased;
+                _ = shutdown.wait() => return Err(super::super::lifecycle::stopping_error()),
+                _ = tokio::time::sleep(delay) => {}
+            }
+            config.access_token = tokio::select! {
+                biased;
+                _ = shutdown.wait() => return Err(super::super::lifecycle::stopping_error()),
+                token = retry_token => token?,
+            };
+            return Box::pin(self.respond_once(
+                owner, config, body, stop, false, progress, false, active,
+            ))
+            .await;
         }
         let lost_connection = matches!(
             failure.code,
@@ -142,6 +179,9 @@ impl Registry {
         let Some(saved) = files.read().await? else {
             return result;
         };
+        if super::super::workbuddy_cli::crossing(&saved.source_generation, &config.source_generation) {
+            return Err(super::super::workbuddy_cli::source_changed());
+        }
         // A bearer refresh may reuse a verified source, a tenant change may not.
         // In particular a response ID from the old tenant is not a fresh request.
         let other_source = saved.account_id == config.account_id

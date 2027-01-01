@@ -1,4 +1,5 @@
-import { resolveCodexAccountDisplayName } from "../utils/codexAccountDisplayName";
+import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
+import { CodexApiServiceAccountLabel } from "./codex/CodexApiServiceFields";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -34,7 +35,7 @@ export interface CodexImageForwardConfigController {
   /** 账号选择弹框（portal）。 */
   overlay: ReactNode;
   /** 启用勾选框；className 由调用方按所在布局传入。 */
-  renderEnableCheckbox: (className: string) => ReactNode;
+  renderEnableCheckbox: (className: string, label?: string) => ReactNode;
   /**
    * 「选择生图来源」按钮；className 由调用方按所在布局传入。
    * 启动预览行与 DeepSeek 行保持一致（纯文字），配置卡片保留图标。
@@ -80,13 +81,10 @@ export function useCodexImageForwardConfig({
     return registry.ready ? configuredImageAccountIds(ids, accounts, imageGenerationModel, accountModels, registry.deleted) : ids;
   }, [accountIds, accounts, imageGenerationModel, accountModels, registry.ready, registry.deleted]);
   const enabled = selectedIds.length > 0;
-  const selectedAccounts = useMemo(
-    () =>
-      selectedIds
-        .map((accountId) => accounts.find((account) => account.id === accountId))
-        .filter((account): account is CodexAccount => Boolean(account)),
-    [accounts, selectedIds],
-  );
+  const selectedAccounts = useMemo(() => {
+    const byId = new Map(accounts.map(account => [account.id, account]));
+    return selectedIds.map(id => byId.get(id)).filter((account): account is CodexAccount => Boolean(account));
+  }, [accounts, selectedIds]);
 
   useEffect(() => { setError(""); }, [imageGenerationModel]);
 
@@ -162,7 +160,7 @@ export function useCodexImageForwardConfig({
     </div>
   );
 
-  const enableCheckbox = (className: string) => (
+  const enableCheckbox = (className: string, label = t("common.enable")) => (
     <label className={className}>
       <input
         type="checkbox"
@@ -177,7 +175,7 @@ export function useCodexImageForwardConfig({
           void persist([]);
         }}
       />
-      <span>{t("common.enable", "启用")}</span>
+      <span>{label}</span>
     </label>
   );
 
@@ -254,31 +252,16 @@ export function CodexImageForwardConfig({
 
   return (
     <div className="codex-local-access-config-card codex-local-access-config-card-image-forward">
-      <div className="codex-local-access-config-head">
-        <span className="codex-local-access-config-label">
-          {t("codex.localAccess.imageForwardLabel", "启用生图")}
-        </span>
-        <div className="codex-local-access-config-actions">
-          {controller.renderPickButton("btn btn-secondary btn-sm")}
-        </div>
-      </div>
-      {controller.renderEnableCheckbox(
-        "codex-local-access-free-toggle codex-local-access-image-forward-toggle",
-      )}
-      <div className="codex-local-access-image-forward-status">
-        {controller.statusText}
+      <div className="codex-image-sources-header">
+        {controller.renderEnableCheckbox("codex-image-sources-toggle", t("codex.localAccess.imageForwardLabel"))}
+        <span className="codex-image-sources-count">{controller.statusText}</span>
+        {controller.renderPickButton("btn btn-secondary btn-sm")}
       </div>
       {controller.selectedAccounts.length > 0 && (
-        <div className="codex-local-access-image-forward-tags">
-          {controller.selectedAccounts.map((account) => (
-            <span
-              key={account.id}
-              className="codex-local-access-image-forward-tag"
-            >
-              {maskAccountText(
-                resolveCodexAccountDisplayName(account, t("common.apiKeyAccount")),
-              )}
-            </span>
+        <div className="codex-image-sources-list">
+          {controller.selectedAccounts.map(account => (
+            <CodexApiServiceAccountLabel key={account.id}
+              presentation={buildCodexAccountPresentation(account, t)} mask={maskAccountText} />
           ))}
         </div>
       )}

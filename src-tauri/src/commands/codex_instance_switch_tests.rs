@@ -39,6 +39,72 @@ fn isolated_profile(test_name: &str) -> Option<PathBuf> {
 }
 
 #[tokio::test]
+async fn launch_warns_without_overwriting_pending_project_recovery() {
+    use modules::config::CodexAutomaticSessionRepair::{IndexOnly, Off, Quick};
+    use InstanceLaunchMode::{App, Cli};
+
+    let Some(root) = isolated_profile("launch_warns_without_overwriting_pending_project_recovery") else {
+        return;
+    };
+    let backup = root.join("backup");
+    fs::create_dir(&backup).unwrap();
+    let plan = backup.join("project-recovery-plan.json");
+    fs::write(&plan, b"unfinished plan").unwrap();
+    let marker = serde_json::to_vec(&backup).unwrap();
+    for (id, name, mode, repair) in [
+        (DEFAULT_INSTANCE_ID, "default", App, Quick),
+        ("managed", "managed", App, Off),
+        ("cli", "cli", Cli, IndexOnly),
+    ] {
+        modules::config::patch_user_config(|config| {
+            config.codex_automatic_session_repair = repair;
+            Ok(())
+        })
+        .unwrap();
+        let home = root.join(name);
+        fs::create_dir_all(&home).unwrap();
+        let journal = home.join(".cockpit-local-project-recovery.json");
+        fs::write(&journal, &marker).unwrap();
+        let warning = repair_session_visibility_for_selected_instance(id, name, &home, &mode).await;
+        let expected = modules::i18n::translate(
+            &modules::config::get_user_config().language,
+            "codex.sessionManager.repairModal.projectsPending",
+            &[],
+        );
+        assert_eq!(warning, Some(expected), "{name}");
+        assert_eq!(fs::read(&journal).unwrap(), marker);
+        assert_eq!(fs::read(&plan).unwrap(), b"unfinished plan");
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn launch_preparation_failure_warns_only_on_the_affected_attempt() {
+    let Some(root) = isolated_profile("launch_preparation_failure_warns_only_on_the_affected_attempt") else {
+        return;
+    };
+    modules::config::patch_user_config(|config| {
+        config.codex_automatic_session_repair = modules::config::CodexAutomaticSessionRepair::Off;
+        Ok(())
+    })
+    .unwrap();
+    let home = root.join("default");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("config.toml"), "cli_auth_credentials_store = 'file'").unwrap();
+    let auth = home.join("auth.json");
+    fs::write(&auth, b"{").unwrap();
+    let prepare = || {
+        repair_session_visibility_for_selected_instance(
+            DEFAULT_INSTANCE_ID, "default", &home, &InstanceLaunchMode::App,
+        )
+    };
+    assert!(prepare().await.is_some());
+    assert_eq!(fs::read(&auth).unwrap(), b"{");
+    fs::write(auth, b"{}").unwrap();
+    assert!(prepare().await.is_none());
+}
+
+#[tokio::test]
 async fn stopped_api_service_cannot_launch_with_restored_login() {
     let Some(root) = isolated_profile("stopped_api_service_cannot_launch_with_restored_login") else {
         return;

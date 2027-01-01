@@ -31,7 +31,7 @@ pub enum AntigravityDesktopAuthMode {
     SystemCredential,
 }
 
-fn instances_path() -> Result<PathBuf, String> {
+pub(super) fn instances_path() -> Result<PathBuf, String> {
     let data_dir = modules::account::get_data_dir()?;
     Ok(data_dir.join(INSTANCES_FILE))
 }
@@ -185,7 +185,7 @@ fn compare_versions(left: &str, right: &str) -> Option<std::cmp::Ordering> {
     Some(std::cmp::Ordering::Equal)
 }
 
-pub fn resolve_auth_mode() -> AntigravityDesktopAuthMode {
+pub(super) fn detected_auth_mode() -> Option<AntigravityDesktopAuthMode> {
     let info = crate::commands::system::resolve_antigravity_installed_version_info_for_target(
         Some("antigravity"),
     )
@@ -194,13 +194,16 @@ pub fn resolve_auth_mode() -> AntigravityDesktopAuthMode {
             "antigravity",
         ))
     });
-    let Some(info) = info else {
+    info.map(|info| auth_mode_for_version(Some(&info.version)))
+}
+
+pub fn resolve_auth_mode() -> AntigravityDesktopAuthMode {
+    detected_auth_mode().unwrap_or_else(|| {
         modules::logger::log_warn(
             "[Antigravity Legacy Instance] 无法确认 Antigravity 安装版本，默认采用系统凭据认证模式",
         );
-        return AntigravityDesktopAuthMode::SystemCredential;
-    };
-    auth_mode_for_version(Some(&info.version))
+        AntigravityDesktopAuthMode::SystemCredential
+    })
 }
 
 #[cfg(target_os = "windows")]

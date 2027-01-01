@@ -1,25 +1,133 @@
 {
+  "interfaceLayout": {
+    "title": "تخطيط الواجهة",
+    "classic": "كلاسيكي",
+    "modern": "حديث",
+    "shared": "تبقى الحسابات والإعدادات والبيانات كما هي.",
+    "hint": "يمكنك تبديل التخطيط في أي وقت من الإعدادات ← المظهر.",
+    "choose": "اختر تخطيط الواجهة",
+    "classicSummary": "لوحة معلومات وإجراءات مباشرة على البطاقات",
+    "modernSummary": "مساحة عمل واختصارات قابلة للتخصيص"
+  },
+  "workspaceUi": {
+    "currentFirst": "الحالي أولًا",
+    "frequent": "الأكثر استخدامًا",
+    "recent": "المستخدمة مؤخرًا",
+    "currentPage": "الصفحة الحالية",
+    "allDestinations": "جميع الوجهات",
+    "relayIntro": "استخدم مفتاح API واحدًا مع Codex وClaude Code وGemini CLI.",
+    "relaySetup": "أنشئ مفتاحًا في لوحة التحكم، ثم الصقه هنا واحفظه. تعتمد التطبيقات المتاحة على النماذج التي يعرضها المفتاح.",
+    "relayUsageError": "تعذّر تحميل بيانات الاستخدام. أعد المحاولة.",
+    "relayModelsError": "تعذّر تحميل النماذج. أعد المحاولة.",
+    "saveFailed": "تعذّر حفظ تخطيط الواجهة. حاول مرة أخرى.",
+    "home": "مساحة العمل",
+    "platforms": "المنصات",
+    "tools": "الأدوات",
+    "pinned": "المنصات المثبّتة",
+    "pin": "تثبيت المنصة",
+    "unpin": "إلغاء التثبيت",
+    "noPins": "لا توجد منصات مثبّتة بعد",
+    "jump": "انتقال سريع",
+    "jumpHint": "البحث عن منصة أو أداة أو حساب",
+    "remoteJumpHint": "البحث عن منصة أو أداة",
+    "searchInWorkspace": "البحث في كل الحسابات",
+    "searchAccounts": "البحث عن حساب أو وسم أو منصة",
+    "searchPlatforms": "البحث عن منصة",
+    "allPlatforms": "جميع المنصات",
+    "accountCount": "الحسابات · {{count}}",
+    "openPlatform": "إدارة {{name}}",
+    "inWorkspace": "عرض في الحسابات",
+    "preview": "معاينة",
+    "noCurrent": "الحساب الحالي غير معروف",
+    "attention": "بحاجة للمراجعة",
+    "authorization": "يلزم تسجيل الدخول",
+    "verification": "يلزم التحقق",
+    "quotaError": "تعذّر جلب الحصة",
+    "restricted": "الحساب مقيّد",
+    "noMatches": "لا توجد نتائج",
+    "resetFilters": "مسح عوامل التصفية",
+    "compare": "مقارنة الحصص",
+    "endCompare": "إنهاء المقارنة",
+    "compareHint": "اختر حسابًا آخر من القائمة لمقارنة الحصص هنا.",
+    "layoutHint": "تظهر المنصات المثبّتة أولًا. تليها في الشريط الجانبي ومساحة العمل المنصات المحددة لمساحة العمل التي تضم حسابات، بهذا الترتيب.",
+    "guideOverview": "اطّلع على الحسابات الحالية والمقترحة والمشكلات على مختلف المنصات.",
+    "guideJump": "اضغط على {{shortcut}} للعثور على منصة أو أداة. أدخل بريدًا إلكترونيًا أو وسمًا واختر «البحث في كل الحسابات».",
+    "guideShortcuts": "اضغط على {{shortcut}} في صفحة المنصة للوصول إلى أدواتها. اضغط على {{find}} للانتقال إلى حقل البحث في القائمة الحالية.",
+    "guideCompare": "في صفحة المنصة، حدّد حسابًا آخر لمقارنته بالحساب الحالي. حدّد حسابين لمقارنة الحصص وأوقات التجديد بينهما.",
+    "guidePins": "افتح «المزيد من المنصات» في الشريط الجانبي لتثبيت المنصات أو ترتيبها. اضغط {{shortcut}} للبحث عن إعداد أو منصة أو أداة.",
+    "start": "اختر منصة ثم أضف حسابك الأول من صفحة الحسابات.",
+    "otherPlatforms": "منصات أخرى",
+    "library": "الحسابات",
+    "operations": "الجلسات والأتمتة",
+    "connections": "الاتصالات والوصول",
+    "developerTools": "إضافات التطوير",
+    "support": "المساعدة والصيانة",
+    "findTool": "البحث عن أداة أو منصة",
+    "switchAccounts": "تبديل الحساب",
+    "viewAll": "عرض الكل ({{count}})",
+    "noOtherAccounts": "لا توجد حسابات أخرى على هذه المنصة",
+    "moreMetrics": "حصص أخرى ({{count}})",
+    "compareCurrent": "مقارنة بالحساب الحالي",
+    "upcomingResets": "مواعيد تجديد الحصص",
+    "intro": "جولة في مساحة العمل",
+    "replay": "إعادة الجولة",
+    "tourHome": "تحقّق من الحساب الحالي",
+    "tourHomeBody": "اختر منصة لعرض الحساب الحالي وحصصه ومواعيد تجديدها. يبقى الحساب نفسه عند اختيار المنصة. يمكنك المقارنة أو التبديل من القائمة أدناه.",
+    "next": "التالي",
+    "openHome": "فتح مساحة العمل",
+    "tourRemote": "يعرض التنقل المنصات البعيدة المدعومة. اضغط {{shortcut}} لفتح الأدوات أو التحقق بخطوتين أو السجلات.",
+    "left5h": "المتبقي في ٥ س",
+    "leftWeek": "المتبقي أسبوعيًا",
+    "leftMonth": "المتبقي شهريًا",
+    "used5h": "المستخدم في ٥ س",
+    "usedWeek": "المستخدم أسبوعيًا",
+    "firstAccount": "إضافة حسابك الأول",
+    "unsuccessful": "غير ناجحة",
+    "jumpFolder": "انتقال إلى مجلد",
+    "sessionSummary": "المجلدات {{folders}} · الجلسات {{total}}",
+    "searchProviders": "ابحث عن مزوّد أو رابط أو نموذج",
+    "searchSettings": "البحث في الإعدادات",
+    "byTask": "حسب المهمة",
+    "byPlatform": "حسب المنصة",
+    "withAccounts": "بحسابات",
+    "currentPlan": "الخطة الحالية",
+    "notEnabled": "غير مفعّل",
+    "searchTasks": "البحث عن مهمة أو نموذج",
+    "sendTop": "نقل للأعلى",
+    "sendMore": "نقل إلى المزيد",
+    "usageSummary": "نظرة عامة",
+    "usageSources": "مصادر البيانات وإعدادات الفحص",
+    "searchModels": "البحث عن نموذج",
+    "manualShort": "الدليل",
+    "serviceAccounts": "الحسابات",
+    "serviceCooldown": "انتظار",
+    "serviceMoved": "انتقلت خدمة API إلى هنا",
+    "serviceHint": "هنا يمكنك إضافة حسابات وتشغيل خدمة API أو التبديل إليها. اضغط على رقم لعرض مجموعة الحسابات ووسّع الشريط لعرض تفاصيل الاتصال والحصص. اختر «إدارة» من قائمة «⋯» لفتح صفحة الخدمة.",
+    "serviceLaunchOptions": "خيارات التشغيل",
+    "serviceUse": "استخدام خدمة API في Codex",
+    "serviceOnly": "تفعيل الخدمة فقط",
+    "serviceHide": "إخفاء الاختصار وإيقاف الخدمة",
+    "serviceConnection": "الاتصال",
+    "serviceNetwork": "الشبكة والبوابات",
+    "noAttention": "لا توجد حسابات تتطلب إجراءً"
+  },
   "codexRepair": {
     "transport": "اتصال WebSocket",
     "hint": "إذا لم تصل الردود إلا بعد محاولات الاتصال من 1/5 إلى 5/5، جرّب إيقافه واستخدام بث HTTP.",
     "target": "ينطبق على {{name}}",
-    "title": "استعادة الإعدادات الافتراضية",
-    "description": "يعيد ضبط config.toml مع الاحتفاظ بتسجيل الدخول والمحادثات وآخر نسخة محلية فقط.",
-    "backup": "آخر إعادة ضبط {{time}}",
-    "undo": "تراجع",
-    "reset": "إعادة ضبط",
-    "enable": "تفعيل WebSocket",
-    "disable": "تعطيل WebSocket",
-    "resetConfirm": "ستُحذف الإعدادات المخصصة بما فيها MCP والنماذج، وسيُعاد إعداد الخدمات المرتبطة عند التشغيل. احفظ عملك أولًا.",
-    "undoConfirm": "ستحل آخر نسخة محل config.toml وستفقد التغييرات اللاحقة.",
-    "enableConfirm": "السماح باتصال WebSocket واستعادة الاتصال المدمج للحسابات الرسمية. احفظ عملك أولًا.",
-    "disableConfirm": "ستستخدم الحسابات الرسمية إعداد HTTPS منفصلًا وقد تختفي بعض المحادثات. احفظ عملك أولًا.",
-    "restart": "تطبيق وإعادة تشغيل",
-    "prepare": "تجهيز CLI",
-    "saved": "طُبقت الإعدادات.",
+    "delete": "حذف الإعدادات",
+    "deleteTitle": "هل تريد حذف الإعدادات؟",
+    "description": "إنشاء نسخة احتياطية وحذف config.toml مع الاحتفاظ ببيانات الدخول والمحادثات. تُحفظ آخر نسخة فقط.",
+    "backup": "آخر حذف {{time}}",
+    "undo": "التراجع عن الحذف",
+    "deleteConfirm": "ستُحذف إعدادات النماذج وMCP وWebSocket. سيهيئ Codex الإعدادات بنفسه عند التشغيل التالي. قد تتعطل خدمات API والمزوّدون المخصصون مؤقتًا.",
+    "undoConfirm": "ستحل النسخة الاحتياطية محل config.toml. ستفقد الإعدادات الجديدة وستُحذف النسخة بعد الاستعادة.",
+    "deletedNotice": "حُذفت الإعدادات. اختر «{{action}}» ليهيئ Codex الإعدادات.",
+    "invalid": "تعذر التعرف على إعدادات الاتصال. تحقق من config.toml.",
+    "restartNotice": "تسري إعدادات WebSocket بعد إعادة تشغيل Codex. اختر «{{action}}» عندما تكون مستعدًا.",
+    "configNotice": "تم تحديث الإعدادات وستسري بعد إعادة تشغيل Codex. اختر «{{action}}» عندما تكون مستعدًا.",
     "changed": "تغيرت الإعدادات. تحقق منها وحاول مجددًا.",
-    "conflict": "اسم موفر HTTP مستخدم بالفعل.",
-    "invalid": "الاتصال غير معروف. تحقق من config.toml أو أعد ضبطه."
+    "conflict": "اسم موفر HTTP مستخدم بالفعل."
   },
   "switchNotice": {
     "label": "إشعارات تبديل الحساب",
@@ -151,6 +259,60 @@
     "t3CodeSyncedSaved": "تمت مزامنة T3 Code (يُطبّق عند التشغيل أو إعادة التحميل التالي)",
     "t3CodeNotFound": "لم يتم العثور على تثبيت T3 Code أو دليل بياناته المحلي."
   },
+  "relayProbe": {
+    "title": "اختبار النموذج",
+    "passed": "نجح آخر اختبار",
+    "failed": "فشل الاختبار",
+    "cost": "يرسل كل حساب طلب محادثة فعليًا قد يستهلك من الحصة. يفضّل الاختيار التلقائي نموذج بدء التشغيل.",
+    "incomplete": "لم تكتمل بعض الاختبارات. راجع إعدادات الحساب وأعد المحاولة."
+  },
+  "pelicanMonitor": {
+    "title": "فحوص مجدولة",
+    "help": "يبدأ الفحص عند التفعيل ويتكرر أثناء تشغيل Cockpit. يستهلك كل سؤال استدلالي من ثلاثة أجزاء من الحصة. يصلك تنبيه عند خطأ نتيجتين قابلتين للتقييم على التوالي ثم عند التعافي. النتائج إرشادية فقط.",
+    "pending": "بانتظار إعادة الفحص",
+    "suspect": "تراجع محتمل في الاستدلال",
+    "recovered": "عاد إلى المستوى العادي",
+    "failed": "فشل الطلب",
+    "unscored": "تعذر التقييم",
+    "window": "فترة التغير المحتملة",
+    "first": "أول نتيجة غير طبيعية",
+    "intervalError": "أدخل عددًا صحيحًا موجبًا صالحًا من الدقائق.",
+    "reasoning": "الاستدلال",
+    "both": "كلاهما",
+    "hiddenSelected": "يخفي عامل التصفية الحالي {{count}} من الحسابات المحددة.",
+    "bulkHelp": "الحسابات المحددة {{count}}، المفعّلة {{active}}. سيستبدل التطبيق إعدادات الجدولة الحالية. حدّد حسابًا واحدًا لعرض سجله.",
+    "apply": "تطبيق على المحدد",
+    "confirmApply": "هل تريد تفعيل هذه الإعدادات للحسابات التالية وعددها {{count}} واستبدال أي جداول حالية؟",
+    "confirmDisable": "هل تريد تعطيل الفحص للحسابات التالية وعددها {{count}} مع الاحتفاظ بإعدادات كل حساب؟",
+    "fingerprintHelp": "يرسل كل فحص للبصمة ثلاثة طلبات أثناء تشغيل Cockpit. يُحسب اختلاف النموذج أو انخفاض الثقة حالة شاذة واحدة. تعيد المطابقة العدّاد إلى الصفر. تُتخطى الطلبات الفاشلة والنتائج غير الحاسمة.",
+    "reasoningExtra": "يُضاف سؤال استدلال. خطآن متتاليان يؤديان إلى إشعار فقط.",
+    "minimumConfidence": "الحد الأدنى للثقة (%)",
+    "consecutive": "عدد الحالات الشاذة المتتالية",
+    "thresholdError": "أدخل عددًا صحيحًا من 1 إلى 100 للثقة ومن 3 إلى 100 للحالات الشاذة.",
+    "notify": "إشعارات سطح المكتب",
+    "excludeAutoSwitch": "استبعاد من التبديل التلقائي",
+    "pauseApi": "إيقاف توجيه API مؤقتًا",
+    "safety": "تبقى الإعدادات والارتباطات محفوظة حتى رفع الاستبعاد يدويًا.",
+    "apiScope": "قد يتعذر استخدام المفاتيح التي لا تضم عضوًا متاحًا آخر.",
+    "streak": "حالات شذوذ البصمة المتتالية",
+    "excluded": "مستبعد من التبديل التلقائي",
+    "lastAction": "آخر إجراء",
+    "release": "رفع الاستبعاد",
+    "manualRecovery": "ارفع الاستبعاد هنا لاستئناف توجيه API.",
+    "api": {
+      "paused": "توجيه API متوقف مؤقتًا"
+    }
+  },
+  "sessionWakeup": {
+    "help": "شغّل نسخة Codex المكتبية الافتراضية من Cockpit وابقَ مسجّلًا. تصل المطالبة مرة لكل جلسة مختارة عند كل تشغيل. تُتخطى الجلسات المشغولة أو المنتظرة لإدخال.",
+    "wrongAccount": "تسجيل الدخول لا يطابق حساب المهمة أو مساحة العمل. لم تُرسل المطالبة. تحقق من النسخة الافتراضية.",
+    "choose": "اختر جلسة واحدة على الأقل.",
+    "api": "يمكن جدولة جلسات مفتاح API. يتطلب التشغيل عند تجدد الحصة وقت تجدد معلومًا.",
+    "prompt": "تابع العمل غير المكتمل من الدور السابق.",
+    "confirm": "تشغيل «{{name}}» الآن وإرسال المطالبة لكل جلسة من {{count}} جلسات؟",
+    "count": "عدد الجلسات المحددة {{count}}",
+    "result": "بدأت {{success}} جلسات · غير مؤكدة {{failed}}"
+  },
   "pelican": {
     "caseKinds": {
       "mathExact": "رياضيات · احتمال دقيق",
@@ -239,6 +401,8 @@
       "invalidId": "معرّف السجل غير صالح.",
       "providerUnavailable": "المزوّد أو مفتاح API المحفوظ غير متاح.",
       "providerChanged": "تغيّر العنوان أو البروتوكول. ابدأ اختبارًا جديدًا.",
+      "modelUnavailable": "هذا النموذج غير متاح في إعدادات Codex المسبقة. حدّث القائمة أو اختر نموذجًا آخر.",
+      "fingerprintModelUnavailable": "لا يوجد مرجع لهذا النموذج في Dubias. حدّث المكتبة أو اختر نموذجًا آخر.",
       "fingerprintDataUnavailable": "تعذر تحميل بيانات الكاشف المرجعي. تحقق من الشبكة ثم أعد المحاولة.",
       "fingerprintImageRequired": "يتطلب وضع الصور تجهيز صور التحدي قبل البدء.",
       "fingerprintImageFailed": "فشل إنشاء صور التحدي.",
@@ -250,6 +414,8 @@
     "effort": "عمق التفكير",
     "concurrency": "مهام متوازية",
     "prompt": "التوجيه",
+    "allTags": "كل الوسوم",
+    "manualPaused": "التحديث التلقائي معطل في {{total}} من الحسابات المختارة. سيظل الاختبار اليدوي يرسل طلبات إليها.",
     "pinPrompt": "تثبيت السؤال المخصص",
     "replacePinnedPrompt": "استبدال السؤال المثبت",
     "unpinPrompt": "إلغاء تثبيت السؤال",
@@ -326,6 +492,7 @@
       "bankTitle": "بنك Dubias المرجعي",
       "bankReady": "{{models}} نموذجاً · بتاريخ {{date}}",
       "bankWillDownload": "غير محمّل بعد (سيتم تنزيل ~7.5 ميغابايت تلقائياً عند أول تشغيل)",
+      "bankUnavailable": "مكتبة Dubias المرجعية غير متاحة. نزّلها أو حدّثها لفحص البصمة.",
       "bankRefresh": "تحديث",
       "bankDownloadNow": "تنزيل الآن",
       "bankModels": "{{count}} نموذجاً مرجعياً",
@@ -419,14 +586,33 @@
     "inheritsPlatformHint": "يُستخدم وكيل المنصة إن كان مفعّلاً، وإلا تُستخدم إعدادات الوكيل الافتراضية."
   },
   "common": {
+    "oauthCallbackInvalid": "تعذّر التحقق من استجابة تسجيل الدخول. ابدأ تسجيل الدخول مجددًا.",
     "weeklyResetSoonFirst": "أقرب تجديد أسبوعي",
     "remainingQuota": "الحصة المتبقية",
     "secondUnit": "ث",
     "diagnosticOriginal": "نص الخطأ الأصلي",
+    "quickActions": {
+      "customize": "تخصيص الاختصارات",
+      "pin": "تثبيت في المقدمة",
+      "unpin": "إلغاء التثبيت",
+      "reorder": "اسحب لتغيير الترتيب",
+      "auto": "إظهار عند توفر مساحة",
+      "hide": "إظهار ضمن المزيد فقط",
+      "fill": "ملء المساحة المتاحة",
+      "provider": "تبديل المزوّد",
+      "path": "مسار التشغيل",
+      "failed": "تعذّر الحفظ. حاول مجددًا.",
+      "pinned": "مثبّتة",
+      "automatic": "إظهار عند توفر مساحة",
+      "more": "ضمن المزيد فقط",
+      "shortOnSpace": "ضمن المزيد حتى تتوفر مساحة"
+    },
     "moreActions": "مزيد من الإجراءات",
     "activeFilters": "عوامل التصفية · {{count}}",
     "commonSettings": "إعدادات شائعة",
     "automation": {
+      "invalidImportFile": "يجب أن يكون الملف رقم {{n}} ملفًا عاديًا قابلًا للقراءة.",
+      "importErrors": "تعذّر استيراد بعض العناصر. راجع الملخص قبل إعادة المحاولة.",
       "invalidPlatform": "منصة حساب غير معروفة. شغّل cockpit-cli account platforms لعرض المعرّفات المدعومة.",
       "hostUnavailable": "شغّل تطبيق Cockpit Tools لسطح المكتب باستخدام مجلد البيانات هذا، ثم أعد المحاولة.",
       "responseTimeout": "لم يُرجع Cockpit Tools نتيجة في الوقت المحدد. تحقّق من الحالة الحالية قبل تكرار التغيير.",
@@ -525,6 +711,7 @@
       "directLargeRequestTimeout": "انتهت مهلة إرسال هذا الطلب الكبير ({{size}}) إلى {{target}} قبل استلام الاستجابة. قد يتجاوز السجل الكبير أو الصور مهلة الرفع أو الخادم المصدر؛ قم بضغط المحادثة أو بدء محادثة جديدة ثم أعد المحاولة."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "أضف النموذج إلى قائمة المورّد واحفظها. الاختبار مؤقت.",
       "averageRemaining": "متوسط المتبقي",
       "choiceNext": "الطلبات التالية",
       "choiceAuto": "تلقائي",
@@ -626,7 +813,12 @@
       "tierAdjusted": "تم التعديل إلى القياسي",
       "averageCache": "متوسط إصابة الذاكرة",
       "ownerQuotaExhausted": "نفدت حصة الحساب الأصلي. انتظر تجديد حصته أو ابدأ محادثة جديدة بحساب لديه حصة متاحة.",
-      "ownerQuotaResendInput": "ينتمي الرد السابق إلى حساب بلغ حد الاستخدام. أعد إرسال مدخلات المحادثة كاملة دون previous_response_id."
+      "ownerQuotaResendInput": "ينتمي الرد السابق إلى حساب بلغ حد الاستخدام. أعد إرسال مدخلات المحادثة كاملة دون previous_response_id.",
+      "choicePinned": "مثبّت",
+      "choicePool": "إجمالي المجموعة",
+      "choiceExhausted": "نفدت الحصة",
+      "choiceExhaustedHint": "نفدت حصة الحساب المثبّت. اختر حسابًا آخر أو عُد إلى الاختيار التلقائي.",
+      "choiceRestore": "استعادة الاختيار التلقائي"
     },
     "apiKeyAccount": "حساب API Key",
     "status": "الحالة",
@@ -694,6 +886,16 @@
       "invalidAccountId": "معرّف الحساب مطلوب."
     },
     "confirm": "تأكيد",
+    "colors": {
+      "purple": "بنفسجي",
+      "blue": "أزرق",
+      "teal": "أزرق مخضر",
+      "orange": "برتقالي",
+      "pink": "وردي",
+      "red": "أحمر",
+      "green": "أخضر",
+      "indigo": "نيلي"
+    },
     "cancel": "إلغاء",
     "cancelling": "جارٍ الإلغاء...",
     "cancelled": "تم الإلغاء",
@@ -711,6 +913,8 @@
     "back": "رجوع",
     "open": "فتح",
     "copy": "نسخ",
+    "copyFailed": "تعذّر النسخ. حاول مجددًا.",
+    "openLinkFailed": "تعذّر فتح الرابط",
     "copied": "تم النسخ",
     "add": "إضافة",
     "enable": "تفعيل",
@@ -776,7 +980,16 @@
         "clearLogs": "مسح",
         "historyLoadFailed": "فشل قراءة سجلات تسجيل الحضور التلقائي: {{message}}",
         "historyLoading": "جارٍ قراءة سجلات تسجيل الحضور التلقائي...",
-        "noHistory": "لا توجد سجلات تسجيل الوصول التلقائي خلال آخر 30 يومًا"
+        "noHistory": "لا توجد سجلات تسجيل الوصول التلقائي خلال آخر 30 يومًا",
+        "durationMs": "{{ms}} مللي ثانية",
+        "durationSeconds": "{{seconds}} ثانية",
+        "durationTitle": "إجمالي وقت التسجيل",
+        "logSuccess": "نجاح ({{done}}/{{total}})",
+        "logPartial": "نجاح جزئي ({{done}}/{{total}})",
+        "logIncomplete": "غير مكتمل",
+        "detailSuccess": "تم التسجيل بنجاح",
+        "detailAlreadyClaimed": "تم الاستلام اليوم",
+        "detailError": "خطأ في التسجيل"
       },
       "addAccount": "إضافة حساب",
       "columns": {
@@ -789,6 +1002,7 @@
         "creditPackage": "حزمة الرصيد",
         "sharedCreditPackage": "حزمة الرصيد المشتركة",
         "account": "الحساب",
+        "activityTime": "الوقت",
         "createdAt": "وقت الإنشاء",
         "userId": "معرف المستخدم"
       },
@@ -830,7 +1044,8 @@
         "empty": "بيانات الاستيراد فارغة.",
         "sizeLimit": "يجب ألا يتجاوز الملف {{limit}} MiB.",
         "countLimit": "يمكن استيراد {{count}} حساب كحد أقصى في المرة الواحدة.",
-        "itemFailed": "العنصر {{index}}: {{error}}"
+        "itemFailed": "العنصر {{index}}: {{error}}",
+        "invalidJsonAt": "تنسيق JSON غير صالح. تحقّق من السطر {{line}} والعمود {{column}}."
       },
       "externalImport": {
         "bundleInvalidJson": "حزمة الاستيراد ليست JSON صالحا",
@@ -854,7 +1069,7 @@
         "stepFetch": "جلب الحزمة",
         "stepParse": "تحليل المحتوى",
         "stepImport": "استيراد الحسابات",
-        "stepRefresh": "تحديث القائمة",
+        "stepRefresh": "طلب التحديث",
         "errorsTitle": "العناصر الفاشلة",
         "viewAccounts": "عرض حسابات Codex",
         "copyErrors": "نسخ الأخطاء",
@@ -905,6 +1120,7 @@
         "accountSaved": "تم حفظ الحساب",
         "accountSaveFailed": "تعذر حفظ الحساب",
         "checkInApp": "تحقق من النتيجة في التطبيق",
+        "copyDeviceCode": "نسخ الرمز",
         "copyAuthLink": "نسخ رابط الدخول",
         "copyAuthFailed": "تعذّر نسخ رابط الدخول. أعد المحاولة.",
         "codeRejected": "رُفض هذا الرمز. أعد فتح المتصفح والصق رمز التفويض الجديد.",
@@ -919,9 +1135,12 @@
         "manualCallbackLabel": "إدخال رابط رد النداء يدويًا",
         "manualCallbackPlaceholder": "الصق رابط رد النداء الكامل، مثل: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "تسجيل الدخول عبر أدوات مطوّري WeChat",
-        "devtoolsDesc": "امسح رمز QR باستخدام WeChat وأكّد تسجيل الدخول لإضافة حساب CodeBuddy CN."
+        "devtoolsDesc": "امسح رمز QR باستخدام WeChat وأكّد تسجيل الدخول لإضافة حساب WorkBuddy Code CN."
       },
       "refreshAll": "تحديث الكل",
+      "accountListFailed": "تعذر تحميل قائمة الحسابات",
+      "accountUnreadable": "تعذرت قراءة الحساب حالياً.",
+      "refreshCounts": "اكتمل التحديث · نجح {{succeeded}} · فشل {{failed}}",
       "refreshSuccess": "تم التحديث",
       "refreshFailed": "فشل التحديث: {{error}}",
       "refreshQuota": "تحديث الحصة",
@@ -931,6 +1150,7 @@
         "customReset": "إعادة ضبط الترتيب",
         "customModalDesc": "اسحب الحسابات أو استخدم أزرار أعلى/أسفل لتعديل ترتيب العرض.",
         "customModalTitle": "ترتيب الحسابات",
+        "weeklyReset": "وقت إعادة الضبط الأسبوعي",
         "customSettingsTooltip": "إعداد الترتيب المخصص",
         "custom": "ترتيب مخصص",
         "dragToReorder": "اسحب لإعادة الترتيب",
@@ -1072,6 +1292,7 @@
     "deleteTagWarning": "هل أنت متأكد من حذف هذا الوسم من جميع الحسابات؟",
     "expand": "توسيع",
     "processing": "جارٍ المعالجة...",
+    "selectPage": "تحديد الصفحة",
     "selectAll": "تحديد الكل",
     "quota": {
       "weeklyWindow": "أسبوع"
@@ -1121,13 +1342,23 @@
       "failed": "تعذر إتمام العملية. تم الاحتفاظ بآخر حالة معروفة. أعد المحاولة.",
       "loginAttempt": "محاولة دخول لحساب غير محدد",
       "removed": "حساب محلي محذوف"
-    }
+    },
+    "scrollHorizontally": "مرّر أفقيًا لرؤية المزيد",
+    "accountExport": {
+      "summary": "المحدد {{total}} · المصدّر {{exported}} · المستبعد {{excluded}} · المتعذر {{failed}}",
+      "retry": "إعادة محاولة العناصر المتعذرة",
+      "unreadable": "تعذرت قراءة هذه الحسابات. يتضمن الملف الحسابات التي تم تصديرها بنجاح فقط.",
+      "excluded": "لا يمكن تصدير الحسابات من هذه الأنواع",
+      "retryFailed": "فشلت المحاولة مجددًا. تم الاحتفاظ بالحسابات المحملة سابقًا.",
+      "incomplete": "التصدير غير مكتمل. تعذّرت قراءة {{count}} من الحسابات."
+    },
+    "accountDeletePending": "تم حذف {{count}} من الحسابات. لا تزال هناك ملفات مؤقتة تحتاج إلى التنظيف. {{error}}"
   },
   "floatingCard": {
     "selectPlatform": "تبديل المنصة",
     "currentAccount": "الحالي",
     "recommendedAccount": "الحساب الموصى به",
-    "accountPreview": "معاينة الحساب",
+    "accountPreview": "معاينة",
     "plan": "الخطة",
     "cycle": "الدورة",
     "status": "الحالة",
@@ -1157,6 +1388,7 @@
       "switchFailed": "فشل التبديل: {{error}}",
       "stopInstanceBeforeSwitch": "أوقف المثيل قبل تبديل الحساب",
       "pinFailed": "فشل تحديث حالة التثبيت: {{error}}",
+      "saveCloseFailed": "تعذر حفظ تفضيل الإغلاق. {{error}}",
       "closeFailed": "فشل الإغلاق: {{error}}"
     },
     "hiddenNotification": {
@@ -1251,6 +1483,8 @@
       "settings": "الإعدادات"
     },
     "gemini": "Gemini",
+    "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "إدارة الحسابات",
@@ -1264,9 +1498,11 @@
     "instances": "مثيلات متعددة",
     "manual": "دليل الاستخدام",
     "quickUpdate": {
-      "update": "تحديث",
-      "restart": "إعادة التشغيل",
-      "installing": "جارٍ التثبيت"
+      "available": "إصدار جديد",
+      "downloading": "جارٍ التنزيل",
+      "authorizing": "طلب الإذن",
+      "installing": "جارٍ التثبيت",
+      "ready": "إعادة التشغيل"
     },
     "codebuddy": "CodeBuddy​",
     "qoder": "Qoder​",
@@ -1274,7 +1510,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN",
     "minimaxcode": "MiniMax Code",
     "zed": "منصة Zed",
     "expandSidebar": "توسيع الشريط الجانبي",
@@ -1352,7 +1588,7 @@
     "editChildPlatform": "تحرير المنصة الفرعية",
     "setAsDefaultInGroup": "تعيينها كمنصة افتراضية في هذه المجموعة",
     "removeFromGroup": "إزالة من المجموعة",
-    "sidebarSelectedUnlimited": "محدد ({count})",
+    "sidebarSelectedUnlimited": "محدد ({{count}})",
     "tipWithGroupsUnlimited": "فرز المنصات والمجموعات المحددة يدوياً",
     "enabledToggle": "مفعّل",
     "groupEnabledHint": "تفعيل أو تعطيل جميع منصات المجموعة",
@@ -1370,6 +1606,8 @@
     "title": "مثيلات متعددة",
     "subtitle": "تكوين مستقل لكل مثيل، تشغيل متوازٍ بحسابات متعددة.",
     "defaultName": "المثيل الافتراضي",
+    "readTimeout": "انتهت مهلة تحميل قائمة المثيلات. حاول مجددًا.",
+    "noMatches": "لا توجد مثيلات مطابقة",
     "search": "بحث المثيلات",
     "sort": {
       "label": "الترتيب",
@@ -1588,6 +1826,7 @@
       "deleted": "تم حذف المثيل",
       "started": "تم تشغيل المثيل",
       "stopped": "تم إيقاف المثيل",
+      "startSummary": "تم تشغيل {{started}} من أصل {{total}} من المثيلات المحددة",
       "startedAll": "تم تشغيل جميع المثيلات المتوقفة",
       "restartedAll": "تم إعادة تشغيل المثيلات قيد التشغيل",
       "closedAll": "تم إيقاف جميع المثيلات",
@@ -1791,8 +2030,8 @@
       "modernAccounts": "واجهة الحسابات الحديثة",
       "modernAccountsDesc": "استخدم مظهرًا موحّدًا لعلامات التبويب وقوائم تبديل المنصات وأشرطة الأدوات وبطاقات الحسابات. عطّل الخيار لاستعادة المظهر الكلاسيكي.",
       "modernAccountsSaveFailed": "تعذّر حفظ المظهر. حاول مرة أخرى.",
-      "themeLight": "فاتح (Light)",
-      "themeDark": "داكن (Dark)",
+      "themeLight": "فاتح",
+      "themeDark": "داكن",
       "themeSystem": "حسب النظام",
       "uiScale": "مقياس الواجهة",
       "uiScaleDesc": "ضبط مقياس الواجهة (⌘+/⌘- أو Ctrl+/Ctrl-، ⌘0/Ctrl+0 لإعادة التعيين)",
@@ -1802,6 +2041,8 @@
       "autoRefreshDesc": "تردد التحديث التلقائي في الخلفية",
       "antigravityAutoRefreshDesc": "يتحقق agy من الحصة دوريًا ويتخطى الحساب الحالي عند مزامنة الحصة مباشرةً.",
       "codexAutoRefreshDesc": "تردد التحديث التلقائي في الخلفية",
+      "codexSubscriptionRefresh": "تحديث حالة الاشتراك تلقائيًا",
+      "codexSubscriptionRefreshDesc": "يتحقق من حالة اشتراك الحسابات كل ساعة في الخلفية. عند التعطيل، يبقى التحديث اليدوي فقط؛ ولا يتأثر التحديث التلقائي للحصص.",
       "autoRefreshDisabled": "معطل",
       "autoRefreshCustom": "مخصص...",
       "every15min": "كل 15 دقيقة",
@@ -1814,6 +2055,9 @@
       "closeBehaviorAsk": "اسأل في كل مرة",
       "closeBehaviorMinimize": "تصغير إلى الدرج",
       "closeBehaviorQuit": "إنهاء التطبيق",
+      "startupAndWindow": "بدء التشغيل والنافذة",
+      "trayAndFloating": "علبة النظام والبطاقة العائمة",
+      "backgroundTasks": "التحديثات ومهام الخلفية",
       "startupMinimized": "بدء التشغيل مصغّرًا",
       "startupMinimizedDesc": "تصغير النافذة الرئيسية تلقائيًا بعد اكتمال تشغيل التطبيق؛ يمكن استعادتها من Dock أو شريط المهام أو الدرج",
       "rememberMainWindowState": "تذكّر موضع النافذة الرئيسية وحجمها",
@@ -1866,7 +2110,7 @@
       "codexSyncWsl": "مزامنة Codex مع WSL",
       "codexSyncWslDesc": "بعد تبديل حساب Codex الافتراضي، تتم كتابة auth.json و config.toml أيضًا إلى مجلد إعدادات Codex في WSL.",
       "codexAppUiInjection": "عرض الحصة في شريط Codex",
-      "codexAppUiInjectionDesc": "يعرض الشريط السفلي لحقل الإدخال في Codex المرتبط بخدمة API حصة النموذج المحدد (حصص GPT لخمس ساعات وللأسبوع، أو رصيد DeepSeek، أو حصة Grok)، مع سرعة الإخراج ونسبة إصابة الذاكرة المؤقتة للمحادثة الحالية. يتضمن مربع الحوار الحصص ومقاييس المحادثة وإحصاءات خدمة API. يمكن التبديل بين طلبات المحادثة الحالية والخدمة كاملة، وتحميل المزيد أو تحديث البيانات. عند تعذّر تأكيد الارتباط بالمحادثة أو توفر قياس زمني صالح، تعرض المقاييس المعنية —. أبقِ Cockpit Tools قيد التشغيل في الخلفية؛ تحديث الحصص يتطلب اتصالاً بالشبكة. يعرض WorkBuddy الرصيد المتبقي للحساب المرتبط. ويعرض Antigravity حصة النموذج المحدد ورصيد الذكاء الاصطناعي المتاح. انقر لعرض التفاصيل أو تحديث البيانات. عند استخدام خدمة API المحلية الأصلية، يمكنك اختيار حساب لهذه المحادثة أو العودة للاختيار التلقائي من نافذة الاستخدام.",
+      "codexAppUiInjectionDesc": "اعرض حصة النموذج وإحصاءات المحادثة في الشريط السفلي عند ربط Codex بخدمة API.",
       "codexAppUiInjectionPoolLabel": "الحسابات",
       "codexAppUiInjectionWeeklyLabel": "أسبوع",
       "codexAppUiInjectionFiveHourLabel": "5 س",
@@ -1914,7 +2158,7 @@
       "kiroPathReset": "إعادة التعيين إلى الوضع الافتراضي",
       "cursorPathReset": "إعادة تعيين الافتراضي",
       "codexLaunchOnSwitch": "تشغيل تطبيق Codex App تلقائيًا عند تبديل Codex",
-      "codexLaunchOnSwitchDesc": "تشغيل أو إعادة تشغيل تطبيق Codex App تلقائيًا بعد تبديل الحساب",
+      "codexLaunchOnSwitchDesc": "تشغيل تطبيق Codex App أو إعادة تشغيله بعد التبديل اليدوي للحساب. يعيد التبديل التلقائي للحصة تشغيل Codex فقط إذا كان قيد التشغيل بالفعل.",
       "codexAutomaticSessionRepair": "إصلاح ظهور الجلسات تلقائيًا",
       "codexAutomaticSessionRepairDesc": "اختر ما إذا كنت تريد إصلاح فهرس الجلسات والطوابع الزمنية لملفات السجل عند تشغيل Codex من Cockpit أو تبديل مزوّد الجلسة.",
       "codexAutomaticSessionRepairIndexOnly": "الفهرس فقط",
@@ -1933,6 +2177,8 @@
       "codebuddyShareSessionsOnSwitchDesc": "يدمج الجلسات المحلية وحالة الاستعادة بين حسابات CodeBuddy على هذا الجهاز. تتم قراءة محتوى الجلسات وكتابته محليًا فقط ولا يتم رفعه.",
       "workbuddyShareSessionsOnSwitch": "مشاركة الجلسات المحلية عند التبديل",
       "workbuddyShareSessionsOnSwitchDesc": "يدمج الجلسات المحلية وحالة الاستعادة بين حسابات WorkBuddy على هذا الجهاز. تتم قراءة محتوى الجلسات وكتابته محليًا فقط ولا يتم رفعه.",
+      "workbuddyAiCreditAlert": "تلقي تنبيه عند انخفاض رصيد الحساب الحالي.",
+      "workbuddyAiCreditThreshold": "نسبة الرصيد المتبقي من الإجمالي.",
       "workbuddyAiSettingsTitle": "إعدادات WorkBuddy AI",
       "workbuddyAiShareSessionsOnSwitch": "مشاركة المحادثات المحلية عند تبديل الحساب",
       "workbuddyAiShareSessionsOnSwitchDesc": "يحدّث قاعدة بيانات محادثات WorkBuddy AI وحالة تثبيتها على هذا الجهاز. لا يُرفع محتوى المحادثات.",
@@ -2017,14 +2263,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "فعّل أولاً \"التحديث التلقائي للحصة\" حتى تتمكن من إعداد تحديث الحساب الحالي.",
       "currentAccountRefreshManagedByQuotaCapsule": "مؤشر الحصة يحدّثها مباشرةً. يُستأنف التحديث في الخلفية عند توقف المزامنة.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "التحديث المباشر نشط عبر مؤشر الحصة. فعّل \"التحديث التلقائي للحصة\" فقط إذا أردت استطلاعاً احتياطياً في الخلفية عند الانفصال.",
-      "codebuddyCnAppPath": "مسار تطبيق CodeBuddy CN",
+      "codebuddyCnAppPath": "مسار تطبيق WorkBuddy Code CN",
       "codebuddyCnAppPathDesc": "يُستخدم المسار الافتراضي إذا تُرك فارغًا",
       "codebuddyCnAppPathPlaceholder": "المسار الافتراضي",
-      "codebuddyCnAutoRefresh": "تحديث تلقائي لحصة CodeBuddy CN",
+      "codebuddyCnAutoRefresh": "تحديث تلقائي لحصة WorkBuddy Code CN",
       "codebuddyCnAutoRefreshDesc": "تكرار التحديث التلقائي في الخلفية",
       "codebuddyCnPathReset": "إعادة تعيين إلى الافتراضي",
       "codebuddyCnPathSelect": "اختر",
-      "codebuddyCnSettingsTitle": "إعدادات CodeBuddy CN",
+      "codebuddyCnSettingsTitle": "إعدادات WorkBuddy Code CN",
       "zcodeAppPath": "مسار تشغيل ZCode",
       "zcodeAppPathDesc": "اتركه فارغًا لاستخدام المسار الافتراضي",
       "qoderAppPath": "مسار تطبيق Qoder",
@@ -2134,6 +2380,18 @@
         "quotaCompat": "حصص الوضع المختلط",
         "quotaCompatDesc": "يظل إرسال النص متاحًا في مثيلات خدمة API ومثيلات مفتاح API المرتبط بـ OAuth التي يبدّلها Cockpit. تبقى حدود الاستخدام لدى المزوّد وحدود الصور سارية. يخص هذا المفتاح إعدادات OAuth مع API خارجية المضبوطة يدويًا.",
         "configFailed": "تعذرت قراءة الإعدادات أو حفظها: {{error}}",
+        "predictions": {
+          "ssh": "مشاريع SSH",
+          "sshHint": "يتطلب السماح بقناة API. تستخدم الاقتراحات سياق المحادثة البعيدة ونموذجها وتُحتسب ضمن الاستهلاك.",
+          "subscription": "اشتراكات ChatGPT",
+          "api": "مزودو API",
+          "member": "تنبؤات Tab",
+          "inherit": "توريث",
+          "allow": "السماح",
+          "deny": "الحظر",
+          "hint": "تُطبّق إعدادات الحساب ثم المزوّد ثم نوع القناة. يُتخطّى الاقتراح إذا حظرته قناة المحادثة أو التنبؤ.",
+          "off": "فعّل تنبؤات Tab الأصلية أولاً."
+        },
         "nativePredictions": "توقعات الخطوة التالية الأصلية (Tab)",
         "nativePredictionsDesc": "مفعّل افتراضيًا. تستخدم الاقتراحات مزوّد API ونموذج المحادثة الحالية وتزيد استهلاك API. بعد تغيير الإعداد، أعد تشغيل مثيلات Codex المعنية وأبقِ Cockpit Tools قيد التشغيل."
       },
@@ -2164,7 +2422,7 @@
     },
     "network": {
       "externalTitle": "الشبكة الخارجية",
-      "apiTitle": "واجهة برمجة تطبيقات قمرة القيادة المضادة للجاذبية",
+      "apiTitle": "واجهة API المحلية",
       "wsService": "خدمة WebSocket",
       "wsServiceDesc": "يسمح للبرامج الخارجية (مثل ملحق VS Code) بالاتصال والتحكم",
       "preferredPort": "المنفذ المفضل",
@@ -2178,12 +2436,14 @@
       "saveFailed": "فشل الحفظ: {{error}}",
       "reportTitle": "خدمة الاستعلام عبر الويب",
       "reportService": "خدمة تقرير HTTP",
+      "reportAllowLan": "السماح بالوصول عبر الشبكة المحلية",
+      "reportAllowLanDesc": "يقتصر الوصول على هذا الجهاز عند التعطيل. عند التفعيل يستمع الخادم على جميع واجهات IPv4 عبر HTTP غير مشفر.",
       "reportServiceDesc": "تبدأ الخدمة فور الحفظ وتعمل مع بدء التطبيق. يلزم رمز للوصول.",
       "reportPort": "منفذ التقرير",
       "reportPortDesc": "المنفذ الافتراضي {{port}}. يسري التغيير عند الحفظ.",
       "reportToken": "رمز الوصول",
       "reportTokenDesc": "مطلوب عند طلب /report، يرجى الحفاظ على سريته",
-      "reportTokenRequired": "لا يمكن أن يكون رمز الوصول فارغًا عند تمكين خدمة الاستعلام عبر الويب.",
+      "reportTokenRequired": "أدخل رمز وصول غير القيمة الافتراضية القديمة.",
       "reportApplyFailed": "حُفظت الإعدادات، لكن تعذّر تشغيل خدمة التقارير. {{error}}",
       "generateToken": "إنشاء",
       "reportUrlPreview": "معاينة نقطة النهاية",
@@ -2475,7 +2735,7 @@
     },
     "background": {
       "title": "الخلفية",
-      "description": "تغيير خلفية التطبيق فقط. تبقى بطاقات الحسابات وعناصر التحكم بمظهرها الحالي.",
+      "description": "تضيف الخلفيات المدمجة لمسة من لونها إلى صفحة الإعدادات دون تغيير مظهر بطاقات الحسابات.",
       "presets": "خلفيات جاهزة",
       "default": "الافتراضية",
       "mist": "ضباب",
@@ -2509,8 +2769,16 @@
       "manageSkin": "إدارة السمة: {{name}}",
       "deleteSkinConfirm": "هل تريد حذف «{{name}}»؟ يؤدي حذف السمة الحالية إلى استعادة الخلفية الافتراضية."
     },
+    "loadFailed": "تعذّر تحميل بعض الإعدادات.",
+    "findInPlatform": "بحث في إعدادات {{platform}}",
+    "previousMatch": "النتيجة السابقة",
+    "nextMatch": "النتيجة التالية",
     "commandLine": {
       "title": "أدوات سطر الأوامر",
+      "updateAvailable": "يتوفر تحديث",
+      "setupDesc": "انسخ التعليمات ليتمكن عميل الذكاء الاصطناعي من تثبيت المهارة المحلية وإعداد MCP.",
+      "mcpDesc": "انسخ الإعدادات أو استخدم التعليمات لإضافة خدمة Cockpit Tools إلى عميل الذكاء الاصطناعي.",
+      "skillDesc": "صدّر ملف المهارة أو انسخ تعليمات التثبيت لعميل الذكاء الاصطناعي.",
       "description": "استخدم cockpit-cli لعرض الحسابات والحصص والتبديل بين الحسابات.",
       "notInstalled": "الأمر غير مثبّت",
       "notBundled": "هذه النسخة لا تتضمن CLI",
@@ -2577,6 +2845,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "طريقة فحص الحصة",
+      "timeout": "انتهت مهلة فحص الحصة",
+      "official": "واجهة CLI الرسمية (موصى بها)",
+      "officialHint": "تُفحص الحصة افتراضيًا عبر أداة agy الرسمية. لا تتغير الطريقة تلقائيًا عند الفشل.",
+      "directRisk": "استعلام مباشر بالرمز (مخاطرة)",
+      "quotaDenied": "لا توجد صلاحية لعرض الحصة",
+      "subscriptionRequired": "يلزم اشتراك",
+      "identityMismatch": "حساب CLI غير مطابق",
+      "directWarning": "يحظر البند 6 من شروط Google على التطبيقات الخارجية استخدام بيانات اعتماد Antigravity OAuth مباشرة خارج بيئة التشغيل الرسمية. قد تؤدي المخالفة إلى تعليق الوصول إلى Antigravity.",
+      "selected": "الطريقة الحالية: {{method}}",
+      "enableDirect": "تفعيل الاستعلام المباشر لهذا الحساب",
+      "restoreCli": "العودة إلى CLI",
+      "directScope": "لهذا الحساب فقط، سيرسل Cockpit رمز الوصول مباشرة إلى Google عند فحص الحصة يدويًا وتلقائيًا. يمكنك العودة إلى واجهة الأوامر في أي وقت.",
+      "switchedFailed": "تغيرت الطريقة ولكن تعذّر جلب الحصة. أعد المحاولة أو ارجع إلى الطريقة السابقة.",
+      "terms": "الشروط الرسمية",
+      "faq": "الأسئلة الشائعة الرسمية",
       "userinfoConnectionClosed": "انقطع الاتصال بـ Google",
       "queryFailed": "فشل استعلام agy",
       "cliDiagnostic": "معلومات تشغيل CLI",
@@ -2599,7 +2883,7 @@
       "install": {
         "bannerMissingTitle": "تثبيت أداة agy",
         "bannerOutdatedTitle": "إصدار agy v{{current}} قديم (يتطلب v{{minimum}}+)",
-        "bannerDesc": "يتطلب تسجيل الدخول الموحد وتجديده الإصدار v{{version}} من agy أو أحدث.",
+        "bannerDesc": "يتطلب تسجيل الدخول وتجديده الإصدار v{{version}} من agy أو أحدث.",
         "installAction": "تثبيت agy",
         "upgradeAction": "تحديث agy",
         "configureAction": "ضبط المسار",
@@ -2610,7 +2894,7 @@
         "statusReady": "جاهز (v{{version}})",
         "statusOutdated": "إصدار قديم (v{{version}})",
         "minimumVersionLabel": "الحد الأدنى للإصدار",
-        "versionRequirements": "الحصة v{{quota}}+ · الدخول الموحد v{{login}}+",
+        "versionRequirements": "الحصة v{{quota}}+ · الدخول v{{login}}+",
         "currentPathLabel": "المسار النشط",
         "defaultPathLabel": "مسار التثبيت الافتراضي",
         "autoSectionTitle": "تثبيت مباشر من المصدر الرسمي",
@@ -2637,7 +2921,7 @@
           "generic": "فشل تثبيت agy: {{error}}"
         }
       },
-      "unsupported": "عرض الحصة غير مدعوم لحساب Team / Enterprise هذا",
+      "unsupported": "لا يمكن عرض الحصة لهذا الحساب حاليًا.",
       "unsupportedShort": "الحصة غير مدعومة"
     },
     "recycleBinDescription": "تُحفظ الحسابات المحذوفة محليًا ويمكن استعادتها أو تصديرها. لا يؤدي الاسترداد إلى تبديل الحساب النشط أو تشغيل التطبيق تلقائيًا.",
@@ -2700,6 +2984,7 @@
       "desc": "لا توجد حسابات تطابق عوامل التصفية الحالية"
     },
     "view": {
+      "saveFailed": "تغيّر العرض لكن تعذّر حفظه. حدّده مجددًا لإعادة المحاولة.",
       "compact": "عرض مضغوط",
       "list": "عرض القائمة",
       "grid": "عرض البطاقات"
@@ -2836,6 +3121,8 @@
       "success": "تم تفويض OAuth",
       "failed": "فشل تفويض OAuth: {{error}}",
       "hint": "نوصي بإكمال تفويض Google OAuth في المتصفح.",
+      "pendingHint": "احفظ البريد الإلكتروني والملاحظات الآن، ثم سجّل الدخول لاحقًا من بطاقة الحساب.",
+      "targetHint": "سجّل الدخول باستخدام حساب Google الموضح أعلاه، ثم الصق رمز التفويض.",
       "pendingEmailPlaceholder": "أدخل بريد حساب Google",
       "start": "بدء تفويض OAuth",
       "continue": "تم التفويض، متابعة",
@@ -2846,13 +3133,18 @@
       "modeUnified": "دخول Google",
       "openGoogle": "تسجيل الدخول عبر Google",
       "authorizeNow": "تفويض الآن",
+      "method": "طريقة تسجيل الدخول",
+      "unifiedRecommended": "موحّد (موصى به)",
+      "legacyCompatibility": "قديم (وضع التوافق)",
+      "tryLegacy": "تجربة الدخول القديم",
+      "legacyWarning": "يُحفظ الحساب بعد الدخول بالطريقة القديمة قبل فحص الحصة. قد يظل تحقق Google مطلوبًا وقد تتوقف هذه الطريقة بسبب مشاكل التوافق.",
       "unifiedHint": "سجّل الدخول إلى Google في المتصفح وانسخ الرمز الظاهر في الصفحة.",
       "unifiedCallbackPlaceholder": "الصق الرمز من Google",
-      "unifiedCliRequired": "يتطلب تسجيل الدخول الموحد / Team تثبيت أداة agy CLI الرسمية (v1.5.28+). يُرجى التثبيت أو ضبط المسار أولًا.",
+      "unifiedCliRequired": "يتطلب تسجيل الدخول / Team تثبيت أداة agy CLI الرسمية (v1.5.28+). يُرجى التثبيت أو ضبط المسار أولًا.",
       "cliProbeTimeout": "انتهت مهلة التحقق من إصدار agy. حاول مرة أخرى.",
       "cliProbeFailed": "تعذّر تشغيل agy للتحقق من الإصدار. تحقّق من مسار CLI وحاول مجددًا.",
       "cliProbeInvalidVersion": "تعذّر التعرّف على إصدار agy. تحقّق من مخرجات الأمر agy --version.",
-      "unifiedCliOutdated": "إصدار agy CLI المثبت قديم جدًا لتسجيل الدخول الموحد / Team. يُرجى الترقية إلى v1.5.28+.",
+      "unifiedCliOutdated": "إصدار agy CLI المثبت قديم جدًا لتسجيل الدخول / Team. يُرجى الترقية إلى v1.5.28+.",
       "googleCallbackError": "أعاد Google خطأ OAuth ({{error}}). لحسابات Workspace / Team / Enterprise، بدّل إلى وضع \"موحّد (agy)\" وأعد المحاولة."
     },
     "token": {
@@ -2951,6 +3243,7 @@
     },
     "clearTagFilter": "مسح الوسم",
     "compact": {
+      "groupColor": "لون {{name}}",
       "hide": "إخفاء",
       "show": "إظهار"
     },
@@ -3114,7 +3407,7 @@
     "title": "مهام الاستيقاظ",
     "subtitle": "إدارة مهام الاستيقاظ التلقائية المتعددة مع ضوابط مستقلة.",
     "verification": {
-      "title": "مطلوب التحقق",
+      "title": "التحقق",
       "columns": {
         "verifiedAt": "وقت التحقق"
       },
@@ -3397,6 +3690,19 @@
     "other_group": "نماذج أخرى"
   },
   "codex": {
+    "card": {
+      "accountId": "معرّف الحساب",
+      "profile": "تفاصيل الحساب",
+      "joined": "في المجموعة",
+      "join": "انضمام إلى API",
+      "leave": "إزالة من مجموعة API",
+      "fullCost": "تقدير النافذة الكاملة",
+      "credits": "الرصيد المتاح",
+      "resetIn": "إعادة الضبط بعد {{duration}}",
+      "subscription": "المتبقي {{time}}",
+      "expiry": "ينتهي في {{date}}",
+      "lastSwitch": "آخر تبديل {{time}}"
+    },
     "skydive": {
       "trial": "تجريبي",
       "trialRemaining": "المتبقي ≈{{minutes}} / 60 دقيقة",
@@ -3417,8 +3723,7 @@
       "subagentOf": "الوكيل الفرعي {{agent}} · الجلسة الأصلية {{parent}}",
       "deferFailed": "تعذر إيقاف التبديل مؤقتًا. العد التنازلي مستمر. حاول مجددًا.",
       "enable": "السماح بتبديل الحساب تلقائيًا أثناء تنفيذ المهام",
-      "hint": "بعد إعادة تشغيل نسخة سطح المكتب الافتراضية، تُستأنف فقط المهام التي انقطعت بسبب هذا التبديل. تُستخدم تعليمة استئناف الجلسة إذا كانت مفعّلة، وإلا فتُستخدم التعليمة الافتراضية.",
-      "needsRestart": "فعّل أولًا تشغيل تطبيق Codex عند تبديل الحساب. وإلا سينتظر Cockpit حتى تنتهي المهام.",
+      "hint": "بعد إعادة تشغيل مثيل سطح المكتب الافتراضي، تُستأنف المهام التي قاطعها تبديل الحساب أو توقفت للتو بسبب بلوغ حد الاستخدام. تُستخدم مطالبة استئناف الجلسة إن كانت مفعّلة، وإلا تُستخدم المطالبة الافتراضية.",
       "prompt": "تحقق مما أُنجز حتى الآن، ثم تابع المهمة التي انقطعت بسبب تبديل الحساب. تجنّب تكرار الإجراءات المكتملة.",
       "countdown": "بلغت الحصة الحد المحدد. ستتم إعادة تشغيل Codex بعد {{seconds}} ث واستئناف المهام المنقطعة.",
       "wait": "انتظار انتهاء المهام",
@@ -3509,6 +3814,17 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "تكبير",
+      "zoomOut": "تصغير",
+      "spendable": "المتاح فوق الاحتياطي",
+      "nextRise": "التجديد التالي",
+      "dailyCapacity": "السعة اليومية (الحد الأسبوعي ÷ 7)",
+      "observedDay": "الاستخدام المسجّل خلال 24 ساعة",
+      "projection": "التقدير دون استخدام إضافي أو تجديد، مع ثبات الدورة",
+      "pool": "ملخص الحسابات",
+      "reserve": "الاحتياطي الأسبوعي",
+      "expiresFirst": "ينتهي قبل التجديد",
+      "poolHint": "آخر ٢٤ ساعة كل ١٥ دقيقة. الحسابات متساوية والفجوات بيانات ناقصة والزيادة تقديرية.",
       "storage": {
         "title": "تخزين السجل",
         "recordCount": "عدد السجلات",
@@ -3564,7 +3880,9 @@
       "intervalInvalid": "أدخل عددًا صحيحًا من 1 إلى 1440.",
       "empty": "لا توجد عينات للحصة في هذه الفترة.",
       "readFailed": "تعذّر تحميل سجل الحصة.",
-      "noAccount": "أضف حساب اشتراك Codex للاطّلاع على سجل حصته."
+      "noAccount": "أضف حساب اشتراك Codex للاطّلاع على سجل حصته.",
+      "included": "حسابات Codex في هذه الفترة",
+      "incomplete": "سجل {{failed}} من أصل {{total}} من الحسابات غير متاح لهذه الفترة، لذا تم إخفاء الإجمالي."
     },
     "quotaRecovery": {
       "title": "تنبيه استعادة الحصة",
@@ -3583,6 +3901,10 @@
       "default": "الترتيب الافتراضي",
       "plan": "الباقة",
       "expiry": "الأقرب انتهاءً",
+      "resetCredit": "بطاقة إعادة ضبط متاحة",
+      "resetCreditWithFirst": "البطاقات المتاحة لإعادة الضبط أولاً",
+      "resetCreditWithoutFirst": "البطاقات غير المتاحة لإعادة الضبط أولاً",
+      "resetCreditHint": "لا تُحتسب البطاقات المنتهية أو المستخدمة؛ لا يستخدم الفرز أو التبديل أي بطاقة.",
       "hint": "تُقارن الحسابات المتاحة بالترتيب حسب الرصيد قصير الأجل أو الأسبوعي إن كان وحده المتاح. عند التعادل يُختار الحساب الأقدم استخدامًا.",
       "limits": "حدود التبديل التلقائي",
       "global": "استخدام الإعدادات العامة",
@@ -3605,7 +3927,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "تعذّر على Codex التحقق من إصلاح ميزانية Guardian. راجع إعدادات Guardian المطبقة على هذا المثيل ({{path}}) ثم أعد المحاولة.",
-      "sessionRestoreFailed": "فشل إصلاح الجلسات ولم تكتمل استعادة النسخة الاحتياطية. توقف التشغيل؛ افحص السجلات والنسخ الاحتياطية قبل المحاولة مجددًا.",
+      "sessionRestoreFailed": "فشل إصلاح الجلسات ولم تكتمل استعادة النسخة الاحتياطية. افحص السجلات والنسخ الاحتياطية قبل المحاولة مجددًا.",
       "bindingFailed": "تعذر تأكيد ربط الحساب. تم إيقاف التشغيل؛ حاول تبديل الحساب مجددًا.",
       "processScanFailed": "تعذر فحص العمليات السابقة في الخلفية. تم إيقاف التشغيل؛ حاول مجددًا.",
       "proxyEntryFailed": "تعذر تشغيل الوكيل الذي تم إعداده. لم يُستخدم مسار بديل؛ حاول مجددًا.",
@@ -3655,15 +3977,21 @@
       "selectVisible": "اختيار النماذج المعروضة",
       "title": "إدارة النماذج",
       "enabled": "مفعّلة",
-      "disabled": "اتباع الرسمي",
+      "disabled": "متوقف",
       "enable": "تفعيل إدارة النماذج",
       "disable": "إيقاف إدارة النماذج",
       "manage": "إدارة النماذج",
-      "disabledDescription": "متوقفة افتراضيًا. عند إيقافها تتبع النماذج وترتيبها والنموذج الافتراضي ومستويات الاستدلال الدليل الرسمي.",
-      "enabledDescription": "يستخدم هذا المثيل قائمة النماذج المحفوظة. تُضاف النماذج الرسمية الجديدة تلقائيًا عند استخدام حساب ChatGPT مباشرةً.",
+      "disabledDescription": "تأتي النماذج من الحساب الحالي أو كتالوج Codex الافتراضي.",
+      "previewAccount": "ستُستخدم نماذج الحساب المحدد عند التشغيل بدلاً من قائمة المثيل.",
+      "previewInstance": "ستُستخدم قائمة المثيل عند التشغيل.",
+      "previewNative": "ستُستخدم النماذج الافتراضية للحساب المحدد أو Codex عند التشغيل.",
+      "previewService": "ستوفر خدمة API النماذج عند التشغيل.",
+      "accountDescription": "نماذج الحساب نشطة. لن تتغير عند تعديل قائمة المثيل.",
+      "pendingDescription": "القائمة غير نشطة بعد. احفظ من جديد أو شغّل المثيل من Cockpit.",
+      "enabledDescription": "قائمة المثيل المحفوظة نشطة (عدد النماذج: {{count}}).",
       "routingManagedHint": "يستخدم التوجيه المختلط كتالوج النماذج هذا مؤقتًا أثناء تشغيل النسخة فقط، ويُستعاد بعد الإيقاف. لا تتغير حالة المفتاح هنا.",
       "enableConfirmTitle": "تفعيل إدارة النماذج؟",
-      "enableConfirmDescription": "سيستخدم Codex قائمة النماذج التي تضبطها هنا. يمكنك إضافة النماذج وإزالتها وتعديلها.",
+      "enableConfirmDescription": "استخدم قائمة المثيل. تكون الأولوية لكتالوج الحساب أو قواعد حقن النماذج الخاصة به.",
       "enableConfirmAction": "تفعيل وإعداد"
     },
     "experimentalModelCatalog": {
@@ -3738,7 +4066,12 @@
         "weekly": "أسبوعي"
       },
       "sessionResume": {
+        "quotaResume": "متابعة عند عودة حصة المجموعة خلال ٢٤ ساعة (يتطلب بقاء تطبيق سطح المكتب مفتوحًا)",
         "waitSeconds": "أقصى مدة لانتظار جاهزية كل جلسة (بالثواني)",
+        "quotaRecovery": "استئناف الجلسة عند تجدد حصة هذا الحساب",
+        "quotaRecoveryHint": "عند تحديث الحصة، يتتبّع Cockpit الدور الجاري في هذه الجلسة. إذا فشل بسبب نفاد الحصة، يرسل Cockpit مطالبة المتابعة مرة واحدة عند إمكان المتابعة بالحساب نفسه وفي مساحة العمل نفسها. يتطلب ذلك جلسة سطح مكتب بدأها Cockpit.",
+        "quotaSwitch": "المتابعة أيضًا بعد تبديل الحساب تلقائيًا",
+        "quotaSwitchHint": "يتطلب التبديل التلقائي وتحديث الحصة. قد تُرسل المحادثة المحددة وسياقها إلى حساب أو مساحة عمل أخرى ضمن نطاق التبديل المسموح. لا يفعّل التبديل اليدوي هذا الخيار.",
         "allRunning": "كل الجلسات التي كانت قيد التنفيذ قبل الإيقاف",
         "allRunningHint": "لنسخ سطح المكتب فقط. بعد انتظار الاستئناف التلقائي من Codex، تُرسل التعليمة أدناه مرة واحدة إلى كل جلسة ما زالت منقطعة بسبب هذا الإيقاف.",
         "title": "استئناف الجلسة",
@@ -3781,7 +4114,9 @@
           "commandMac": "ماك: pkill -9 -f \"CODEX_HOME=<dir>\"",
           "commandWin": "Windows: taskkill /F /PID <pid> (مطابقة CODEX_HOME)"
         }
-      }
+      },
+      "followingLocal": "المثيل الافتراضي يتبع",
+      "localSignIn": "الحساب المحلي في Codex"
     },
     "refreshSuccess": "تم تحديث الحصة",
     "refreshFailed": "فشل تحديث الحصة: {{error}}",
@@ -3887,7 +4222,7 @@
     "addModal": {
       "title": "إضافة حساب Codex",
       "oauth": "تفويض OAuth",
-      "token": "استيراد JSON",
+      "token": "مفتاح API",
       "local": "استيراد محلي",
       "accessToken": "رمز الوصول"
     },
@@ -3899,6 +4234,7 @@
       "trialGuideLink": "عرض دليل التجربة",
       "gmailAliasLink": "إنشاء بديل Gmail",
       "preparing": "جارٍ إعداد رابط التفويض...",
+      "reauthWorkspaceMismatch": "الحساب أو مساحة العمل لا يطابقان الاختيار الأصلي. لم تتغير سجلاتك. سجّل الدخول مجددًا واختر مساحة العمل الأصلية.",
       "exchanging": "جارٍ تبادل الرمز...",
       "portInUse": "المنفذ {{port}} قيد الاستخدام بالفعل. أغلق التطبيق الذي يستخدمه ثم حاول مرة أخرى.",
       "portInUseTitle": "المنفذ قيد الاستخدام",
@@ -4320,6 +4656,7 @@
       "accountPoolHealth": {
         "title": "حالة الحسابات",
         "allAvailable": "كلها سليمة {{count}}",
+        "unconfirmed": "قيد التحقق {{count}}",
         "availableRatio": "سليم {{available}}/{{total}}",
         "issueSummary": "خلل {{abnormal}} · تهدئة {{cooldown}}",
         "detail": "سليم {{available}}/{{total}}، خلل {{abnormal}}، تهدئة {{cooldown}}، مفقود {{missing}}، مصادقة {{authError}}، حصة {{quotaLimited}}",
@@ -4329,6 +4666,7 @@
         "dialog": {
           "title": "مشكلات الحسابات",
           "description": "تُعرض مشكلات مجموعة الحسابات والحسابات. تتاح إجراءات الحساب فقط للأعطال المنسوبة إليه.",
+          "unconfirmedDetail": "قيد التحقق {{count}}. لم تتوفر بعد بيانات الحساب أو الحصة المحدّثة، لذا لا تُحتسب هذه الحسابات ضمن المتاحة أو المتعثرة.",
           "noIssues": "لا توجد مشكلات لعرضها",
           "unscopedApiKey": "مفتاح API الحالي",
           "poolUnavailable": "لا يوجد حساب متاح في المجموعة",
@@ -4492,7 +4830,8 @@
       "resetCreditExpiryMinutes": "{{minutes}} د",
       "resetCreditExpiryExpired": "منتهية · عرض التفاصيل",
       "resetCreditExpiryUrgent": "تنتهي قريبًا: {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "تنتهي {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "تنتهي {{time}} · {{duration}}",
+      "resetCreditReported": "تشير الخدمة إلى {{count}} من البطاقات. لا توجد بطاقة متاحة في القائمة."
     },
     "quotaError": {
       "badge": "خطأ في الحصة",
@@ -4536,7 +4875,6 @@
     "sort": {
       "weekly": "الحصة الأسبوعية",
       "hourly": "حصة 5 ساعات",
-      "weeklyReset": "وقت إعادة الضبط الأسبوعي",
       "hourlyReset": "وقت إعادة الضبط لمدة 5 ساعات",
       "subscriptionExpiry": "انتهاء الاشتراك"
     },
@@ -4601,6 +4939,7 @@
       "confirmationDeclinedOrExpired": "رُفض التنفيذ أو انتهت مهلة التأكيد",
       "confirmationUnavailable": "تعذّر طلب التأكيد",
       "taskRunCancelled": "أُلغيت المهمة",
+      "responseDecodeFailed": "تعذّر فك ترميز استجابة التنشيط (HTTP {{status}})",
       "taskRunInterrupted": "توقفت المهمة قبل اكتمالها",
       "lastStatusIdle": "لم يتم التشغيل بعد",
       "lastStatusSuccessSummary": "نجح {{count}} حساب/حسابات",
@@ -4745,7 +5084,7 @@
       "quotaSkipped": "تم التخطي",
       "quotaExhausted": "تم التخطي لاستنفاد الحصة",
       "scheduleQuotaResetHint": "تعمل المهمة وفق آخر موعد مسجل لإعادة تعيين حصة الحساب. يبقى فاصل التحديث التلقائي لـ Codex كما هو.",
-      "scheduleQuotaResetSummary": "التشغيل بعد إعادة تعيين الحصة",
+      "scheduleQuotaResetSummary": "التشغيل بعد إعادة تعيين الحصة ({{window}})",
       "quotaResetWindowLabel": "شرط تفعيل نافذة إعادة التعيين",
       "quotaResetWindowHint": "عادةً ما يشير primary_window إلى حصة 5 ساعات. لدى المستخدم المجاني قد يشير primary_window إلى الحصة الأسبوعية، وقد يختلف حسب الاشتراك.",
       "quotaResetDelayLabel": "التأخير بعد التجديد",
@@ -4878,6 +5217,7 @@
         "confirm": "نسخ الجلسات"
       },
       "repairModal": {
+        "restorePins": "استعادة المثبتات من النسخة الاحتياطية",
         "historyDuplicateOrdinals": "تتضمن السجلات التالية أرقامًا تسلسلية مكررة. تُستبعد من إصلاح فهرس المحادثات ولا يمكن متابعة الإصلاح الكامل. استخدم «إصلاح فهرس المحادثات» لإصلاح المحادثات الأخرى.\n{{details}}",
         "projectsDeferredAction": "أغلق النسخة، ثم افتح إصلاح سجل المحادثات واختر المشاريع المحلية للمتابعة.",
         "projectsStopHint": "أغلق النسخ المحددة قبل الاستعادة. يمكنك معاينة التغييرات الآن.",
@@ -5384,7 +5724,9 @@
         "visionCapability": "إدخال الصور",
         "visionModels": "نماذج الصور",
         "visionRoutingModel": "نموذج توجيه الصور",
-        "supportsWebsockets": "نقل WebSocket"
+        "supportsWebsockets": "نقل WebSocket",
+        "audioInput": "إدخال صوتي",
+        "audioInputHint": "فعّل هذا الخيار فقط لنماذج Responses التي تقبل الصوت. لن يُرسل أي صوت للاختبار."
       },
       "validation": {
         "apiKeyExists": "مفتاح API مستخدم لدى هذا المزوّد",
@@ -5554,7 +5896,7 @@
         "modelCustom": "نموذج مخصص…",
         "modelLabel": "نموذج الاختبار",
         "modelCustomPlaceholder": "معرّف النموذج، مثل gpt-6.1-sol",
-        "modelHint": "اختياري: نموذج موحّد. فارغ = اختيار تلقائي من الكتالوج."
+        "modelHint": "اختياري: نموذج موحّد. فارغ = اختيار تلقائي من الكتالوج. لا يغيّر الاختبار قائمة النماذج المحفوظة لمجموعة الحسابات."
       },
       "enableAndStart": "تشغيل",
       "instance": {
@@ -5651,6 +5993,13 @@
         "customMoveDown": "نقل للأسفل",
         "customReset": "إعادة ضبط الترتيب"
       },
+      "responsesTools": {
+        "title": "أدوات Responses",
+        "auto": "تلقائي",
+        "search": "بحث الأدوات",
+        "code_mode_only": "البحث ووضع البرمجة",
+        "hint": "يعتمد الوضع التلقائي على ما يعلنه المزوّد. لا تفعّل الخيار يدويًا إلا إذا كان مدعومًا. ينطبق وضع البرمجة على النماذج التي توفّره فقط."
+      },
       "websockets": {
         "title": "السماح لـ Codex باستخدام Responses عبر WebSocket",
         "help": "فعّل هذا الخيار فقط عندما يدعم المزوّد Responses عبر WebSocket صراحةً؛ ويمكن تأكيد طريقة الاتصال من سجلات Codex أو خدمة الوكيل.",
@@ -5733,6 +6082,8 @@
       "accessTokenOnlyUsableDetail": "واجهة الاشتراك محدودة، لكن الحصة واستخدام Codex يعملان بشكل طبيعي"
     },
     "switchProgress": {
+      "desktopMismatch": "عدم تطابق تسجيل الدخول في تطبيق Codex",
+      "desktopMismatchHint": "حُفظت الإعدادات، لكن فحصين أظهرا حسابًا أو مساحة عمل مختلفة في تطبيق Codex لسطح المكتب. تحقّق من تسجيل الدخول في التطبيق قبل المتابعة.",
       "completed": "اكتمل التبديل",
       "needsAttention": "يلزم إجراء",
       "steps": {
@@ -5778,6 +6129,7 @@
         "settingsSynced": "تمت مزامنة الربط والسرعة والإعدادات المرتبطة",
         "syncingSettings": "جارٍ مزامنة ربط الحساب والإعدادات...",
         "launchDisabled": "التشغيل التلقائي بعد التبديل معطل؛ شغّله يدويًا لاحقًا",
+        "desktopWasClosed": "كان تطبيق Codex App مغلقًا وبقي مغلقًا بعد التبديل التلقائي",
         "clientStartWarning": "تم تبديل البيانات لكن تعذر تشغيل العميل؛ أعد المحاولة لاحقًا",
         "clientStarted": "تم تشغيل عميل Codex",
         "startingClient": "جارٍ تشغيل عميل Codex..."
@@ -6058,6 +6410,58 @@
         "lastUsed": "آخر استخدام",
         "routingAccounts": "حسابات التوجيه"
       },
+      "workbuddyCli": {
+        "preview": "معاينة · واجهة WorkBuddy CLI المستقلة",
+        "hint": "يستخدم WorkBuddy حسابات CLI المرتبطة فقط ولا يعود إلى تسجيل الدخول عبر تطبيق سطح المكتب.",
+        "ready": "الإعدادات الجاهزة: {{ready}}/{{total}}",
+        "creditTitle": "رصيد CLI المتبقي",
+        "creditRefresh": "تحديث رصيد CLI",
+        "desktop": "تطبيق سطح المكتب",
+        "creditPending": "لم يتم التحقق بعد",
+        "creditStale": "بيانات قديمة · يلزم التحديث",
+        "creditDenied": "لا تملك صلاحية الاطلاع على رصيد CLI",
+        "creditUnsupported": "لا يدعم إصدار CLI هذا استعلام الرصيد",
+        "creditTimeout": "انتهت مهلة التحقق من الرصيد",
+        "creditBusy": "هناك استعلام آخر قيد التنفيذ. حاول لاحقًا.",
+        "creditQueued": "قيد الانتظار",
+        "creditRefreshing": "جارٍ التحديث",
+        "creditQueueTimeout": "انتهت مهلة انتظار التحديث. حاول مجددًا.",
+        "desktopCredits": "الرصيد المتبقي على سطح المكتب",
+        "notBound": "لم يُربط حساب CLI مستقل",
+        "creditCoverage": "الحسابات المحتسبة: {{reported}} من {{total}}",
+        "creditFailed": "الرصيد غير متاح مؤقتًا",
+        "inPool": "ضمن المجموعة",
+        "loginHint": "استخدم أداة تسجيل الدخول إلى CLI المستقلة المرفقة بالإصدار التجريبي. سجّل الدخول إلى كل حساب مرقّم على حدة ثم أضفه إلى المجموعة. يتم التحقق من الهوية عند إرسال الطلب.",
+        "identityMismatch": "الحساب المسجّل لا يطابق الحساب المرتبط",
+        "authRequired": "أعد تسجيل الدخول",
+        "identityUnverified": "لم يتم التحقق من الهوية",
+        "cooldown": "فترة انتظار",
+        "invalidConfig": "إعدادات غير صالحة",
+        "cliUnavailable": "واجهة CLI غير متاحة",
+        "profileUnavailable": "ملف تعريف CLI غير متاح",
+        "accountUnavailable": "الحساب المرتبط غير متاح",
+        "notInPool": "الحساب المرتبط خارج المجموعة"
+      },
+      "acpSessions": {
+        "title": "جلسات ACP",
+        "scope": "يتشارك WorkBuddy وAntigravity هذه الخانات. ولا تتأثر طلبات GPT العادية.",
+        "resident": "في الذاكرة",
+        "executing": "قيد التنفيذ",
+        "waiting": "في الانتظار",
+        "releasable": "قابلة للتحرير",
+        "release": "تحرير الجلسات الخاملة",
+        "released": "عدد الجلسات الخاملة التي تم تحريرها: {{value}}",
+        "maxResident": "الحد الأقصى للجلسات في الذاكرة",
+        "maxConcurrent": "الطلبات المتزامنة",
+        "platformMax": "حد المنصة",
+        "idleMinutes": "مدة الخمول (دقيقة)",
+        "hint": "إذا كان حد المنصة 0، يسري حد التزامن الإجمالي. وإذا كانت مهلة الخمول 0، تُحرّر المثيلات عند أول فحص للخمول بعد تسليم النتيجة.",
+        "reserve": "إذا كان المجموع 12 خانة وحُدِّد لـ WorkBuddy حد أقصى قدره 10، تتبقى خانتان لـ Antigravity.",
+        "tooHigh": "لا يمكن أن يتجاوز عدد الطلبات المتزامنة الحد الأقصى للجلسات في الذاكرة.",
+        "loadFailed": "تعذّر تحميل حالة جلسات ACP.",
+        "releaseFailed": "تعذّر تحرير الجلسات الخاملة. حدّث الصفحة وحاول مرة أخرى.",
+        "stopped": "الخدمة متوقفة"
+      },
       "largeUpload": {
         "title": "قائمة الرفع المحلية",
         "thresholdMib": "حد الدخول إلى القائمة",
@@ -6292,7 +6696,7 @@
       "description": "إضافة الحسابات المستوردة المؤهلة إلى مجموعة حسابات خدمة API.",
       "syncFailed": "تم استيراد الحسابات، لكن تعذرت إضافتها إلى خدمة API: {{error}}",
       "guideTitle": "تمت إضافة الحسابات إلى خدمة API",
-      "guideDescription": "تمت إضافة {{count}} من الحسابات إلى خدمة API. اختر «تشغيل خدمة API» للتبديل إليها واستخدامها.",
+      "guideDescription": "تمت إضافة {{count}} من الحسابات إلى خدمة API. اختر «{{action}}» لاستخدامها في Codex.",
       "later": "لاحقًا",
       "startAction": "تشغيل خدمة API"
     },
@@ -6904,7 +7308,7 @@
         "failed": "فشل التثبيت. تحقق من مساحة القرص وأذونات المجلد ثم أعد المحاولة.",
         "statusUnavailable": "تعذّر قراءة حالة المحرك. احتُفظ بالنتيجة السابقة؛ حدّث لإعادة المحاولة.",
         "checking": "فحص التشغيل الأول",
-        "startTimeout": "انتهت مهلة فحص التشغيل، ربما أثناء انتظار فحص أمان النظام. أعد المحاولة؛ وإذا استمرت المشكلة فراجع سجلات التطبيق.",
+        "startTimeout": "انتهت مهلة التحقق من بدء تشغيل المحرك. أعد المحاولة. إذا تكرر ذلك، فتحقق من سجلات التطبيق.",
         "startFailed": "تعذر تشغيل المحرك. تحقق من تنبيهات أمان النظام وأذونات التنفيذ؛ راجع سجلات التطبيق للتفاصيل.",
         "versionMismatch": "إصدار المحرك غير مطابق. أعد تثبيت الإصدار الرسمي المدعوم.",
         "verificationFailed": "فشل التحقق من المحرك. أعد التثبيت؛ وإذا استمرت المشكلة فراجع سجلات التطبيق.",
@@ -7030,7 +7434,14 @@
         "reasonGroupTimeout": "تستخدم هذه المجموعة مهلة مخصصة لاختبار زمن الاستجابة لا يستطيع المحرك الحالي تحويلها.",
         "listName": "قائمة الوكلاء",
         "input_paste": "استيراد باللصق",
-        "pasteHint": "الصق اشتراكًا أو روابط عقد أو بيانات وكيل؛ إدخال واحد في كل سطر",
+        "chooseFile": "اختيار ملف",
+        "partialProviders": "تعذّر تحميل بعض مجموعات العُقد. استخدم العُقد المتاحة أو حدّث الاشتراك.",
+        "downloadVia": "تنزيل الاشتراك عبر",
+        "downloadSystem": "إعدادات النظام",
+        "downloadDirect": "اتصال مباشر",
+        "downloadProxy": "وكيل مخصص",
+        "userAgent": "معرّف العميل (User-Agent)",
+        "pasteHint": "الصق رابط الاشتراك أو إعدادات Clash أو روابط العُقد أو بيانات الوكيل. أدخل كل عنصر في سطر منفصل.",
         "inputType": "نوع المحتوى",
         "autoDetect": "اكتشاف تلقائي",
         "detectedSubscription": "تم اكتشاف اشتراك. يُجلب الاسم عند الاستيراد ويمكن تعديله لاحقًا.",
@@ -7389,6 +7800,7 @@
       "firstResponseHint": "في طلبات Responses الجديدة المتدفقة، يبدأ القياس بعد معالجة البوابة لمتن الطلب وينتهي عند أول حدث استجابة من الخادم المصدر، مع تجاوز إشارات إبقاء الاتصال وإشعارات حدود المعدل.",
       "unavailable": "لا توجد تفاصيل تشخيصية بعد. حدّث لاحقاً. لا تُستكمل الطلبات القديمة.",
       "attempts": "المحاولات",
+      "accountQueueTimeout": "انتهت مهلة الانتظار لبلوغ حد التزامن المحلي للحساب. لم يُرسل الطلب إلى الخادم.",
       "noAttempts": "لم يُسجل تسلسل المحاولات.",
       "detailTruncated": "حُذفت بعض التفاصيل التشخيصية بسبب حد الحجم.",
       "payloads": "لقطات الطلبات",
@@ -7401,6 +7813,7 @@
       "latencyPair": "المدة {{total}} · الأولى {{first}}",
       "phases": {
         "selection": "اختيار الحساب",
+        "preparation": "قبول الطلب محليًا",
         "upstream_connect": "اتصال الخادم",
         "upstream_response": "استجابة الخادم",
         "stream_read": "قراءة التدفق",
@@ -7481,17 +7894,23 @@
       "transfer": "استيراد / تصدير",
       "title": "إعدادات النماذج",
       "description": "صدّر النماذج المحفوظة والنموذج الافتراضي وأسعار خدمة API وأسماءها البديلة ومراجع التوجيه. لا يتضمن الملف API Key أو بيانات اعتماد الحسابات أو إعدادات تشغيل الخدمة وإيقافها.",
-      "importHint": "يحفظ الاستيراد الإعدادات فورًا في النسخة الحالية ويحدّث دليل النماذج إذا كان مفعّلًا. إعدادات خدمة API مشتركة على مستوى التطبيق. لا يفعّل إدارة النماذج ولا يشغّل بوابة ولا يتولى التحكم في العميل. تحل النتائج المستوردة محل تعديلات النماذج غير المحفوظة.",
-      "import": "استيراد",
-      "export": "تصدير",
-      "file": "اختيار JSON",
-      "jsonLabel": "إعدادات JSON",
+      "importHint": "تُحفظ النماذج في النسخة الحالية. تشترك جميع النسخ في إعدادات خدمة API. يحل الاستيراد محل تعديلات النماذج غير المحفوظة.",
+      "behaviorHint": "يُحدّث الاستيراد دليل النماذج إذا كان مفعّلًا. ولا يفعّل إدارة النماذج أو يشغّل البوابة أو يتولى التحكم في العميل.",
+      "help": "تفاصيل الاستيراد",
+      "import": "تأكيد الاستيراد",
+      "export": "تصدير الإعدادات",
+      "file": "اختيار ملف",
+      "jsonLabel": "استيراد الإعدادات",
+      "placeholder": "ألصق إعدادات JSON أو اختر ملفًا محليًا",
       "strategy": "التعارضات",
       "keepExisting": "الاحتفاظ بالحالي",
       "replace": "استبدال المطابق",
-      "strategyHint": "تُحفظ الإعدادات الحالية افتراضيًا. يحدّث الاستبدال الإدخالات ذات الأسماء المطابقة المذكورة في الملف فقط، ولا يحذف غيرها.",
-      "preview": "معاينة",
-      "previewFirst": "عاين المحتوى وأصلح جميع الأخطاء قبل تأكيد الاستيراد.",
+      "strategyHint": "الاحتفاظ بالإعدادات المحلية عند تطابق الأسماء.",
+      "replaceHint": "تُستبدل العناصر المتطابقة في الاسم الواردة في الملف فقط. تظل بقية العناصر كما هي.",
+      "preview": "معاينة الاستيراد",
+      "reviewTitle": "معاينة التغييرات",
+      "editImport": "العودة للتعديل",
+      "noChanges": "لا توجد تغييرات لاستيرادها.",
       "previewLoading": "جارٍ إعداد المعاينة…",
       "importLoading": "جارٍ الاستيراد…",
       "exported": "تم تصدير الإعدادات.",
@@ -7638,7 +8057,9 @@
       "legacyReasonQuota": "انخفاض الحصة",
       "legacyReasonManual": "إعادة يدوية",
       "legacyReasonCheck": "فحص في الخلفية"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "افتح تطبيق Cockpit Tools لسطح المكتب لتطبيق إعدادات المثيل لهذا الحساب.",
+    "standaloneProfileMismatch": "تستخدم الطرفية وتطبيق سطح المكتب مجلدين افتراضيين مختلفين لـ Codex. بدّل الحساب في المثيل المطلوب."
   },
   "githubCopilot": {
     "title": "إدارة حسابات GitHub Copilot",
@@ -7689,14 +8110,6 @@
       "inject": "تبديل بنقرة واحدة: تقرأ هذه الأداة مواد التشفير المحلية في VS Code (DPAPI/Keychain/Secret Service)، وتفك تشفير جلسة المصادقة في state.vscdb، وتستبدل رمز GitHub Copilot ثم تعيد التشفير — وكل ذلك محليًا على جهازك.",
       "reason": "نطاق الأذونات: قراءة قاعدة بيانات مصادقة VS Code ‏(state.vscdb) واستدعاء قدرات التشفير في النظام (Windows DPAPI / macOS Keychain / Linux Secret Service) لفك التشفير وإعادة الكتابة.",
       "storage": "نطاق البيانات: يقرأ الاستيراد المحلي جلسات تسجيل الدخول إلى GitHub في VS Code، ويحدّث تبديل الحساب الإدخالات نفسها؛ تستدعي OAuth واستيراد الرمز والتحقق من الاستيراد المحلي وتحديث الحصص واجهات GitHub الرسمية مع حقول المصادقة اللازمة فقط. لا يتم رفع state.vscdb أو مفاتيح النظام."
-    }
-  },
-  "runtime": {
-    "installedVersion": {
-      "loading": "جارٍ اكتشاف الإصدار المثبت",
-      "missing": "لم يتم اكتشاف إصدار مثبت",
-      "detecting": "جارٍ الاكتشاف",
-      "notFound": "لم يتم اكتشاف إصدار"
     }
   },
   "dashboard": {
@@ -7755,7 +8168,12 @@
     "switchTo": "التبديل إلى هذا الحساب",
     "noRecommendation": "لا توجد توصية أفضل",
     "noData": "لا توجد بيانات",
-    "viewAllAccounts": "عرض كل الحسابات"
+    "viewAllAccounts": "عرض كل الحسابات",
+    "serviceMembers": "الأعضاء",
+    "readUnavailable": "الحسابات غير متاحة مؤقتًا",
+    "readFailed": "تعذر تحميل {{names}}. لا تزال البيانات السابقة معروضة.",
+    "readSlow": "لا يزال تحميل {{names}} جاريًا. قد لا تكون البيانات المعروضة محدثة.",
+    "readWaiting": "بانتظار تحميل {{names}}"
   },
   "error": {
     "fileCorrupted": {
@@ -7769,6 +8187,11 @@
     }
   },
   "quickSettings": {
+    "sections": {
+      "refresh": "تحديث تلقائي",
+      "config": "ملف الإعدادات",
+      "alert": "التنبيهات"
+    },
     "codexWindow": {
       "orDivider": "يكفي تحقق أي شرط"
     },
@@ -7877,8 +8300,8 @@
     },
     "kiroRefreshInterval": "تحديث الحصة تلقائياً",
     "cursor": {
-      "title": "إعدادات Cursor",
-      "appPath": "مسار Cursor"
+      "title": "إعدادات Grok Build",
+      "appPath": "مسار Grok Build"
     },
     "cursorRefreshInterval": "تحديث الحصة تلقائيًا",
     "grok": {
@@ -7911,7 +8334,7 @@
       "appPath": "مسار Trae"
     },
     "codebuddyCn": {
-      "appPath": "مسار CodeBuddy CN"
+      "appPath": "مسار WorkBuddy Code CN"
     },
     "workbuddy": {
       "title": "إعدادات WorkBuddy",
@@ -8180,9 +8603,10 @@
     "injectToVSCode": "التبديل إلى Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "يستخدم تسجيل الدخول هذا مفتاح جهاز. سجّل الدخول في تطبيق Cursor الرسمي واستخدم الجلسة فيه.",
+    "deviceBoundLogin": "يستخدم تسجيل الدخول هذا مفتاح جهاز. سجّل الدخول في تطبيق Grok Build الرسمي واستخدم الجلسة فيه.",
     "subscription": "الاشتراك",
-    "injectToCursor": "التبديل إلى Cursor",
+    "authId": "معرّف المصادقة {{id}}",
+    "injectToCursor": "التبديل إلى Grok Build",
     "quota": {
       "weeklyUsage": "الاستخدام الأسبوعي",
       "monthlyUsage": "الاستخدام الشهري",
@@ -8195,21 +8619,21 @@
       "usedPercent": "استُخدم {{percent}}٪",
       "details": "تفاصيل الاستخدام",
       "sandUsage": "استخدام Grok Bot",
-      "cursorModels": "نماذج Cursor",
+      "cursorModels": "نماذج Grok Build",
       "otherModels": "نماذج أخرى",
       "onDemand": "حسب الطلب"
     },
-    "title": "إدارة حسابات Cursor",
+    "title": "إدارة حسابات Grok Build",
     "instances": {
       "unsupported": {
-        "descPlatform": "تعدد مثيلات Cursor مدعوم فقط على macOS وWindows وLinux."
+        "descPlatform": "تعدد مثيلات Grok Build مدعوم فقط على macOS وWindows وLinux."
       }
     },
     "empty": {
-      "description": "انقر على \"إضافة حساب\" لبدء إدارة حسابات Cursor الخاصة بك"
+      "description": "انقر على \"إضافة حساب\" لبدء إدارة حسابات Grok Build الخاصة بك"
     },
     "addModal": {
-      "title": "إضافة حساب Cursor"
+      "title": "إضافة حساب Grok Build"
     },
     "token": {
       "desc": "ألصق رمز JWT أو رمز جلسة المتصفح أو بيانات JSON المصدّرة من Cursor.",
@@ -8220,17 +8644,17 @@
       "invalidBrowserToken": "تنسيق رمز جلسة المتصفح غير صالح أو أن معرّف المستخدم لا يطابق JWT."
     },
     "import": {
-      "localDesc": "استيراد بيانات الحساب من عميل Cursor المحلي أو ملف JSON.",
-      "localClient": "الاستيراد من Cursor المحلي"
+      "localDesc": "استيراد بيانات الحساب من عميل Grok Build المحلي أو ملف JSON.",
+      "localClient": "الاستيراد من Grok Build المحلي"
     },
     "flowNotice": {
-      "title": "دليل حساب Cursor (انقر للتوسيع/الطي)",
-      "desc": "إدارة حسابات Cursor عن طريق الاستيراد من تثبيت Cursor المحلي أو لصق رموز JWT. تتم معالجة البيانات محليًا فقط.",
-      "reason": "نطاق الصلاحيات: قراءة تخزين المصادقة المحلي لـ Cursor لاستيراد الحساب وحقن الرمز.",
-      "storage": "نطاق البيانات: يتم قراءة/تحديث إدخالات جلسة المصادقة المتعلقة بـ Cursor فقط؛ لا يتم رفع أي مفتاح/رمز."
+      "title": "دليل حساب Grok Build (انقر للتوسيع/الطي)",
+      "desc": "إدارة حسابات Grok Build عن طريق الاستيراد من تثبيت Grok Build المحلي أو لصق رموز JWT. تتم معالجة البيانات محليًا فقط.",
+      "reason": "نطاق الصلاحيات: قراءة تخزين المصادقة المحلي لـ Grok Build لاستيراد الحساب وحقن الرمز.",
+      "storage": "نطاق البيانات: يتم قراءة/تحديث إدخالات جلسة المصادقة المتعلقة بـ Grok Build فقط؛ لا يتم رفع أي مفتاح/رمز."
     },
     "oauth": {
-      "desc": "انقر الزر أدناه لإكمال تفويض Cursor في المتصفح."
+      "desc": "انقر الزر أدناه لإكمال تفويض Grok Build في المتصفح."
     },
     "filters": {
       "quotaFailed": "فشل الاستعلام عن الحصة ({{count}})",
@@ -8810,16 +9234,7 @@
       "jsonOnlyPlaceholder": "JSON Trae CN كامل..."
     },
     "checkin": {
-      "modalTitle": "تسجيل يومي",
-      "durationMs": "{{ms}} مللي ثانية",
-      "durationSeconds": "{{seconds}} ثانية",
-      "durationTitle": "إجمالي وقت التسجيل",
-      "logSuccess": "نجاح ({{done}}/{{total}})",
-      "logPartial": "نجاح جزئي ({{done}}/{{total}})",
-      "logIncomplete": "غير مكتمل",
-      "detailSuccess": "تم التسجيل بنجاح",
-      "detailAlreadyClaimed": "تم الاستلام اليوم",
-      "detailError": "خطأ في التسجيل"
+      "modalTitle": "تسجيل يومي"
     }
   },
   "codebuddyCli": {
@@ -8850,7 +9265,7 @@
       "cliCheckFailed": "تعذّر التحقّق من توفر CodeBuddy CLI.",
       "accountMissing": "تعذّر العثور على الحساب المحفوظ.",
       "accountUnreadable": "تعذّرت قراءة الحساب المحفوظ.",
-      "credentialMissing": "لا يحتوي هذا الحساب على رمز وصول. أعد تفويضه في CodeBuddy أو CodeBuddy CN.",
+      "credentialMissing": "لا يحتوي هذا الحساب على رمز وصول. أعد تفويضه في CodeBuddy أو WorkBuddy Code CN.",
       "workingDirInvalid": "اختر مجلد عمل موجودًا.",
       "nameRequired": "أدخل اسمًا للمثيل.",
       "instanceMissing": "تعذّر العثور على المثيل.",
@@ -8862,25 +9277,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "إدارة حسابات CodeBuddy CN",
-    "noAccounts": "لا توجد حسابات CodeBuddy CN",
-    "addAccount": "إضافة حساب CodeBuddy CN",
-    "search": "ابحث في حسابات CodeBuddy CN...",
-    "oauthDesc": "انقر الزر أدناه لفتح صفحة تفويض CodeBuddy CN في متصفحك.",
-    "tokenDesc": "ألصق رمز الوصول الخاص بـ CodeBuddy CN:",
+    "title": "إدارة حسابات WorkBuddy Code CN",
+    "noAccounts": "لا توجد حسابات WorkBuddy Code CN",
+    "addAccount": "إضافة حساب WorkBuddy Code CN",
+    "search": "ابحث في حسابات WorkBuddy Code CN...",
+    "oauthDesc": "انقر الزر أدناه لفتح صفحة تفويض WorkBuddy Code CN في متصفحك.",
+    "tokenDesc": "ألصق رمز الوصول الخاص بـ WorkBuddy Code CN:",
     "flowNotice": {
-      "title": "معلومات إدارة حسابات CodeBuddy CN (انقر للتوسيع/الطي)",
-      "desc": "يتطلب تبديل الحسابات قراءة تخزين مصادقة CodeBuddy CN المحلي واستدعاء خدمات بيانات الاعتماد في النظام لفك التشفير/إعادة التشفير. تتم معالجة البيانات محليًا فقط.",
-      "permission": "نطاق الأذونات: قراءة قاعدة بيانات مصادقة CodeBuddy CN (state.vscdb)، واستدعاء قدرات بيانات الاعتماد بالنظام (macOS Keychain / Windows DPAPI / Linux Secret Service) لفك التشفير/إعادة الكتابة.",
+      "title": "معلومات إدارة حسابات WorkBuddy Code CN (انقر للتوسيع/الطي)",
+      "desc": "يتطلب تبديل الحسابات قراءة تخزين مصادقة WorkBuddy Code CN المحلي واستدعاء خدمات بيانات الاعتماد في النظام لفك التشفير/إعادة التشفير. تتم معالجة البيانات محليًا فقط.",
+      "permission": "نطاق الأذونات: قراءة قاعدة بيانات مصادقة WorkBuddy Code CN (state.vscdb)، واستدعاء قدرات بيانات الاعتماد بالنظام (macOS Keychain / Windows DPAPI / Linux Secret Service) لفك التشفير/إعادة الكتابة.",
       "network": "عند تسجيل الدخول وتجديد الجلسة والتحقق من الحصة، تُرسل رموز الحساب اللازمة إلى copilot.tencent.com أو codebuddy.cn. يتصل تسجيل الدخول برمز QR أيضًا بخدمة WeChat. تبقى ملفات تسجيل الدخول ومفاتيح النظام على هذا الجهاز."
     },
     "import": {
-      "localDesc": "استيراد بيانات الحساب من عميل CodeBuddy CN المحلي أو من ملف JSON.",
-      "localClient": "استيراد من CodeBuddy CN المحلي"
+      "localDesc": "استيراد بيانات الحساب من عميل WorkBuddy Code CN المحلي أو من ملف JSON.",
+      "localClient": "استيراد من WorkBuddy Code CN المحلي"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "تعدد مثيلات CodeBuddy CN مدعوم فقط على macOS وWindows وLinux."
+        "descPlatform": "تعدد مثيلات WorkBuddy Code CN مدعوم فقط على macOS وWindows وLinux."
       }
     },
     "syncFailed": "فشل المزامنة: {{error}}",
@@ -9145,6 +9560,14 @@
       "retained": "تم الاحتفاظ بمحادثة الاختبار",
       "cleanupFailed": "تعذر حذف المحادثة. يمكنك حذفها يدويًا لاحقًا.",
       "protocolFailure": "لم يكتمل التحقق من البروتوكول. أعد المحاولة أو تحقق من تفويض الحساب.",
+      "lastRunAt": "آخر فحص {{time}}",
+      "staleWarning": "نتيجة قديمة، يُنصح بإعادة الفحص",
+      "incomplete": "غير مكتمل",
+      "historyError": "سجل الفحوص غير متاح. لا يزال بإمكانك عرض النتائج الحالية.",
+      "freeQuotaFailed": "تعذّر تحميل الحصة المجانية",
+      "freeQuotaRemain": "المتبقي من الحصة المجانية {{percent}}%",
+      "freeQuotaReset": "، يُعاد التعيين بعد {{duration}}",
+      "freeQuotaExhausted": "الحصة المجانية نفدت مؤقتًا",
       "open": "اختبار النماذج"
     },
     "probeNotice": {
@@ -9159,6 +9582,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "لا يدعم الإصدار الأول ربط المستأجر المؤسسي بدقة؛ تُدعم مصادر WorkBuddy الشخصية فقط.",
       "sourceUnavailable": "مصدر WorkBuddy هذا غير متاح. تحقّق من حالة تسجيل الدخول. لن يُجرَّب أي حساب آخر."
+    },
+    "sort": {
+      "activationFailed": "تعذر حفظ إعداد تفعيل الترتيب المخصص.",
+      "orderFailed": "تعذر حفظ ترتيب الحسابات."
+    },
+    "recovery": {
+      "conflicts": "احتفظ WorkBuddy بآخر {{count}} من التغييرات. يوجد سجل الاسترداد في {{path}}.",
+      "failed": "تعذّرت استعادة جلسة WorkBuddy. {{error}}",
+      "loginChanged": "تغيّرت حالة تسجيل الدخول إلى WorkBuddy. تم الاحتفاظ بأحدث حالة. حاول مرة أخرى.",
+      "loginUnavailable": "تعذّرت قراءة بيانات تسجيل الدخول إلى WorkBuddy."
     }
   },
   "minimaxCode": {
@@ -9565,6 +9998,16 @@
     "exportFailed": "فشل التصدير. تحقق من موقع الحفظ وحاول مجددًا."
   },
   "logViewer": {
+    "compact": "عرض السجل المصغّر",
+    "moveHint": "اسحب شريط العنوان أو استخدم مفاتيح الأسهم للتحريك. اضغط مع الاستمرار على Shift مع الأسهم لتغيير الحجم.",
+    "follow": "متابعة الأحدث",
+    "pause": "إيقاف المتابعة مؤقتًا",
+    "latest": "الانتقال إلى الأحدث",
+    "lineLimit": "الأسطر",
+    "openDirectory": "فتح مجلد السجلات",
+    "copyPath": "نسخ مسار ملف السجل",
+    "copyLogs": "نسخ السجلات",
+    "clearOutput": "مسح العرض",
     "previewTruncated": "يظهر آخر 1 MiB فقط من السجل. لم يتغير الملف الأصلي.",
     "fileLabel": "ملف السجل",
     "levelLabel": "المستوى",
@@ -9592,7 +10035,9 @@
     "invalidCode": "مفتاح غير صالح",
     "copyCode": "نسخ الرمز",
     "copied": "تم النسخ",
-    "refreshIn": "{{time}} ث"
+    "refreshIn": "{{time}} ث",
+    "show": "إظهار الحساب المحدد والرمز",
+    "hide": "إخفاء الحساب المحدد والرمز"
   },
   "relay": {
     "pageTitle": "ترحيل حصري",
@@ -9631,9 +10076,10 @@
       "limit": "لا يدعم إنشاء الصور والفيديو",
       "custom": "مخصص"
     },
-    "eyebrow": "وسيط",
+    "partner": "شريك Cockpit الرسمي",
     "title": "ترحيل APIKEY.FUN",
-    "description": "وسيط Cockpit الشريك الرسمي يوفر وصولًا مستقرًا ومفتوحًا وعالي الكفاءة من حيث التكلفة إلى واجهات API للنماذج الكبيرة. يدعم نماذج رئيسية مثل Claude وChatGPT وGrok وGemini وZhipu GLM وKimi وDeepSeek، وهو مناسب للتكوين الموحد في Codex وGemini CLI وClaude Code وأدوات التطوير الأخرى. عند التسجيل عبر رابط Cockpit الحصري، يمكنك الحصول على خصم دائم يصل إلى 5% على عمليات الشحن.",
+    "description": "مفتاح API واحد لاستخدام Claude وChatGPT وGemini وغيرها",
+    "descriptionShort": "وصول إلى عدة نماذج",
     "register": "رابط تسجيل حصري",
     "docs": "الوثائق الرسمية",
     "viewNow": "اعرض الآن",
@@ -9800,6 +10246,7 @@
     }
   },
   "grok": {
+    "cursorSession": "يدير Grok CLI تسجيل الدخول بحساب Cursor. راجع الاستخدام أو سجّل الدخول مجددًا عبر سطر الأوامر.",
     "emptyBillingQuota": "لم تُرجع خدمة فوترة Grok بيانات الحصة. حاول مجددًا لاحقًا.",
     "search": "البحث في حسابات Grok CLI...",
     "flowNotice": {
@@ -9897,6 +10344,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "عرض عنوان IP للخروج",
+      "recheck": "إعادة الفحص",
+      "scope": "يتحقق التطبيق عبر claude.ai ‏(Cloudflare) عند النقر فقط، دون إرسال بيانات الحساب أو ملفات تعريف الارتباط أو بيانات الاعتماد. قد يختلف عنوان IP عند تسجيل الدخول.",
+      "failed": "تعذّر التحقق من عنوان IP للخروج. أعد المحاولة أو سجّل الدخول مباشرةً."
+    },
     "officialCliLogin": {
       "tab": "تسجيل دخول Claude Code",
       "description": "يفتح تطبيق Claude Code الرسمي لسطر الأوامر المتصفح لإتمام تسجيل الدخول. يمكنك بعد ذلك التحقق من الحالة هنا.",
@@ -10501,6 +10954,8 @@
       "function": "أدوات الدوال",
       "custom": "أدوات مخصصة",
       "namespace": "نطاقات أسماء الأدوات",
+      "code_mode_only": "البحث ووضع البرمجة",
+      "responses_tool_search": "Responses · بحث الأدوات",
       "tool_search_client": "بحث أدوات العميل",
       "tool_search": "بحث الأدوات المستضاف",
       "web_search": "بحث الويب",
@@ -10555,7 +11010,8 @@
       "empty": "لا يوجد استخدام يطابق عوامل التصفية.",
       "page": "الصفحة {{page}} من {{total}}",
       "hourly": "الاستخدام حسب الساعة",
-      "unknownTime": "لم يُسجّل الوقت"
+      "unknownTime": "لم يُسجّل الوقت",
+      "tab": "حسب الدقيقة"
     },
     "context": {
       "requestContext": "سياق الطلب",
@@ -10619,6 +11075,8 @@
       "allAccounts": "جميع الحسابات"
     },
     "dataDir": {
+      "keepDeleted": "حفظ استهلاك المحذوف",
+      "clearDeleted": "هل تريد التوقف عن الحفظ ومسح إحصاءات المحادثات المحذوفة؟",
       "label": "مجلد البيانات:",
       "customBadge": "مخصص",
       "choose": "تغيير المجلد",
@@ -10630,7 +11088,8 @@
     "actions": {
       "refresh": "تحديث",
       "rebuild": "إعادة الفحص",
-      "backToAccounts": "العودة إلى الحسابات"
+      "backToAccounts": "العودة إلى الحسابات",
+      "settings": "إعدادات البيانات"
     },
     "rebuildConfirm": {
       "title": "إعادة فحص كاملة",
@@ -10688,7 +11147,7 @@
     "empty": {
       "title": "لا توجد بيانات استهلاك تطابق عوامل التصفية الحالية",
       "desc": "جرّب تغيير النطاق الزمني إلى \"كل الأوقات\" أو اضغط تحديث بعد استخدام Antigravity.",
-      "dirMissing": "لم يتم العثور على مجلد بيانات Antigravity. يرجى التحقق من المسار أعلاه.",
+      "dirMissing": "لم يتم العثور على مجلد بيانات Antigravity. تحقّق من المسار.",
       "noRows": "لا توجد بيانات مطابقة"
     },
     "errors": {
@@ -10803,7 +11262,7 @@
         "windowDrop": "انخفاض النافذة"
       },
       "smart": {
-        "subtitle": "يقدّر تلقائياً قيمة API الأسبوعية ورموز Gemini 4 Neon لباقات Pro و Ultra من استهلاك الحصص الأخير دون اختيار دورات يدوياً.",
+        "subtitle": "{{range}} · يقدّر تكلفة API وعدد رموز Gemini 4 Neon المكافئين للحصة الأسبوعية الكاملة لحساب Pro أو Ultra بناءً على انخفاض الحصة والاستخدام المحلي.",
         "tierCardTitle": "المكافئ الأسبوعي لباقة {{tier}}",
         "accountCountShort": "{{count}} حسابات",
         "carpoolBadge": "حصة مشتركة",
@@ -10816,7 +11275,7 @@
         "neonWeeklyTokens": "رموز Gemini 4 Neon المكافئة (أسبوعي)",
         "neonH5Inline": "5س {{h5}} · {{rate}}/1M",
         "neonRateOnly": "السعر المرجح {{rate}}/1M",
-        "cacheBasis": "الذاكرة المؤقتة {{pct}}% · معايرة {{days}} يوم",
+        "cacheBasis": "{{range}} · نسبة إصابات ذاكرة التخزين المؤقت {{pct}}%",
         "remainingNeon": "المتبقي المقدر: {{tokens}} Neon",
         "carpoolSectionTitle": "حصة Ultra المشتركة · استهلاك هذا الجهاز",
         "carpoolSectionHint": "يفصل استهلاك هذا الجهاز عن إجمالي استهلاك المجموعة العائلية في النافذة الحالية",
@@ -10843,22 +11302,29 @@
       }
     },
     "forecast": {
-      "title": "توقعات حصة Antigravity",
+      "title": "الحصة خلال الأيام الـ 14 المقبلة",
       "basis": "حسابات Pro · رموز مكافئة لـ Gemini 4 Hydrogen",
       "assumptions": "يستند التقدير إلى استخدام Gemini الذي أمكن نسبه إلى حساب خلال آخر 14 يومًا كاملًا بالتوقيت المحلي. ويفترض توزّع الطلب بالتساوي، ويحتسب لكل فترة حصة إعادة التعيين التالية المُبلّغ عنها فقط.",
+      "method": "طريقة التقدير",
+      "knownCoverage": "التغطية المؤكدة",
       "demand": "الطلب المقدّر",
       "covered": "المقدار المقدّر الذي يمكن تغطيته",
       "statusCovered": "يمكن تغطيته بالحصة المعروفة",
       "statusUnknown": "الحصة المستقبلية غير معروفة",
       "statusGap": "العجز المقدّر",
       "todaySlots": "اليوم حسب الفترة الزمنية",
-      "needHistory": "يلزم مزيد من بيانات الاستخدام المنسوبة إلى حسابات Pro ورصد التغيّرات في فترتي الحصة لتقدير الطلب والتغطية.",
-      "needQuota": "لا تتوفر قراءات حالية لحصة 5 ساعات والحصة الأسبوعية لحسابات Pro.",
+      "needHistory": "لا تتوفر سجلات كافية لاستخدام Gemini أو تغيّرات الحصة المرتبطة بحسابات Pro خلال آخر 14 يومًا. حدّث الحصص من نظرة عامة على الحسابات بعد استخدام Gemini.",
+      "needQuota": "لا تتوفر لأي حساب Pro قراءتان حديثتان لحصتَي الساعات الخمس والأسبوع.",
       "failed": "تعذر تحميل بيانات توقعات الحصة.",
       "splits": "المساهمات المقدّرة لكل حساب",
       "resets": "عمليات إعادة التعيين المُبلّغ عنها",
       "missingAccounts": "تعذر تأكيد بعض فترات الحصة للحسابات.",
-      "shortReset": "إعادة تعيين حصة 5 ساعات"
+      "shortReset": "إعادة تعيين حصة 5 ساعات",
+      "tab": "توقعات الحصة",
+      "unavailable": "لا يمكن تقدير التغطية حاليًا",
+      "todayDemand": "الطلب لبقية اليوم",
+      "dailyDemand": "الطلب اليومي المتوقع",
+      "weeklyReset": "إعادة تعيين الحصة الأسبوعية"
     }
   },
   "t3code": {
@@ -11168,10 +11634,30 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "خدمة API",
+      "title": "خدمة API لـ Antigravity",
+      "description": "استخدم البوابة الأصلية المشتركة مع مفتاح منفصل. يعمل المفتاح فقط مع نماذج Antigravity ACP على هذا الجهاز. استخدم عميلاً يدعم OpenAI Responses.",
+      "gatewayRequired": "شغّل خدمة API الأصلية المشتركة أولاً. لا تبدأ هذه النافذة تشغيل البوابة ولا تغيّر إعداداتها.",
+      "localhostRequired": "المفتاح غير متاح عندما تسمح البوابة المشتركة بالوصول من الشبكة المحلية.",
+      "noModels": "لا توجد نماذج Antigravity متاحة. أضف حساب Antigravity ACP إلى البوابة المشتركة وحدّث نماذجه.",
+      "exampleModel": "مثال على نموذج:",
+      "copyUrl": "نسخ عنوان URL الأساسي",
+      "copyKey": "نسخ مفتاح Antigravity",
+      "copied": "تم النسخ.",
+      "copyFailed": "تعذّر النسخ إلى الحافظة.",
+      "failed": "تعذّرت قراءة إعدادات الخدمة أو تحديثها.",
+      "openGateway": "فتح البوابة المشتركة",
+      "retry": "إعادة المحاولة",
+      "create": "إنشاء مفتاح Antigravity",
+      "revoke": "إبطال المفتاح",
+      "confirmRevoke": "تأكيد الإبطال",
+      "revokeNotice": "ستُرفض الطلبات الجديدة التي تستخدم هذا المفتاح. لن تتأثر مفاتيح البوابة الأخرى."
+    },
     "ssh": {
-      "description": "زامن الحساب مع مضيفي SSH المتصلين والمحددين عند تبديل حساب Antigravity.",
+      "description": "تتم مزامنة تبديل الحساب مع مضيفات Linux x64 المحددة والمتصلة فقط.",
       "configured": "المضيفون المضبوطون: {{count}}",
-      "modalHint": "اختر مضيفي SSH الذين تريد مزامنتهم عند تبديل حساب Antigravity.",
+      "modalHint": "اختر مضيفات Linux x64 التي تشغّل Antigravity. عند استخدام VS Code Remote-SSH سجّل الدخول بشكل منفصل في النافذة البعيدة.",
       "hosts": "مضيفو SSH",
       "selected": "المحدد: {{count}}",
       "noHosts": "لم يُعثر على مضيفي SSH متصلين بـ Antigravity.",
@@ -11263,7 +11749,7 @@
       "rpcConnected": "RPC متصل",
       "noPlatformsAvailable": "لا توجد منصات أو حسابات مرتبطة مطابقة",
       "sharedCodebuddySlot": "خانة CodeBuddy مشتركة",
-      "sharedCodebuddySlotDesc": "يتشارك CodeBuddy وCodeBuddy CN خانة codebuddy واحدة داخل Orca؛ تفعيل أحدهما يبدّل الحساب النشط.",
+      "sharedCodebuddySlotDesc": "يتشارك CodeBuddy وWorkBuddy Code CN خانة codebuddy واحدة داخل Orca؛ تفعيل أحدهما يبدّل الحساب النشط.",
       "activeTag": "نشط",
       "useInOrca": "تفعيل في Orca",
       "removeConfirmDesc": "هل تريد إزالة {{name}} من قائمة Orca؟ لن يُحذف الحساب الأصلي من Cockpit."
@@ -11369,6 +11855,8 @@
       "sync": "مزامنة",
       "warningsTitle": "تحذيرات",
       "resetFilters": "إعادة تعيين التصفية",
+      "emptyMcp": "لا توجد خوادم MCP بعد",
+      "emptySkills": "لا توجد مهارات بعد",
       "noMatchingTitle": "لا توجد عناصر مطابقة"
     },
     "mcp": {
@@ -11440,6 +11928,8 @@
       "unconfigured": "غير مهيأ",
       "installed": "مثبّت",
       "install": "تثبيت",
+      "installedFirst": "المثبّت أولًا",
+      "mostPlatforms": "أكثر المنصات",
       "addSkill": "إضافة مهارة",
       "addEnable": "إضافة وتفعيل",
       "enableTo": "تفعيل في…",
@@ -11465,7 +11955,8 @@
       "onlineHint": "يُرسل نص البحث إلى skills.sh. يتصل التطبيق بـ GitHub عند تصفح مستودعات عامة أو استيرادها.",
       "pauseNote": "عند التعطيل يحتفظ Cockpit بنسخة محلية ويزيل الإدخال من العميل، ويستعيده عند التفعيل.",
       "libraryNote": "تُحفظ الإعدادات وبيانات الاعتماد محليًا. تتم إضافة الخدمات أو تفعيلها في المنصات المحددة مع الحفاظ على الإعدادات الحالية.",
-      "syncNote": "تسجل المزامنة الأوامر والوسائط وبيانات الاعتماد في متغيرات البيئة أو الترويسات. قد تحتاج إلى إعادة تشغيل العميل."
+      "syncNote": "تسجل المزامنة الأوامر والوسائط وبيانات الاعتماد في متغيرات البيئة أو الترويسات. قد تحتاج إلى إعادة تشغيل العميل.",
+      "diffFilter": "الفروق"
     }
   },
   "accountGuide": {
@@ -11552,11 +12043,15 @@
     "modalSubtitle": "إدارة بيئات SSH معزولة لتبديل حسابات Codex و Claude Code و Antigravity بشكل مستقل دون التأثير على المحلي.",
     "savedServers": "خوادم SSH المُعدّة",
     "newServer": "جديد",
+    "statusSaveFailed": "اكتملت العملية وتعذر حفظ الحالة المحلية. {{error}}",
+    "modeConfigShort": "اسم SSH المستعار",
+    "deleteServer": "هل تريد حذف إعدادات الاتصال المحلية لـ «{{name}}»؟",
     "emptyList": "لا توجد خوادم SSH بعد. املأ النموذج أو استورد من ~/.ssh/config.",
     "currentlyActive": "نشط",
     "enterEnv": "دخول",
     "testing": "جارٍ الاختبار...",
     "testConn": "اختبار",
+    "windowsShell": "تم الاتصال بـ {{system}}. لا يستطيع Antigravity مزامنة تسجيل الدخول إلى VS Code Remote-SSH على Windows. سجّل الدخول بشكل منفصل في الإضافة البعيدة.",
     "connectionOk": "تم الاتصال",
     "saved": "تم حفظ خادم SSH",
     "deleted": "تم حذف خادم SSH",
@@ -11579,6 +12074,7 @@
     "fieldKeyPath": "مسار المفتاح الخاص",
     "fieldCodexHome": "مجلد Codex البعيد",
     "fieldClaudeHome": "مجلد Claude Code البعيد",
-    "fieldAntigravityHome": "مجلد Antigravity البعيد"
+    "fieldAntigravityHome": "مجلد Antigravity البعيد",
+    "targetChanged": "تغيرت البيئة المستهدفة. أعد اختيار الحساب في البيئة الحالية."
   }
 }

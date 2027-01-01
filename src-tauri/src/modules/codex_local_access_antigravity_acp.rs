@@ -86,6 +86,7 @@ async fn select_antigravity_source(
             transport_identity: None,
             official_authorization_revision: None,
             official_registration_id: None,
+            client_tool_search: None,
             official_fallback_registration_id: None,
             official_fallback_authorization_revision: None,
             authorization_scope_fingerprint: None,
@@ -106,6 +107,7 @@ async fn select_antigravity_source(
         },
         source_generation: generation,
         access_token: String::new(),
+        standalone_cli: None,
         domestic: false,
         effort: String::new(),
         shared_model_catalog: shared_catalog,
@@ -190,6 +192,14 @@ fn acp_pool_models<'a>(
     collection: &'a CodexLocalAccessCollection,
     key: Option<&CodexLocalAccessApiKey>,
 ) -> Vec<(String, &'a str, &'a AcpPoolModel)> {
+    acp_pool_models_for_members(collection, key, native_api::workbuddy_cli::eligible_member)
+}
+
+fn acp_pool_models_for_members<'a>(
+    collection: &'a CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    workbuddy_eligible: impl Fn(&str) -> bool,
+) -> Vec<(String, &'a str, &'a AcpPoolModel)> {
     if collection.gateway_mode != CodexLocalAccessGatewayMode::Native
         || key.is_some_and(|key| {
             key.workbuddy_delegate.is_some()
@@ -205,8 +215,15 @@ fn acp_pool_models<'a>(
     )
     .into_iter()
     .filter(|member| collection.account_ids.contains(member))
+    .filter(|member| {
+        !key.is_some_and(|key| is_antigravity_api_key_id(&key.id))
+            || member.starts_with(ANTIGRAVITY_ACP_SOURCE_PREFIX)
+    })
     .filter_map(|member| {
         if member.starts_with(WORKBUDDY_ACP_SOURCE_PREFIX) {
+            if !workbuddy_eligible(&member) {
+                return None;
+            }
             collection.workbuddy_account_models.get_key_value(&member)
                 .map(|(id, models)| (id, models, WORKBUDDY_ACP_PREFIX))
         } else {
@@ -269,7 +286,8 @@ async fn native_acp_pool_selection(
     if !is_acp_pool_model(public_model, key) {
         return None;
     }
-    let workbuddy = public_model.starts_with(WORKBUDDY_ACP_PREFIX) || public_model.contains("/workbuddy/");
+    let workbuddy = !key.is_some_and(|key| is_antigravity_api_key_id(&key.id))
+        && (public_model.starts_with(WORKBUDDY_ACP_PREFIX) || public_model.contains("/workbuddy/"));
     let limit = key.and_then(|key| key.max_reasoning_effort.as_ref());
     let allowed_effort = |effort: &str| {
         limit.is_none_or(|limit| {
@@ -286,9 +304,21 @@ async fn native_acp_pool_selection(
     }
     let mut candidates: Vec<_> = acp_pool_models(collection, key).into_iter()
         .filter(|(exposed, member, _)| exposed == public_model
-            && (!member_required || Some(*member) == pinned_member)
-            && !excluded_members.iter().any(|id| id == member))
+            && (!member_required || Some(*member) == pinned_member))
         .collect();
+    // A broken opt-in binding hides all WorkBuddy entries. Report the
+    // configuration failure instead of suggesting the model was removed.
+    if workbuddy && candidates.is_empty() {
+        if let Err(error) = native_api::workbuddy_cli::configured() {
+            return Some(Err(error));
+        }
+    }
+    // A busy or rejected member does not change the model's effort contract.
+    let requested_effort = acp_requested_effort(
+        requested_effort,
+        candidates.iter().any(|(_, _, model)| !model.reasoning_efforts.is_empty()),
+    );
+    candidates.retain(|(_, member, _)| !excluded_members.iter().any(|id| id == member));
     let namespace = native_routing_namespace(caller, public_model, &native_scoped_account_ids(collection, key), None);
     let metrics = match acp_member_metrics(collection, &candidates, pinned_member).await {
         Ok(metrics) => metrics,
@@ -300,11 +330,6 @@ async fn native_acp_pool_selection(
         403,
         if workbuddy { "workbuddy_acp_model_unavailable" } else { "antigravity_acp_model_unavailable" },
         "This model has no active account in this API key's pool",
-    );
-    // Only discard a previous model's effort when no eligible member offers a selector.
-    let requested_effort = acp_requested_effort(
-        requested_effort,
-        candidates.iter().any(|(_, _, model)| !model.reasoning_efforts.is_empty()),
     );
     for (_, member, model) in candidates {
         if requested_effort
@@ -350,6 +375,12 @@ async fn native_acp_pool_selection(
     }
     Some(Err(last_error))
 }
+
+#[cfg(test)]
+#[path = "codex_local_access/standalone_workbuddy_tests.rs"]
+mod standalone_workbuddy_acp_instance_tests;
+#[cfg(test)]
+pub(crate) use standalone_workbuddy_acp_instance_tests::{standalone_cli_test_route, standalone_fixture_route, StandaloneTestPool};
 
 fn is_acp_pool_model(slug: &str, key: Option<&CodexLocalAccessApiKey>) -> bool {
     let bare = key

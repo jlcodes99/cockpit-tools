@@ -24,6 +24,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ResultSegments } from '../components/workspace/features/ResultSegments';
 import { useSideNavEntries } from '../components/layout/useSideNavEntries';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import {
@@ -44,6 +45,7 @@ import { SkillImport } from '../components/client-extensions/SkillImport';
 import { ReloadNotice } from '../components/client-extensions/ReloadNotice';
 import { RowDetails } from '../components/client-extensions/RowDetails';
 import { useInventory } from '../components/client-extensions/useInventory';
+import { Switch } from '../components/ui/Switch';
 import {
   buildPlan,
   byPlatform,
@@ -55,11 +57,14 @@ import {
   physicalGroups,
   readLayout,
   rowsFor,
+  matrixColumnLimit,
+  splitMatrixTitle,
   visibleWindow,
   unknownServer,
   type Column,
   type Kind,
   type Row,
+  type SkillOrder,
   type Target,
 } from '../components/client-extensions/matrix';
 import * as api from '../services/clientExtensionsService';
@@ -117,6 +122,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     useInventory(kind);
   const [query, setQuery] = useState('');
   const [diff, setDiff] = useState(false);
+  const [activity, setActivity] = useState<'all' | 'active' | 'inactive'>('all');
   const [scope, setScope] = useState('');
   const [onlyOn, setOnlyOn] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
@@ -134,7 +140,8 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     }
   });
   const scroll = useRef<HTMLDivElement>(null);
-  const rows = useMemo(() => rowsFor(data), [data]);
+  const [skillOrder, setSkillOrder] = useState<SkillOrder>('name');
+  const rows = useMemo(() => rowsFor(data, mcp ? 'name' : skillOrder), [data, mcp, skillOrder]);
   const { sidebarMenuEntries, moreMenuEntries } = useSideNavEntries();
   const inventory = data?.targets ?? noTargets;
   const all = useMemo(
@@ -172,10 +179,14 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
   const windowed = visibleWindow(visible, focused ? [] : selectedLayout.pinned, limit, start);
   const columns = windowed.columns;
   const diffCount = rows.filter((r) => r.differs).length;
-  const filtered = useMemo(
+  const matching = useMemo(
     () => filterRows(rows, query, diff, onlyOn && focused ? focused.targets : null),
     [rows, query, diff, onlyOn, focused],
   );
+  const activityFilter = !focused ? activity : 'all';
+  const filtered = useMemo(() => activityFilter === 'all' ? matching
+    : matching.filter(row => (row.activeCount > 0) === (activityFilter === 'active')), [matching, activityFilter]);
+  const activeRows = !focused ? matching.reduce((total, row) => total + Number(row.activeCount > 0), 0) : 0;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const index = Math.min(page, pages - 1);
   const displayed = filtered.slice(index * PAGE_SIZE, (index + 1) * PAGE_SIZE);
@@ -186,9 +197,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     const el = scroll.current;
     if (!el) return;
     const resize = () => {
-      const width = el.clientWidth;
-      const first = width < 790 ? 200 : 250;
-      setLimit(Math.max(1, Math.floor((width - first) / (focused ? 135 : 120))));
+      setLimit(matrixColumnLimit(el.clientWidth, Boolean(focused)));
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -198,7 +207,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
 
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
-  }, [query, diff, index, onlyOn]);
+  }, [query, diff, index, onlyOn, activityFilter, skillOrder]);
   const resetRows = () => {
     setPage(0);
     setChecked([]);
@@ -208,8 +217,9 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
     setStart(0);
     setExpanded(null);
     setScope(key);
+    setActivity('all');
     setOnlyOn(false);
-    if (onlyOn) resetRows();
+    if (onlyOn || activityFilter !== 'all') resetRows();
   };
   const open = (next: Modal | null) => {
     clearDialogError();
@@ -264,6 +274,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
           )
         : '';
     const cls = 'cx-action' + (tip ? ' cx-variant' : '');
+    const switchCls = 'cx-switch' + (tip ? ' cx-variant' : '');
     if (site.readError || unknownServer(placement))
       return (
         <span
@@ -284,22 +295,19 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
         .filter(Boolean)
         .join(' · ');
       return (
-        <button
-          type="button"
-          className={cls}
-          role="switch"
-          aria-checked={placement.enabled}
-          title={label}
-          aria-label={label}
-          disabled={busy || locked}
-          onClick={() =>
-            void save(() =>
-              api.toggleMcp({ serverId: row.id, targetId: site.targetId, enabled: !placement.enabled }),
-            )
-          }
-        >
-          <span className="cx-track" />
-        </button>
+        <span className="cx-switch-wrap" title={label}>
+          <Switch
+            labelClassName={switchCls}
+            aria-label={label}
+            checked={placement.enabled}
+            disabled={busy || locked}
+            onChange={(event) => {
+              // React restores the controlled input before save runs its deferred callback.
+              const enabled = event.currentTarget.checked;
+              void save(() => api.toggleMcp({ serverId: row.id, targetId: site.targetId, enabled }));
+            }}
+          />
+        </span>
       );
     }
     if (locked)
@@ -492,6 +500,14 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
           </button>
         </div>
       </header>
+      {!focused && rows.length > 0 && (
+        <ResultSegments<typeof activity> name={t('common.status')} value={activity}
+          onChange={value => { setActivity(value); resetRows(); }} items={[
+            { value: 'all', label: t('accounts.filters.all'), count: matching.length },
+            { value: 'active', label: t(mcp ? 'common.enabled' : 'clientExtensions.matrix.installed'), count: activeRows },
+            { value: 'inactive', label: t(mcp ? 'workspaceUi.notEnabled' : 'clientExtensions.status.notInstalled'), count: matching.length - activeRows },
+          ]} />
+      )}
       <section className="cx-sheet">
         <div className="cx-tools">
           <label className="cx-search">
@@ -508,6 +524,25 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
             />
           </label>
           <div className="cx-tools-end">
+            {!mcp && (
+              <SingleSelectDropdown
+                className="cx-picker cx-sort-picker"
+                ariaLabel={t('common.shared.sortLabel')}
+                variant="compact"
+                menuWidth={230}
+                value={skillOrder}
+                options={[
+                  { value: 'name', label: t('common.shared.sort.name') },
+                  { value: 'installed', label: t('clientExtensions.matrix.installedFirst') },
+                  { value: 'platforms', label: t('clientExtensions.matrix.mostPlatforms') },
+                ]}
+                onChange={(value) => {
+                  setSkillOrder(value as SkillOrder);
+                  setPage(0);
+                  setExpanded(null);
+                }}
+              />
+            )}
             {focused && (
               <IconButton label={t('clientExtensions.matrix.platforms')} onClick={() => focus('')}>
                 <ChevronLeft size={16} />
@@ -545,6 +580,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
               type="button"
               className="cx-filter"
               aria-pressed={diff}
+              aria-label={`${t('clientExtensions.matrix.different')} ${diffCount}`}
               title={t('clientExtensions.status.variantConflict')}
               onClick={() => {
                 setDiff(!diff);
@@ -552,7 +588,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
               }}
             >
               <GitCompareArrows size={15} />
-              <span className="cx-truncate">{t('clientExtensions.matrix.different')}</span>
+              <span className="cx-truncate">{t('clientExtensions.matrix.diffFilter')}</span>
               {diffCount}
             </button>
             <IconButton
@@ -709,14 +745,22 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
             </table>
           )}
           {!data && reading ? (
-            <div className="cx-empty">
+            <div className="cx-empty" role="status">
               <Loader2 size={20} className="cx-spin" />
               {t('common.loading')}
+            </div>
+          ) : data && rows.length === 0 ? (
+            <div className="cx-empty" role="status">
+              {mcp ? <PlugZap size={24} /> : <Blocks size={24} />}
+              <strong>{t(mcp ? 'clientExtensions.common.emptyMcp' : 'clientExtensions.common.emptySkills')}</strong>
+              <button type="button" className="cx-text" onClick={add} disabled={busy}>
+                {t(mcp ? 'clientExtensions.mcp.addServer' : 'clientExtensions.matrix.addSkill')}
+              </button>
             </div>
           ) : (
             data &&
             !displayed.length && (
-              <div className="cx-empty">
+              <div className="cx-empty" role="status">
                 <Search size={24} />
                 <strong>{t('clientExtensions.common.noMatchingTitle')}</strong>
                 <button
@@ -724,6 +768,7 @@ export default function ClientExtensionsPage({ kind }: { kind: Kind }) {
                   onClick={() => {
                     setQuery('');
                     setDiff(false);
+                    setActivity('all');
                     setOnlyOn(false);
                     resetRows();
                   }}
@@ -852,6 +897,7 @@ function MatrixRow({
         ? t('clientExtensions.library.title')
         : t('clientExtensions.library.clientOnly');
   const Icon = entry.isBuiltin ? PlugZap : type === 'stdio' ? Terminal : type ? Globe2 : FileCode2;
+  const [prefix, suffix] = splitMatrixTitle(row.title);
   const sub = [
     row.differs ? t('clientExtensions.matrix.different') : meta,
     t('clientExtensions.matrix.platformCount', { count: row.platformCount }),
@@ -866,6 +912,7 @@ function MatrixRow({
               type="button"
               className="cx-name"
               aria-expanded={expanded}
+              aria-label={row.title + ' · ' + sub}
               title={row.title + ' · ' + row.id + ' · ' + sub}
               onClick={onExpand}
             >
@@ -873,7 +920,10 @@ function MatrixRow({
                 <Icon size={17} />
               </span>
               <span className="cx-wide">
-                <span className="cx-truncate">{row.title}</span>
+                <span className="cx-resource-title">
+                  <span className="cx-truncate">{prefix}</span>
+                  {suffix && <span className="cx-resource-suffix">{suffix}</span>}
+                </span>
                 <small className={'cx-truncate' + (row.differs ? ' cx-amber' : '')}>{sub}</small>
               </span>
             </button>

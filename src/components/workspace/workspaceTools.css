@@ -1,0 +1,394 @@
+/* The work area stays continuous from accounts through tasks and services. */
+.workspace-shell .codex-api-service-page {
+  --codex-api-surface: var(--ws-paper);
+  --codex-api-surface-strong: var(--bg-surface);
+  --codex-api-surface-soft: var(--ws-ground);
+  --codex-api-border: var(--ws-edge);
+  --codex-api-border-soft: var(--border-light);
+  --codex-api-shadow: none;
+  --codex-api-shadow-hover: none;
+}
+
+.workspace-shell .codex-api-service-page .codex-api-service-hero {
+  background: var(--ws-paper);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  gap: 12px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workspace-shell .codex-api-service-title-row h1 { letter-spacing: normal; font-size: 16px; }
+.workspace-shell .codex-api-service-title-icon { background: transparent; border: none; color: var(--ws-ink); }
+.workspace-shell .codex-api-service-hero-actions .btn { min-height: var(--ws-control); }
+
+.workspace-shell :is(.codex-api-service-panel, .codex-api-service-usage-toolbar, .codex-session-usage-summary,
+  .codex-top-layout-page, .codex-proxy-manager-content.is-diagnostic, .ag-token-usage-panel,
+  .apikey-fun-dashboard-panel, .cx-sheet, .wakeup-page .toolbar, .wakeup-task-card,
+  .mfa-vault-workspace .query-section, .mfa-vault-workspace .list-panel, .manual-toolbar, .manual-card) {
+  min-width: 0;
+  border-radius: var(--radius-md);
+  background: var(--ws-paper);
+  border-color: var(--ws-edge);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workspace-shell .codex-tool-page.codex-proxy-workspace {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  flex: 1 0 auto;
+}
+.workspace-shell :is(.codex-proxy-manager-header, .cx-toolbar, .mfa-query-header) {
+  margin-block-end: 12px;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.workspace-shell :is(.codex-proxy-manager-icon, .manual-card-icon) {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ws-ink);
+}
+.workspace-shell :is(.codex-proxy-manager-heading h1, .cx-caption h1, .mfa-query-header h1, .page-title) {
+  font-size: 22px;
+  letter-spacing: -.025em;
+  line-height: 1.3;
+  font-weight: 700;
+  background: none;
+  color: var(--text-primary);
+  -webkit-text-fill-color: currentColor;
+}
+.workspace-shell .codex-proxy-manager-tabs {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 9px;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+.workspace-shell .codex-proxy-workspace .btn.codex-proxy-manager-tab {
+  flex: none;
+  min-height: var(--ws-control);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  border-bottom: 0;
+  color: var(--ws-quiet);
+}
+.workspace-shell .codex-proxy-workspace .btn.codex-proxy-manager-tab.is-active {
+  color: var(--ws-ink);
+  background: var(--ws-active);
+}
+.workspace-shell .codex-proxy-workspace .btn.codex-proxy-manager-tab:hover:not(.is-active, :disabled) {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.workspace-shell .manual-page {
+  width: 100%;
+  max-width: 1180px;
+  align-self: center;
+}
+.workspace-shell .manual-sections { gap: 8px; }
+.workspace-shell .manual-card .manual-card-header { min-width: 0; padding: 16px 18px; }
+.workspace-shell .manual-card-title-block h3 { font-size: 15px; font-weight: 650; }
+.workspace-shell .manual-card-title-block p { font-size: 13px; color: var(--ws-quiet); }
+.workspace-shell .manual-card.expanded .manual-card-header { background-color: var(--ws-active); }
+
+.workspace-shell .main-content.two-factor-query-page,
+.workspace-shell .main-content.cx-page {
+  min-width: 0;
+  margin-inline: auto;
+  padding-inline: 0;
+  width: 100%;
+  max-width: 1440px;
+}
+.workspace-shell .main-content.two-factor-query-page {
+  flex: 1 0 auto;
+}
+/* Size the matrix to the available height so .cx-scroll can scroll its rows. */
+.workspace-shell .main-content.cx-page {
+  flex: 1 1 0;
+}
+
+.workspace-shell .mfa-vault-workspace .query-result-box { background: var(--ws-active); border-radius: var(--radius-sm); }
+.workspace-shell .mfa-vault-workspace .query-result-code { color: var(--ws-ink); }
+.workspace-shell .mfa-vault-workspace .list-tabs { gap: 6px; }
+.workspace-shell .mfa-vault-workspace .list-tab.active { color: var(--ws-ink); }
+.workspace-shell .cx-sheet .cx-tools { background: var(--ws-paper); }
+.workspace-shell .cx-sheet .cx-tools :is(button, input) { border-radius: var(--radius-sm); }
+
+.workspace-shell .wakeup-page .toolbar { padding: 12px; }
+.workspace-shell .wakeup-page .toolbar :is(.toolbar-left, .toolbar-right) { min-width: 0; flex-wrap: wrap; }
+.workspace-shell .ag-token-usage__toolbar { border-radius: var(--radius-sm); box-shadow: none; }
+
+[data-workspace-ui] .modal-overlay {
+  background: color-mix(in srgb, var(--bg-primary) 36%, var(--border-strong));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-workspace-ui] .modal-overlay > .modal {
+  border-radius: var(--radius-md);
+  border-color: transparent;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+[data-workspace-ui] .modal > .modal-header {
+  border-color: var(--ws-edge);
+  background: var(--bg-surface);
+}
+[data-workspace-ui] .modal > .modal-header :is(h2, h3) {
+  color: var(--text-primary);
+  font-weight: 650;
+  letter-spacing: -.015em;
+  line-height: 1.4;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-workspace-ui] .modal > .modal-footer {
+  border-color: var(--ws-edge);
+  background-color: var(--ws-ground);
+  gap: 8px;
+}
+
+[data-workspace-ui] .modal > .modal-header .modal-close:hover { transform: none; }
+[data-workspace-ui] :is(.single-select-dropdown-menu, .platform-group-switcher-dropdown, .responsive-disclosure-panel,
+  .tag-filter-panel, .page-more-dropdown) {
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+[data-workspace-ui] .btn.btn-primary:not(.is-active, .active) {
+  border-radius: var(--radius-sm);
+  color: var(--bg-surface);
+  background: var(--ws-ink);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+[data-workspace-ui] .btn.btn-primary:hover:not(:disabled, .is-active, .active) {
+  color: var(--bg-surface);
+  background: var(--text-info);
+  transform: none;
+}
+[data-workspace-ui] .btn.btn-primary:disabled:not(.is-active, .active) {
+  color: var(--ws-quiet);
+  background: var(--bg-tertiary);
+}
+
+[data-workspace-ui] .btn.btn-secondary:not(.is-active, .active) {
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+
+.workspace-layout-note {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ws-ink);
+  background-color: var(--ws-active);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 820px) {
+  .workspace-shell .codex-api-service-page .codex-api-service-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+  }
+  .workspace-shell .codex-api-service-hero-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .workspace-shell .workspace-layout-note { font-size: 12px; }
+  .workspace-shell .codex-proxy-manager-header { align-items: flex-start; }
+}
+
+.workspace-shell .workspace-toolbox { flex: 1 0 auto; width: 100%; align-self: center; }
+.workspace-tool-columns {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.workspace-tool-column {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.workspace-tool-group {
+  min-width: 0;
+  background: var(--ws-paper);
+  padding: 0 14px 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ws-edge);
+}
+.workspace-tool-group h2 { font: 650 16px/1.35 var(--font-sans); padding: 17px 10px 13px; margin: 0; }
+.workspace-tool-entry.workspace-plain-btn {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 13px;
+  min-height: 49px;
+  width: 100%;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.workspace-tool-group .workspace-tool-entry { border-radius: 0; }
+.workspace-tool-group .workspace-tool-entry > svg:first-child { width: 18px; height: 18px; }
+.workspace-tool-entry + .workspace-tool-entry { border-block-start: 1px solid var(--ws-edge); }
+.workspace-tool-entry > svg:first-child { color: var(--ws-ink); justify-self: center; }
+.workspace-tool-entry > svg:last-child { color: var(--ws-quiet); }
+.workspace-tool-entry .workspace-tool-source { color: var(--ws-quiet); font-size: 12px; font-weight: 450; }
+@media (max-width: 860px) {
+  .workspace-tool-columns { gap: 12px; }
+  .workspace-tool-group { padding-inline: 6px; }
+  .workspace-tool-group .workspace-tool-entry { gap: 7px; }
+}
+@media (max-width: 690px) {
+  .workspace-tool-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+.workspace-shell .codex-api-service-content > .codex-api-service-hero {
+  box-shadow: none;
+  padding: 12px 16px;
+  border: 1px solid var(--ws-edge);
+}
+.workspace-shell .codex-api-service-hero .codex-api-service-title-icon { display: none; }
+.workspace-shell .codex-api-service-hero .codex-api-service-title-row h1 { font-size: 15px; }
+.workspace-shell .codex-api-service-page :is(.codex-api-service-panel-desc, .codex-api-service-field-hint,
+  .codex-api-service-hero-speed, .codex-api-service-compat-models code) {
+  color: var(--ws-quiet);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.workspace-shell .codex-api-service-grid.two:has(> .codex-api-service-compat-panel) {
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace-shell .codex-api-service-content .codex-api-service-health-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--ws-ground);
+  gap: 0;
+  border-radius: var(--radius-sm);
+}
+.workspace-shell .codex-api-service-health-grid > :is(div, button) {
+  flex-direction: column;
+  align-items: flex-start;
+  background: transparent;
+  border: 0;
+  padding: 12px;
+  gap: 4px;
+  font-family: inherit;
+  appearance: none;
+  color: var(--text-primary);
+}
+.workspace-shell .codex-api-service-health-grid span { color: var(--ws-quiet); font: 500 12px/1.5 var(--font-sans); max-width: 100%; }
+.workspace-shell .codex-api-service-health-grid strong { font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 100%; }
+.workspace-shell .codex-api-service-health-grid .codex-api-service-health-action strong { color: var(--ws-ink); }
+.workspace-shell .codex-api-service-health-grid .codex-api-service-health-action:hover:not(:disabled) { background: var(--ws-active); }
+.workspace-shell .codex-api-service-health-grid .codex-api-service-health-action:disabled { color: var(--text-disabled); opacity: .65; }
+.workspace-shell .codex-api-service-quota-strip:empty { display: none; }
+.workspace-shell .codex-api-service-panel .codex-api-service-compat-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.workspace-protocol {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 5px 0;
+  gap: 10px;
+  min-width: 0;
+  border-top: 1px solid var(--ws-edge);
+}
+.workspace-protocol details { min-width: 0; }
+.workspace-protocol summary {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 16px minmax(0, .95fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+  list-style: none;
+}
+.workspace-protocol summary::-webkit-details-marker { display: none; }
+.workspace-protocol summary:hover { color: var(--ws-ink); background-color: var(--ws-ground); }
+.workspace-protocol summary:focus-visible { outline: 2px solid var(--primary); }
+.workspace-protocol details[open] > summary svg { transform: rotate(90deg); }
+.workspace-protocol summary > span { font: 12px/1.5 var(--font-mono); color: var(--ws-quiet); }
+.workspace-protocol-example { display: grid; min-width: 0; gap: 6px; padding-block: 5px 9px; }
+.workspace-protocol-example > code {
+  background: var(--ws-ground);
+  padding: 10px;
+  font: 12px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+.workspace-protocol-example > small { font-size: 12px; color: var(--ws-quiet); overflow-wrap: anywhere; }
+@container (min-width: 976px) {
+  .workspace-shell .codex-api-service-grid.two:has(> .codex-api-service-compat-panel) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .workspace-shell .codex-api-service-grid.two:has(> .codex-api-service-compat-panel) > .codex-api-service-panel:first-child {
+    grid-area: 1 / 1 / span 2 / 2;
+  }
+  .workspace-shell .codex-api-service-grid.two > .codex-api-service-compat-panel { grid-area: 2 / 2; }
+}
+@container (max-width: 560px) {
+  .workspace-shell .codex-api-service-content .codex-api-service-health-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace-shell .workspace-protocol summary { grid-template-columns: 15px minmax(0, 1fr); gap: 2px 6px; }
+  .workspace-shell .workspace-protocol summary > span { grid-column: 2; }
+}
+
+.workspace-tool-columns > .workspace-tool-group:only-child { grid-column: 1 / -1; }
+.workspace-tool-group .workspace-task { padding: 9px 10px 14px; min-width: 0; }
+.workspace-tool-group .workspace-task + :is(.workspace-task, .workspace-tool-entry) { border-block-start: 1px solid var(--ws-edge); }
+.workspace-task-heading { display: flex; align-items: center; gap: 12px; min-height: 30px; }
+.workspace-task-heading > svg { flex: none; width: 18px; height: 18px; color: var(--ws-ink); }
+.workspace-task-heading strong { font-weight: 600; font-size: 14px; }
+.workspace-task-heading .workspace-task-more {
+  min-height: 28px;
+  color: var(--ws-ink);
+  margin-inline-start: auto;
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-task-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.workspace-task-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  padding-inline-start: 30px;
+  gap: 8px;
+  margin-block-start: 7px;
+}
+.workspace-task-choices .workspace-task-link {
+  background: var(--ws-ground);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 550;
+  gap: 9px;
+}
+.workspace-task-choices .workspace-task-link:hover:not(:disabled) { background: var(--ws-active); color: var(--ws-ink); }
+.workspace-tool-group .workspace-tool-source { max-width: 165px; }
+@media (max-width: 1130px) {
+  .workspace-task .workspace-task-choices { grid-template-columns: repeat(auto-fit, minmax(min(102px, 100%), 1fr)); padding-inline-start: 0; }
+  .workspace-task-choices .workspace-task-link { gap: 6px; padding-inline: 8px; }
+  .workspace-tool-group .workspace-tool-source { max-width: 112px; }
+}

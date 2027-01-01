@@ -24,3 +24,32 @@
   flex: 1 1 190px;
   max-width: 100%;
 }
+
+.diagnostic-dialog-message.antigravity-auth-original {
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-auth-alternative {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.antigravity-auth-alternative > span {
+  flex: 1 1 210px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.antigravity-auth-alternative > .btn {
+  max-width: 100%;
+  white-space: normal;
+}

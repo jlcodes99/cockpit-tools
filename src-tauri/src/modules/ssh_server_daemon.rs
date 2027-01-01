@@ -31,6 +31,7 @@ pub(super) struct Plan {
     identity: Result<ReconnectIdentity, String>,
     interrupt: bool,
     busy_pid: Option<u32>,
+    previous_receipt: Option<String>,
 }
 
 fn receipt(pid: u32, hashes: &[String; 4]) -> String {
@@ -129,6 +130,7 @@ impl Plan {
         account: &CodexAccount,
         bundle: &CodexAccountProjectionBundle,
         interrupt: bool,
+        previous_receipt: Option<String>,
     ) -> Result<Self, String> {
         let digest = |name: &str| match bundle.files.iter().find(|f| f.relative_path == name) {
             Some(f) if f.sha256.len() == 64 && f.sha256.bytes().all(|b| b.is_ascii_hexdigit()) => {
@@ -147,6 +149,7 @@ impl Plan {
             identity: projected_identity(account, bundle),
             interrupt,
             busy_pid: None,
+            previous_receipt,
         })
     }
 
@@ -193,11 +196,8 @@ impl Plan {
             let (_child, mut socket, mut id, before) = channel.proxy(UNAVAILABLE).await?;
             let identity = self.identity.as_ref().map_err(Clone::clone)?;
             let signature = receipt(pid, &self.hashes);
-            if server.last_sync.as_ref().is_some_and(|last| {
-                last.verified
-                    && last.error.is_none()
-                    && last.daemon_receipt.as_ref() == Some(&signature)
-            }) && identity.verify_daemon(&before).is_ok()
+            if self.previous_receipt.as_ref() == Some(&signature)
+                && identity.verify_daemon(&before).is_ok()
             {
                 return Ok(Probe::Confirmed(signature));
             }
@@ -276,6 +276,7 @@ mod tests {
             identity: Err("unused".into()),
             interrupt: true,
             busy_pid: None,
+            previous_receipt: None,
         };
         let mut id = 7;
         for _ in 0..2 {

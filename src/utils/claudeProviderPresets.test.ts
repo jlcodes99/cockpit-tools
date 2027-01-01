@@ -10,7 +10,15 @@ test("AIGROW Claude Code preset maps every role to an AIGROW model", () => {
   assert.deepEqual(preset.baseUrls, ["https://aigrow.gg"]);
   assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
   assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "claude-haiku-5.5");
-  assert.deepEqual(preset.modelCatalog, ["claude-haiku-5.5", "claude-sonnet-5.5", "claude-opus-5.5"]);
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_SONNET_MODEL, "claude-sonnet-5.5");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_OPUS_MODEL, "claude-opus-5.5");
+  assert.deepEqual(preset.modelCatalog, [
+    "claude-haiku-5.5",
+    "claude-sonnet-5.6",
+    "claude-sonnet-5.5",
+    "claude-opus-5.6",
+    "claude-opus-5.5",
+  ]);
 });
 
 test("AIGROW Claude Desktop preset maps the desktop roles locally", () => {

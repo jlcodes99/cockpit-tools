@@ -15,6 +15,7 @@ import {
   quotaHistoryDateRange, quotaHistorySeries, quotaHistoryTicks,
   type QuotaHistory, type QuotaHistoryPoint, type QuotaHistoryPreset,
 } from "./codexQuotaHistoryChart";
+import { CodexPoolForecast } from "./CodexPoolForecastPanel";
 import "./CodexQuotaHistoryPage.css";
 
 const PERIODS: QuotaHistoryPreset[] = ["today", "thisWeek", "thisMonth"];
@@ -24,7 +25,9 @@ const SERIES = [
   { key: "weeklyRemaining", label: "codex.thresholds.weekly", css: "weekly" },
 ] as const;
 
-export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
+export function CodexQuotaHistoryPage({ accounts, resolveDisplayName, poolIds, pausedAccountIds }: {
+  poolIds?: string[];
+  pausedAccountIds?: string[];
   accounts: CodexAccount[];
   resolveDisplayName: (account: CodexAccount) => string;
 }) {
@@ -48,6 +51,9 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<{ accountId: string; message: string }>();
   const [result, setResult] = useState<{ key: string; history?: QuotaHistory }>();
+  const [showPool, setShowPool] = useState(false);
+  const pool = new Set(poolIds);
+  const paused = new Set(pausedAccountIds);
   const eligible = accounts.filter((account) => !isCodexApiKeyAccount(account));
   const selectedAccount = eligible.find((account) => account.id === preferredAccountId)
     ?? eligible.find((account) => account.id === defaultAccountId)
@@ -141,27 +147,42 @@ export function CodexQuotaHistoryPage({ accounts, resolveDisplayName }: {
     : period === "thisMonth" ? new Intl.DateTimeFormat(lang, { year: "numeric", month: "long" }).format(start)
     : `${fullDate.format(start)} – ${start.getFullYear() === end.getFullYear()
       ? new Intl.DateTimeFormat(lang, { month: "numeric", day: "numeric" }).format(end) : fullDate.format(end)}`;
+  const poolOpen = showPool && pool.size > 0;
+  const accountControls = accountId && (
+    <>
+      <SingleSelectDropdown variant="compact" value={accountId} onChange={setPreferredAccountId}
+        className="codex-quota-history__account"
+        search={{ label: t('workspaceUi.searchAccounts'), emptyLabel: t('workspaceUi.noMatches') }}
+        ariaLabel={t("codex.quotaHistory.account")}
+        options={eligible.map((account) => ({ value: account.id, label: resolveDisplayName(account), badge: <CodexAccountPlanBadge account={account} /> }))} />
+      <div className="codex-quota-history__periods" role="group" aria-label={t("codex.quotaHistory.title")}>
+        <button type="button" className="codex-quota-history__control" aria-pressed={view === "chart"}
+          onClick={() => setView("chart")}>{t("codex.quotaHistory.chart")}</button>
+        <button type="button" className="codex-quota-history__control" aria-pressed={view === "details"}
+          onClick={() => setView("details")}>{t("codex.quotaHistory.details")}</button>
+      </div>
+    </>
+  );
   return (
     <section className="codex-quota-history">
       <header className="codex-quota-history__header">
         <h2>{t("codex.quotaHistory.title")}</h2>
         <div className="codex-quota-history__header-controls">
-          {accountId && <>
-            <SingleSelectDropdown variant="compact" value={accountId} onChange={setPreferredAccountId}
-              className="codex-quota-history__account"
-              ariaLabel={t("codex.quotaHistory.account")}
-              options={eligible.map((account) => ({ value: account.id, label: resolveDisplayName(account), badge: <CodexAccountPlanBadge account={account} /> }))} />
-            <div className="codex-quota-history__periods" role="group" aria-label={t("codex.quotaHistory.title")}>
-              <button type="button" className="codex-quota-history__control" aria-pressed={view === "chart"}
-                onClick={() => setView("chart")}>{t("codex.quotaHistory.chart")}</button>
-              <button type="button" className="codex-quota-history__control" aria-pressed={view === "details"}
-                onClick={() => setView("details")}>{t("codex.quotaHistory.details")}</button>
-            </div>
-          </>}
+          {!poolOpen && accountControls}
+          {pool.size > 0 && <button type="button" className="codex-quota-history__control"
+            aria-pressed={showPool} onClick={() => setShowPool(!showPool)}>
+            {t("codex.quotaHistory.pool")}
+          </button>}
           <CodexQuotaHistorySettings />
         </div>
       </header>
+      {poolOpen && <CodexPoolForecast accounts={eligible.filter(a => pool.has(a.id) && !paused.has(a.id))}
+        resolveDisplayName={resolveDisplayName} />}
       {!accountId ? <p className="codex-quota-history__message">{t("codex.quotaHistory.noAccount")}</p> : <>
+        {poolOpen && <div className="codex-quota-history__header-controls codex-quota-history__personal">
+          <strong>{t("codex.quotaHistory.account")}</strong>
+          {accountControls}
+        </div>}
         <div className="codex-quota-history__filters">
           <div className="codex-quota-history__date-controls">
             <div className="codex-quota-history__periods">
@@ -266,6 +287,7 @@ function QuotaHistoryChart({ points, period, interval }: {
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language;
+  const [isolated, setIsolated] = useState<(typeof SERIES)[number]['key'] | null>(null);
   const [active, setActive] = useState<number | null>(null);
   const chartRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(QUOTA_PLOT.width);
@@ -306,12 +328,19 @@ function QuotaHistoryChart({ points, period, interval }: {
         <div className="codex-quota-history__metrics">
           {SERIES.map((line) => {
             const remaining = selected[line.key];
-            return <div key={line.key} className={`codex-quota-history__metric codex-quota-history__${line.css}`}>
+            const content = <>
               <span><i aria-hidden="true" />{t(line.label)}</span>
               <strong data-missing={remaining === null}>
                 {remaining === null ? t("codex.quotaHistory.noValue") : percent.format(remaining / 100)}
               </strong>
-            </div>;
+            </>;
+            const className = 'codex-quota-history__metric codex-quota-history__' + line.css;
+            return (
+              <button key={line.key} type="button" className={className + ' workspace-history-legend'}
+                aria-pressed={isolated === line.key} onClick={() => setIsolated(isolated === line.key ? null : line.key)}>
+                {content}
+              </button>
+            );
           })}
         </div>
         <time dateTime={new Date(selected.observedAt).toISOString()}>{detailTime.format(selected.observedAt)}</time>
@@ -334,6 +363,7 @@ function QuotaHistoryChart({ points, period, interval }: {
         {active !== null && <line x1={x(selected.observedAt)} x2={x(selected.observedAt)} y1={top} y2={y(0)}
           className="codex-quota-history__cursor" />}
         {series.map((line) => {
+          if (isolated && isolated !== line.key) return null;
           const remaining = selected[line.key];
           return <g key={line.key} className={`codex-quota-history__${line.css}`}>
             <path d={line.path} />

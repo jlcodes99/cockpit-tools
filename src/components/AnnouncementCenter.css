@@ -88,9 +88,21 @@
   z-index: 10030;
 }
 
-.announcement-list-modal {
+.modal.announcement-list-modal {
   width: min(620px, calc(100vw - 96px));
   max-width: 620px;
+}
+
+.announcement-list-body > *,
+.announcement-detail-body > * {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.announcement-image[role="button"]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .announcement-list-modal .modal-header h2 {
@@ -267,7 +279,7 @@
   flex-shrink: 0;
 }
 
-.announcement-detail-modal {
+.modal.announcement-detail-modal {
   width: min(588px, calc(100vw - 120px));
   max-width: 588px;
 }
@@ -280,6 +292,9 @@
 }
 
 .announcement-detail-header-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin: 0;
   font-size: clamp(16px, 1.3vw, 20px);
   font-weight: 700;

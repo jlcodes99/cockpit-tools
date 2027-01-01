@@ -4,6 +4,8 @@ export const CODEX_WINDOW_FALLBACK_MINUTES = {
 } as const;
 
 export interface CodexWindowStats {
+  sampleAt?: number | null;
+  sampleCostUsd?: number | null;
   requestCount: number;
   inputTokens: number;
   cachedInputTokens: number;
@@ -26,11 +28,12 @@ export function resolveCodexWindowStartSeconds(
       ? windowMinutes
       : fallbackMinutes;
   const durationSeconds = Math.max(1, Math.round(durationMinutes * 60));
-  if (typeof resetAt === "number" && Number.isFinite(resetAt)) {
-    if (resetAt > nowSeconds) {
-      return resetAt - durationSeconds;
+  if (typeof resetAt === "number" && Number.isFinite(resetAt) && resetAt > 0) {
+    const resetSeconds = Math.abs(resetAt) >= 1_000_000_000_000 ? Math.floor(resetAt / 1000) : resetAt;
+    if (resetSeconds > nowSeconds) {
+      return resetSeconds - durationSeconds;
     }
-    return resetAt;
+    return resetSeconds;
   }
   return nowSeconds - durationSeconds;
 }
@@ -54,18 +57,21 @@ export function buildCodexAccountWindowStatQueries(
     id: string;
     resetTime?: number | null;
     windowMinutes?: number | null;
+    sampleAt?: number | null;
   }>,
   nowMs: number,
 ): Array<{
   accountId: string;
   windowKey: string;
+  sampleAt?: number | null;
   startAt: number;
   endAt: number;
 }> {
   const nowSeconds = Math.floor(nowMs / 1000);
   return windows.flatMap((window) => {
     if (window.id !== "primary" && window.id !== "secondary") {
-      return [];
+      if (!["interval", "weekly", "monthly", "codeMonthly"].includes(window.id) ||
+          !window.windowMinutes || !window.resetTime || window.resetTime <= nowSeconds) return [];
     }
     const startSeconds = resolveCodexWindowStartSeconds(
       window.resetTime,
@@ -75,11 +81,16 @@ export function buildCodexAccountWindowStatQueries(
         ? CODEX_WINDOW_FALLBACK_MINUTES.secondary
         : CODEX_WINDOW_FALLBACK_MINUTES.primary,
     );
+    const startAt = toCodexLocalAccessLogTimestamp(startSeconds);
+    const at = window.sampleAt;
+    const sampleAt = at != null && Number.isSafeInteger(at) && at >= startAt && at <= nowMs
+      && window.resetTime != null && window.resetTime > nowSeconds ? at : null;
     return [
       {
         accountId,
+        ...(window.sampleAt !== undefined ? { sampleAt } : {}),
         windowKey: window.id,
-        startAt: toCodexLocalAccessLogTimestamp(startSeconds),
+        startAt,
         endAt: nowMs,
       },
     ];
@@ -152,10 +163,12 @@ export function formatCodexWindowAccountEstimate(value: number): string {
  * 窗口内没有费用、或还没有消耗（无法折算）时返回 null，调用方据此隐藏这一项。
  */
 export function estimateCodexWindowFullCostUsd(
-  stats?: Pick<CodexWindowStats, "estimatedCostUsd"> | null,
+  stats?: Pick<CodexWindowStats, "estimatedCostUsd" | "sampleAt" | "sampleCostUsd"> | null,
   remainingPercent?: number | null,
 ): number | null {
-  const cost = stats?.estimatedCostUsd ?? 0;
+  const cost = stats?.sampleAt === undefined
+    ? stats?.estimatedCostUsd ?? 0
+    : stats.sampleAt === null ? 0 : stats.sampleCostUsd ?? 0;
   const percent =
     typeof remainingPercent === "number" && Number.isFinite(remainingPercent)
       ? remainingPercent

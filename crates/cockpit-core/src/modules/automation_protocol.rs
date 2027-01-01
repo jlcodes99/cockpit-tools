@@ -54,7 +54,38 @@ pub const RESPONSE_TYPE: &str = "response.automation";
 pub const CODEBUDDY_CN_CLI_TARGET: &str = "codebuddy_cn_cli";
 pub const CLIENT_ACTIONS_FEATURE: &str = "client_actions_v1";
 pub const PELICAN_TESTS_FEATURE: &str = "pelican_tests_v1";
+pub const PELICAN_FINGERPRINT_FEATURE: &str = "pelican_fingerprint_v1";
 pub const CODEX_ACCOUNT_ORGANIZATION_FEATURE: &str = "codex_account_organization_v1";
+pub const CODEX_ACCOUNT_PIN_FEATURE: &str = "codex_account_pin_v1";
+pub const CODEX_ACCOUNT_IMPORT_FEATURE: &str = "codex_account_import_v1";
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CodexAccountImport {
+    pub file_paths: Vec<String>,
+    pub no_check: bool,
+    pub group: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub proxy: Option<String>,
+}
+
+impl std::fmt::Debug for CodexAccountImport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodexAccountImport")
+            .field("files", &self.file_paths.len())
+            .field("proxy_configured", &self.proxy.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PelicanProviderTarget {
+    pub provider_id: String,
+    pub api_key_id: String,
+    pub model: String,
+}
 
 impl AccountPlatform {
     fn requires_client_actions(self) -> bool {
@@ -128,6 +159,16 @@ pub enum Operation {
         effort: String,
         concurrency: usize,
     },
+    CodexPelicanFingerprintStart {
+        account_ids: Vec<String>,
+        provider_targets: Vec<PelicanProviderTarget>,
+        model: String,
+        effort: String,
+        concurrency: usize,
+        image: bool,
+        tokenizer: bool,
+    },
+    CodexPelicanProviderTargets,
     CodexPelicanActive,
     CodexPelicanGet {
         batch_id: String,
@@ -141,10 +182,15 @@ pub enum Operation {
     CodexPelicanCancel {
         batch_id: String,
     },
+    CodexAccountImport(CodexAccountImport),
     CodexAccountTagsUpdate {
         account_ids: Vec<String>,
         add: Vec<String>,
         remove: Vec<String>,
+    },
+    CodexAccountPinUpdate {
+        account_ids: Vec<String>,
+        pinned: bool,
     },
     CodexAccountGroupsList,
     CodexAccountGroupAdd {
@@ -185,13 +231,43 @@ impl Operation {
             | Self::CodexPelicanGet { .. }
             | Self::CodexPelicanHistory { .. }
             | Self::CodexPelicanCancel { .. } => Some(PELICAN_TESTS_FEATURE),
+            Self::CodexPelicanFingerprintStart { .. } | Self::CodexPelicanProviderTargets => {
+                Some(PELICAN_FINGERPRINT_FEATURE)
+            }
+            Self::CodexAccountImport(_) => Some(CODEX_ACCOUNT_IMPORT_FEATURE),
             Self::CodexAccountTagsUpdate { .. }
             | Self::CodexAccountGroupsList
             | Self::CodexAccountGroupAdd { .. }
             | Self::CodexAccountGroupRemove { .. }
             | Self::CodexAccountGroupMove { .. } => Some(CODEX_ACCOUNT_ORGANIZATION_FEATURE),
+            Self::CodexAccountPinUpdate { .. } => Some(CODEX_ACCOUNT_PIN_FEATURE),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    #[test]
+    fn codex_pin_update_serializes_and_requires_pin_feature() {
+        let operation = Operation::CodexAccountPinUpdate {
+            account_ids: vec!["account-1".into()],
+            pinned: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&operation).unwrap(),
+            serde_json::json!({
+                "operation": "codex_account_pin_update",
+                "accountIds": ["account-1"],
+                "pinned": true
+            })
+        );
+        assert_eq!(
+            operation.required_feature(),
+            Some(CODEX_ACCOUNT_PIN_FEATURE)
+        );
     }
 }
 
@@ -229,4 +305,83 @@ pub struct Reply {
 pub enum Outcome {
     Ok { data: Value },
     Error { code: String, message: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn codex_account_import_round_trips_without_logging_options() {
+        let request = json!({
+            "operation": "codex_account_import",
+            "filePaths": ["one.json", "two.json"],
+            "noCheck": true, "tags": ["one", "two"], "group": "g1",
+            "proxy": "https://proxy.invalid"
+        });
+        let command: Operation = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(
+            command.required_feature(),
+            Some(CODEX_ACCOUNT_IMPORT_FEATURE)
+        );
+        assert_eq!(serde_json::to_value(&command).unwrap(), request);
+        assert!(!format!("{command:?}").contains("proxy.invalid"));
+        let mut invalid = request;
+        invalid["platform"] = json!("cursor");
+        assert!(serde_json::from_value::<Operation>(invalid).is_err());
+    }
+
+    #[test]
+    fn pelican_fingerprint_operations_require_their_feature() {
+        let operation = Operation::CodexPelicanFingerprintStart {
+            account_ids: vec!["account-1".into()],
+            provider_targets: vec![PelicanProviderTarget {
+                provider_id: "provider-1".into(),
+                api_key_id: "key-1".into(),
+                model: "model-1".into(),
+            }],
+            model: "gpt-6.3-astra".into(),
+            effort: "medium".into(),
+            concurrency: 4,
+            image: true,
+            tokenizer: true,
+        };
+        assert_eq!(
+            operation.required_feature(),
+            Some(PELICAN_FINGERPRINT_FEATURE)
+        );
+        assert_eq!(
+            serde_json::to_value(&operation).unwrap(),
+            json!({
+                "operation": "codex_pelican_fingerprint_start",
+                "accountIds": ["account-1"],
+                "providerTargets": [{
+                    "providerId": "provider-1",
+                    "apiKeyId": "key-1",
+                    "model": "model-1"
+                }],
+                "model": "gpt-6.3-astra",
+                "effort": "medium",
+                "concurrency": 4,
+                "image": true,
+                "tokenizer": true
+            })
+        );
+        assert_eq!(
+            Operation::CodexPelicanProviderTargets.required_feature(),
+            Some(PELICAN_FINGERPRINT_FEATURE)
+        );
+        assert_eq!(
+            Operation::CodexPelicanStart {
+                account_ids: vec!["account-1".into()],
+                prompt: "test".into(),
+                model: "gpt-6.3-astra".into(),
+                effort: "low".into(),
+                concurrency: 1,
+            }
+            .required_feature(),
+            Some(PELICAN_TESTS_FEATURE)
+        );
+    }
 }

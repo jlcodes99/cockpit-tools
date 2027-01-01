@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { discoverCodexRemoteServices } from './codexRemoteServiceDiscovery';
 import { codexPathRecoveryKey, withCodexPathRecovery } from '../stores/useCodexPathRecoveryStore';
@@ -23,7 +24,7 @@ import {
 import { normalizeCodexSwitchError } from '../utils/codexSwitchAuthFailure';
 import type { CodexInstanceModelRouting, InstanceLaunchMode } from '../types/instance';
 import type { CodexOAuthProxyUse } from '../utils/codexOAuthReauthProxy';
-import { getCachedCodexLaunchPreviewConfig, rememberCodexLaunchPreviewConfig } from './codexLaunchPreviewConfigService';
+import { getCachedCodexLaunchPreviewConfig, invalidatePreviewCache, rememberCodexLaunchPreviewConfig } from './codexLaunchPreviewConfigService';
 
 export interface CodexOAuthLoginStartResponse {
   loginId: string;
@@ -125,13 +126,15 @@ export async function saveCodexQuickConfig(
   experimentalModelCatalogModels?: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke('save_codex_quick_config', {
+  const saved = await invoke<CodexQuickConfig>('save_codex_quick_config', {
     modelContextWindow: modelContextWindow ?? null,
     autoCompactTokenLimit: autoCompactTokenLimit ?? null,
     experimentalModelCatalogEnabled: experimentalModelCatalogEnabled ?? null,
     experimentalModelCatalogModels: experimentalModelCatalogModels ?? null,
     experimentalModelCatalogDefaultModelId: experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache('__default__');
+  return saved;
 }
 
 /** 保存 Codex 可见模型，不修改当前上下文窗口配置。 */
@@ -140,11 +143,13 @@ export async function saveCodexModelCatalog(
   experimentalModelCatalogModels: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke('save_codex_model_catalog', {
+  const saved = await invoke<CodexQuickConfig>('save_codex_model_catalog', {
     experimentalModelCatalogEnabled,
     experimentalModelCatalogModels,
     experimentalModelCatalogDefaultModelId: experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache('__default__');
+  return saved;
 }
 
 export async function getCodexBaseCatalogSource(): Promise<'downloaded' | 'cache' | 'embedded'> {
@@ -179,6 +184,7 @@ export async function importCodexModelConfig(input: {
   });
   // A confirmed transaction can finish after its dialog closes. Update only its target cache.
   const cached = getCachedCodexLaunchPreviewConfig(input.instanceId);
+  if (result.committed > 0) invalidatePreviewCache(input.instanceId);
   if (cached && result.committed > 0) {
     rememberCodexLaunchPreviewConfig(input.instanceId, {
       ...cached,
@@ -470,9 +476,7 @@ export async function importCodexFromJson(jsonContent: string): Promise<CodexAcc
 }
 
 /** 导出 Codex 账号 */
-export async function exportCodexAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_codex_accounts', { accountIds });
-}
+export const exportCodexAccounts = accountExporter('export_codex_accounts');
 
 export interface CodexFileImportResult {
   imported: CodexAccount[];
@@ -709,6 +713,8 @@ export async function addCodexAccountWithApiKey(
   apiSyncModelCatalogToCodex?: boolean,
   apiModelContextWindows?: Record<string, number>,
   apiAuthScheme?: "x-api-key" | "bearer",
+  apiResponsesTools?: CodexAccount["api_responses_tools"],
+  apiModelAudioSupport?: Record<string, boolean>,
 ): Promise<CodexAccount> {
   return await invoke('add_codex_account_with_api_key', {
     apiKey,
@@ -720,6 +726,8 @@ export async function addCodexAccountWithApiKey(
     apiSyncModelCatalogToCodex: apiSyncModelCatalogToCodex ?? null,
     apiWireApi: apiWireApi ?? null,
     apiAuthScheme: apiAuthScheme ?? null,
+    apiResponsesTools: apiResponsesTools ?? null,
+    apiModelAudioSupport: apiModelAudioSupport ?? null,
     apiSupportsWebsockets: apiSupportsWebsockets ?? false,
     apiSupportsVision: apiSupportsVision ?? false,
     apiModelVisionSupport: apiModelVisionSupport ?? {},
@@ -783,6 +791,8 @@ export async function updateCodexApiKeyCredentials(
   accountName?: string,
   apiModelContextWindows?: Record<string, number>,
   apiAuthScheme?: "x-api-key" | "bearer",
+  apiResponsesTools?: CodexAccount["api_responses_tools"],
+  apiModelAudioSupport?: Record<string, boolean>,
 ): Promise<CodexAccount> {
   return await invoke('update_codex_api_key_credentials', {
     accountId,
@@ -795,6 +805,8 @@ export async function updateCodexApiKeyCredentials(
     apiSyncModelCatalogToCodex: apiSyncModelCatalogToCodex ?? null,
     apiWireApi: apiWireApi ?? null,
     apiAuthScheme: apiAuthScheme ?? null,
+    apiResponsesTools: apiResponsesTools ?? null,
+    apiModelAudioSupport: apiModelAudioSupport ?? null,
     apiSupportsWebsockets: apiSupportsWebsockets ?? false,
     apiSupportsVision: apiSupportsVision ?? false,
     apiModelVisionSupport: apiModelVisionSupport ?? {},
@@ -814,9 +826,11 @@ export async function syncCodexApiKeyProviderAccounts(input: {
   apiModelContextWindows?: Record<string, number>;
   apiWireApi: CodexProviderWireApi;
   apiAuthScheme?: "x-api-key" | "bearer";
+  apiResponsesTools?: CodexAccount["api_responses_tools"];
   apiSupportsWebsockets: boolean;
   apiSupportsVision: boolean;
   apiModelVisionSupport: Record<string, boolean>;
+  apiModelAudioSupport?: Record<string, boolean>;
   apiVisionRoutingModel?: string;
 }): Promise<number> {
   return await invoke('sync_codex_api_key_provider_accounts', {
@@ -829,9 +843,11 @@ export async function syncCodexApiKeyProviderAccounts(input: {
     apiModelContextWindows: input.apiModelContextWindows ?? null,
     apiWireApi: input.apiWireApi,
     apiAuthScheme: input.apiAuthScheme ?? null,
+    apiResponsesTools: input.apiResponsesTools ?? null,
     apiSupportsWebsockets: input.apiSupportsWebsockets,
     apiSupportsVision: input.apiSupportsVision,
     apiModelVisionSupport: input.apiModelVisionSupport,
+    apiModelAudioSupport: input.apiModelAudioSupport ?? null,
     apiVisionRoutingModel: input.apiVisionRoutingModel ?? null,
   });
 }
@@ -861,6 +877,13 @@ export async function updateCodexAccountTags(
   tags: string[],
 ): Promise<CodexAccount> {
   return await invoke('update_codex_account_tags', { accountId, tags });
+}
+
+export async function updateCodexAccountPinned(
+  accountId: string,
+  pinned: boolean,
+): Promise<CodexAccount> {
+  return await invoke('update_codex_account_pinned', { accountId, pinned });
 }
 
 export async function updateCodexAccountEgressProxy(

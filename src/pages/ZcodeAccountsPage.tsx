@@ -1,3 +1,4 @@
+import { buildZcodeAccountPresentation } from '../presentation/platformAccountPresentation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plug, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -126,6 +127,7 @@ export function ZcodeAccountsPage() {
   const platformConfig: CodebuddySuiteAccountsPlatformConfig<ZcodeAccount> = {
     pageClassName: 'zcode-accounts-page',
     quickSettingsType: 'zcode',
+    presentForComparison: buildZcodeAccountPresentation,
     canUseAccountProxy: isInternationalZcodeAccount,
     searchPlaceholderKey: 'zcode.search',
     searchPlaceholderDefault: '搜索 ZCode 账号...',
@@ -200,7 +202,7 @@ export function ZcodeAccountsPage() {
       );
     },
     renderCardActionExtra: (account) => account.auth_mode === 'api_key' || account.auth_mode === 'oauth' ? (
-      <button
+      <button data-quick="connect-codex"
         type="button"
         className="card-action-btn"
         disabled={codexBindingId !== null}

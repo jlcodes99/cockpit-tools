@@ -6,6 +6,7 @@ use tabled::{Table, Tabled};
 
 mod automation;
 mod mcp;
+mod quota;
 
 const SKILL: &str = include_str!("../../../skills/cockpit-local/SKILL.md");
 
@@ -52,10 +53,14 @@ enum Commands {
         /// Exact account ID or a unique email address
         account: String,
     },
-    /// Show the availability of quota queries for a platform
+    /// Read per-account quota windows without a running desktop app
     Quota {
+        /// Omit to include all supported platforms
         #[arg(value_enum, ignore_case = true)]
-        platform: Platform,
+        platform: Option<quota::Platform>,
+        /// Query providers with existing sessions instead of only reading saved quota
+        #[arg(long)]
+        refresh: bool,
     },
     Account {
         #[command(subcommand)]
@@ -108,14 +113,15 @@ impl AccountDisplay {
 
 fn list_accounts(platform: Platform) -> anyhow::Result<Vec<AccountDisplay>> {
     let (accounts, warning) = match platform {
-        Platform::Codex => (
-            codex_account::list_accounts_checked()
-                .map_err(anyhow::Error::msg)?
+        Platform::Codex => {
+            let (accounts, warning) =
+                codex_account::list_accounts_for_cli().map_err(anyhow::Error::msg)?;
+            let rows = accounts
                 .into_iter()
                 .map(|a| AccountDisplay::new(a.id, a.email, a.plan_type, a.tags))
-                .collect(),
-            None,
-        ),
+                .collect();
+            (rows, warning)
+        }
         Platform::Cursor => {
             let (accounts, warning) =
                 cursor_account::list_accounts_for_cli().map_err(anyhow::Error::msg)?;
@@ -187,13 +193,27 @@ async fn main() -> anyhow::Result<()> {
             if matches!(platform, Platform::Copilot) {
                 bail!("GitHub Copilot switching requires the Cockpit Tools desktop app.");
             }
-            let accounts = list_accounts(platform)?;
+            let accounts = if matches!(platform, Platform::Codex) {
+                codex_account::switch_candidates(&account)
+                    .map_err(anyhow::Error::msg)?
+                    .into_iter()
+                    .map(|a| AccountDisplay::new(a.id, a.email, a.plan_type, None))
+                    .collect()
+            } else {
+                list_accounts(platform)?
+            };
             let account_id = resolve_account_id(&accounts, &account)?;
             match platform {
                 Platform::Codex => {
-                    codex_account::switch_account_managed(account_id)
-                        .await
-                        .map_err(anyhow::Error::msg)?;
+                    if codex_account::switch_requires_host(account_id)
+                        .map_err(anyhow::Error::msg)?
+                    {
+                        automation::switch_provider(account_id).await?;
+                    } else {
+                        codex_account::switch_account_managed(account_id)
+                            .await
+                            .map_err(anyhow::Error::msg)?;
+                    }
                 }
                 Platform::Cursor => {
                     cursor_account::inject_to_cursor(account_id).map_err(anyhow::Error::msg)?;
@@ -215,11 +235,8 @@ async fn main() -> anyhow::Result<()> {
                 );
             }
         }
-        Some(Commands::Quota { platform }) => {
-            bail!(
-                "Quota queries for {} are not available in the CLI.",
-                platform.name()
-            );
+        Some(Commands::Quota { platform, refresh }) => {
+            quota::run(platform, refresh, cli.json).await?;
         }
         Some(Commands::Account { command }) => automation::run_account(command, cli.json).await?,
         Some(Commands::Doctor) => {
@@ -231,7 +248,7 @@ async fn main() -> anyhow::Result<()> {
             automation::run_api_service(command, cli.json).await?
         }
         Some(Commands::Pelican { command }) => {
-            automation::run_operation(command.into(), cli.json).await?
+            automation::run_pelican(command, cli.json).await?
         }
         Some(Commands::Mcp) => mcp::serve().await?,
         Some(Commands::Skill) if cli.json => println!("{}", serde_json::to_string(SKILL)?),

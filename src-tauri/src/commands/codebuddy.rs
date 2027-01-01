@@ -15,13 +15,17 @@ pub async fn list_codebuddy_accounts() -> Result<Vec<CodebuddyAccount>, String> 
 }
 
 #[tauri::command]
-pub fn delete_codebuddy_account(account_id: String) -> Result<(), String> {
-    codebuddy_account::remove_account(&account_id)
+pub async fn delete_codebuddy_account(account_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || codebuddy_account::remove_account(&account_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub fn delete_codebuddy_accounts(account_ids: Vec<String>) -> Result<(), String> {
-    codebuddy_account::remove_accounts(&account_ids)
+pub async fn delete_codebuddy_accounts(account_ids: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || codebuddy_account::remove_accounts(&account_ids))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -106,8 +110,15 @@ pub async fn import_codebuddy_from_local(app: AppHandle) -> Result<Vec<Codebuddy
 }
 
 #[tauri::command]
-pub fn export_codebuddy_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    codebuddy_account::export_accounts(&account_ids)
+pub async fn export_codebuddy_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        codebuddy_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

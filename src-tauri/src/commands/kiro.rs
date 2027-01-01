@@ -29,13 +29,17 @@ pub async fn list_kiro_accounts() -> Result<Vec<KiroAccount>, String> {
 }
 
 #[tauri::command]
-pub fn delete_kiro_account(account_id: String) -> Result<(), String> {
-    kiro_account::remove_account(&account_id)
+pub async fn delete_kiro_account(account_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || kiro_account::remove_account(&account_id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub fn delete_kiro_accounts(account_ids: Vec<String>) -> Result<(), String> {
-    kiro_account::remove_accounts(&account_ids)
+pub async fn delete_kiro_accounts(account_ids: Vec<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || kiro_account::remove_accounts(&account_ids))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -108,8 +112,47 @@ pub async fn kiro_open_official_login() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn export_kiro_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    kiro_account::export_accounts(&account_ids)
+pub async fn export_kiro_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        kiro_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+// Alert recommendations read all local accounts. A refresh can return as
+// soon as its own account is saved. While one scan is active, one pending
+// check is enough to observe all subsequent writes.
+fn schedule_quota_alert() {
+    use tokio::sync::mpsc;
+
+    if !crate::modules::config::get_user_config().kiro_quota_alert_enabled {
+        return;
+    }
+    static CHECKS: std::sync::OnceLock<mpsc::Sender<()>> = std::sync::OnceLock::new();
+    let checks = CHECKS.get_or_init(|| {
+        let (tx, mut rx) = mpsc::channel(1);
+        tauri::async_runtime::spawn(async move {
+            while rx.recv().await.is_some() {
+                match tauri::async_runtime::spawn_blocking(kiro_account::run_quota_alert_if_needed)
+                    .await
+                {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => {
+                        logger::log_warn(&format!("[QuotaAlert][Kiro] 预警检查失败: {e}"))
+                    }
+                    Err(e) => logger::log_warn(&format!("[QuotaAlert][Kiro] 预警任务失败: {e}")),
+                }
+            }
+        });
+        tx
+    });
+    if let Err(mpsc::error::TrySendError::Closed(())) = checks.try_send(()) {
+        logger::log_warn("[QuotaAlert][Kiro] 预警任务已停止");
+    }
 }
 
 #[tauri::command]
@@ -122,9 +165,7 @@ pub async fn refresh_kiro_token(app: AppHandle, account_id: String) -> Result<Ki
 
     match kiro_account::refresh_account_token(&account_id).await {
         Ok(account) => {
-            if let Err(e) = kiro_account::run_quota_alert_if_needed() {
-                logger::log_warn(&format!("[QuotaAlert][Kiro] 预警检查失败: {}", e));
-            }
+            schedule_quota_alert();
             let _ = crate::modules::tray::update_tray_menu(&app);
             logger::log_info(&format!(
                 "[Kiro Command] 手动刷新账号完成: account_id={}, email={}, elapsed={}ms",
@@ -148,28 +189,31 @@ pub async fn refresh_kiro_token(app: AppHandle, account_id: String) -> Result<Ki
 
 #[tauri::command]
 pub async fn refresh_all_kiro_tokens(app: AppHandle) -> Result<i32, String> {
+    Ok(refresh_all_kiro_quotas(app).await?.succeeded)
+}
+
+// The menu and startup refresh consume a number. The account page also needs
+// to distinguish partial failure from skipped accounts.
+#[tauri::command]
+pub async fn refresh_all_kiro_quotas(
+    app: AppHandle,
+) -> Result<kiro_account::KiroRefreshSummary, String> {
     let started_at = Instant::now();
     logger::log_info("[Kiro Command] 手动批量刷新开始");
-
-    let results = kiro_account::refresh_all_tokens().await?;
-    let success_count = results.iter().filter(|(_, item)| item.is_ok()).count();
-    let failed_count = results.len().saturating_sub(success_count);
-
+    let summary = kiro_account::refresh_all_tokens().await?;
     logger::log_info(&format!(
         "[Kiro Command] 手动批量刷新完成: success={}, failed={}, elapsed={}ms",
-        success_count,
-        failed_count,
+        summary.succeeded,
+        summary.failed,
         started_at.elapsed().as_millis()
     ));
 
-    if success_count > 0 {
-        if let Err(e) = kiro_account::run_quota_alert_if_needed() {
-            logger::log_warn(&format!("[QuotaAlert][Kiro] 全量刷新后预警检查失败: {}", e));
-        }
+    if summary.succeeded > 0 {
+        schedule_quota_alert();
     }
 
     let _ = crate::modules::tray::update_tray_menu(&app);
-    Ok(success_count as i32)
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -292,7 +336,6 @@ pub(crate) async fn switch_kiro(app: AppHandle, account_id: String, require_bind
             }
         }
     };
-
 
     let _ = crate::modules::tray::update_tray_menu(&app);
 

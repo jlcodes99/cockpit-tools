@@ -11,9 +11,12 @@ import {
 import * as service from '../services/codexPelicanService';
 import { mergePelicanSnapshot } from '../components/codex/pelican/pelicanState';
 
-type View = 'setup' | 'results' | 'history';
+type View = 'setup' | 'results' | 'history' | 'monitor';
 interface PelicanState {
   visible: boolean;
+  pendingAccountPreviewId: string | null;
+  openAccountPreview: (id: string) => void;
+  takeAccountPreview: () => string | null;
   view: View;
   testMode: CodexPelicanTestMode;
   active: CodexPelicanBatch | null;
@@ -49,6 +52,17 @@ interface PelicanState {
 
 export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   visible: false,
+  pendingAccountPreviewId: null,
+  openAccountPreview: id => {
+    // The account page can mount after the result dialog has been minimized.
+    set({ visible: false, pendingAccountPreviewId: id });
+    window.dispatchEvent(new CustomEvent('app-request-navigate', { detail: 'codex' }));
+  },
+  takeAccountPreview: () => {
+    const id = get().pendingAccountPreviewId;
+    if (id) set({ pendingAccountPreviewId: null });
+    return id;
+  },
   view: 'setup',
   testMode: 'benchmark',
   active: null,
@@ -70,7 +84,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       visible: true,
       view: showResults ? 'results' : 'setup',
       batch: showResults ? active : null,
-      ...(!showResults && accountIds ? { selectedAccountIds: accountIds, sourceMode: 'accounts' as const } : {}),
+      ...(!showResults && accountIds ? { selectedAccountIds: accountIds, providerTargets: [], sourceMode: 'accounts' as const } : {}),
     });
   },
   openProviders: (targets) => {
@@ -83,6 +97,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       view: 'setup',
       batch: null,
       sourceMode: 'providers',
+      selectedAccountIds: [],
       providerTargets: targets.map((target) => ({ ...target })),
     });
   },

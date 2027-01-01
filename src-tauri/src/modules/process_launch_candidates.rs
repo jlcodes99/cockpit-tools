@@ -430,45 +430,7 @@ fn windows_powershell_executable_candidates_for_host() -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn build_powershell_command(executable: &Path, args: &[&str]) -> Command {
-    use std::os::windows::process::CommandExt;
-
-    let mut final_args: Vec<String> = vec![
-        "-WindowStyle".to_string(),
-        "Hidden".to_string(),
-        "-NonInteractive".to_string(),
-        "-NoProfile".to_string(),
-    ];
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index];
-        if arg.eq_ignore_ascii_case("-NoProfile") || arg.eq_ignore_ascii_case("-NonInteractive") {
-            index += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("-WindowStyle") {
-            index += if index + 1 < args.len() { 2 } else { 1 };
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("-Command") {
-            let script = args.get(index + 1).copied().unwrap_or("");
-            let wrapped = format!(
-                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; {}",
-                script
-            );
-            final_args.push("-Command".to_string());
-            final_args.push(wrapped);
-            index += if index + 1 < args.len() { 2 } else { 1 };
-            continue;
-        }
-        final_args.push(arg.to_string());
-        index += 1;
-    }
-
-    let mut command = Command::new(executable);
-    command.creation_flags(CREATE_NO_WINDOW).args(final_args);
-    command
-}
+use crate::modules::process_timeout::build_powershell_command;
 
 #[cfg(target_os = "windows")]
 fn powershell_output(args: &[&str]) -> std::io::Result<std::process::Output> {
@@ -574,7 +536,7 @@ fn normalize_windows_candidate_path(raw: &str) -> Option<std::path::PathBuf> {
     }
 
     let mut normalized = text.trim_matches('"').trim_matches('\'').trim().to_string();
-    let lowered = normalized.to_lowercase();
+    let lowered = normalized.to_ascii_lowercase();
     if let Some(index) = lowered.find(".exe") {
         normalized.truncate(index + 4);
     }
@@ -612,6 +574,10 @@ fn score_windows_candidate(
         return None;
     }
 
+    // Apply the same rule to registered apps, the running-process picker and auto-detection.
+    if exe_names_lower.contains("workbuddy.exe") && !workbuddy_desktop_path(path) {
+        return None;
+    }
     let path_lower = path.to_string_lossy().to_lowercase();
     let has_keyword = keywords_lower
         .iter()
@@ -979,7 +945,7 @@ fn windows_app_launch_signature(app: &str) -> Option<WindowsAppLaunchSignature> 
         }),
         "workbuddy" => Some(WindowsAppLaunchSignature {
             label: "WorkBuddy",
-            exe_names: &["WorkBuddy.exe"],
+            exe_names: &["WorkBuddy.exe", "WorkBuddy-app.exe"],
             command_names: &["workbuddy"],
             protocol_names: &["workbuddy"],
             display_keywords: &["workbuddy"],
@@ -1224,10 +1190,6 @@ fn running_app_candidate_matches(
         return false;
     }
 
-    if app == "workbuddy" && is_workbuddy_node_runtime(path) {
-        return false;
-    }
-
     #[cfg(target_os = "windows")]
     if let Some(platform) = windows_trae_platform_for_app(app) {
         if !windows_trae_candidate_matches_platform(path, platform) {
@@ -1247,7 +1209,6 @@ fn running_app_candidate_matches(
         .filter(|value| !value.is_empty())
         .collect::<Vec<String>>();
     score_windows_candidate(path, &exe_names_lower, &keywords_lower).is_some()
-        && (app != "workbuddy" || !workbuddy_install_is_international(path))
 }
 
 #[cfg(target_os = "windows")]
@@ -1355,63 +1316,34 @@ pub fn scan_app_launch_targets(
 }
 
 #[cfg(target_os = "windows")]
-fn decode_utf16le(bytes: &[u8]) -> String {
-    // Skip UTF-16 LE BOM if present
-    let bytes = if bytes.starts_with(&[0xFF, 0xFE]) {
-        &bytes[2..]
+fn open_registry_key(full_key: &str) -> Option<winreg::RegKey> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let (root, subkey) = if let Some(rest) = full_key.strip_prefix("HKCU\\") {
+        (HKEY_CURRENT_USER, rest)
+    } else if let Some(rest) = full_key.strip_prefix("HKLM\\") {
+        (HKEY_LOCAL_MACHINE, rest)
     } else {
-        bytes
+        return None;
     };
-    let mut words = Vec::with_capacity(bytes.len() / 2);
-    let mut iter = bytes.iter().copied();
-    while let Some(lo) = iter.next() {
-        let hi = iter.next().unwrap_or(0);
-        words.push(u16::from_le_bytes([lo, hi]));
-    }
-    String::from_utf16_lossy(&words)
+    RegKey::predef(root).open_subkey(subkey).ok()
 }
 
 #[cfg(target_os = "windows")]
 fn reg_query_value(key: &str, value_name: &str) -> Option<String> {
-    let cmd = if value_name == "(Default)" {
-        format!("reg query \"{}\" /ve", key)
-    } else {
-        format!("reg query \"{}\" /v {}", key, value_name)
-    };
-    let output = cmd_output(&["/u", "/c", &cmd]).ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let stdout = decode_utf16le(&output.stdout);
-    let value_name_lower = value_name.to_lowercase();
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let matches_name = if value_name == "(Default)" {
-            trimmed.starts_with("(Default)")
-        } else {
-            trimmed.to_lowercase().starts_with(&value_name_lower)
-        };
-        if !matches_name {
-            continue;
-        }
-        if let Some(pos) = trimmed.find("REG_") {
-            let after = &trimmed[pos..];
-            if let Some(ws_idx) = after.find(char::is_whitespace) {
-                let value = after[ws_idx..].trim();
-                if !value.is_empty() {
-                    return Some(value.to_string());
-                }
-            }
-        }
-    }
-    None
+    let reg_key = open_registry_key(key)?;
+    let query_name = if value_name == "(Default)" { "" } else { value_name };
+    let value: String = reg_key.get_value(query_name).ok()?;
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 #[cfg(target_os = "windows")]
 fn detect_vscode_exec_path_by_registry() -> Option<std::path::PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
     let exe_names = ["Code.exe", "Code - Insiders.exe"];
     let app_path_roots = [
         "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths",
@@ -1446,47 +1378,34 @@ fn detect_vscode_exec_path_by_registry() -> Option<std::path::PathBuf> {
     }
 
     let uninstall_roots = [
-        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        (HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        (HKEY_LOCAL_MACHINE, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        (
+            HKEY_LOCAL_MACHINE,
+            "Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        ),
     ];
     let keywords = ["visual studio code", "vs code", "vscode"];
-    for root in uninstall_roots {
-        let cmd = format!("reg query \"{}\" /s /v DisplayName", root);
-        let output = match cmd_output(&["/u", "/c", &cmd]) {
-            Ok(o) => o,
-            Err(_) => continue,
-        };
-        if !output.status.success() {
+    for (hive, subkey_path) in uninstall_roots {
+        let Ok(root_key) = RegKey::predef(hive).open_subkey(subkey_path) else {
             continue;
-        }
-        let stdout = decode_utf16le(&output.stdout);
-        let mut current_key: Option<String> = None;
-        let mut matched_keys: Vec<String> = Vec::new();
-        for line in stdout.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("HKEY_") {
-                current_key = Some(trimmed.to_string());
+        };
+        let mut matched_keys = Vec::new();
+        for child_name in root_key.enum_keys().flatten() {
+            let Ok(child_key) = root_key.open_subkey(&child_name) else {
                 continue;
-            }
-            if !trimmed.to_lowercase().starts_with("displayname") {
+            };
+            let Ok(display_name) = child_key.get_value::<String, _>("DisplayName") else {
                 continue;
-            }
-            if let Some(pos) = trimmed.find("REG_") {
-                let after = &trimmed[pos..];
-                if let Some(ws_idx) = after.find(char::is_whitespace) {
-                    let value = after[ws_idx..].trim().to_lowercase();
-                    if keywords.iter().any(|kw| value.contains(kw)) {
-                        if let Some(key) = current_key.as_ref() {
-                            matched_keys.push(key.clone());
-                        }
-                    }
-                }
+            };
+            let value = display_name.trim().to_ascii_lowercase();
+            if keywords.iter().any(|kw| value.contains(kw)) {
+                matched_keys.push(child_key);
             }
         }
         for key in matched_keys {
             for value_name in ["DisplayIcon", "UninstallString"] {
-                if let Some(value) = reg_query_value(&key, value_name) {
+                if let Ok(value) = key.get_value::<String, _>(value_name) {
                     if let Some(path) = normalize_windows_candidate_path(&value) {
                         crate::modules::logger::log_info(&format!(
                             "[Path Detect] vscode registry hit: {}",
@@ -1496,7 +1415,7 @@ fn detect_vscode_exec_path_by_registry() -> Option<std::path::PathBuf> {
                     }
                 }
             }
-            if let Some(install_root) = reg_query_value(&key, "InstallLocation") {
+            if let Ok(install_root) = key.get_value::<String, _>("InstallLocation") {
                 for exe in exe_names {
                     let candidate = std::path::PathBuf::from(&install_root).join(exe);
                     if can_probe_passive_windows_path(&candidate.to_string_lossy())
@@ -1844,20 +1763,20 @@ fn managed_proxy_env_pairs_for_platform(
     if route.is_some() && url.trim().is_empty() {
         crate::modules::logger::log_warn("[Proxy] 全局代理已启用，但代理地址为空，跳过注入");
     }
-    let inherited = [
+    let proxy_keys = [
         "http_proxy",
         "https_proxy",
         "HTTP_PROXY",
         "HTTPS_PROXY",
         "all_proxy",
         "ALL_PROXY",
-    ]
-    .map(|key| std::env::var(key).unwrap_or_default());
+    ];
+    let inherited = proxy_keys.map(|key| std::env::var(key).unwrap_or_default());
     let use_inherited_bypass =
         platform.is_none_or(|id| config.platform_proxy_override(id).is_none());
     let inherited_lower = use_inherited_bypass.then(|| std::env::var("no_proxy").unwrap_or_default());
     let inherited_upper = use_inherited_bypass.then(|| std::env::var("NO_PROXY").unwrap_or_default());
-    build_managed_proxy_env_pairs(
+    let pairs = build_managed_proxy_env_pairs(
         route.is_some(),
         url,
         no_proxy,
@@ -1865,7 +1784,24 @@ fn managed_proxy_env_pairs_for_platform(
         inherited_lower.as_deref().unwrap_or_default(),
         inherited_upper.as_deref().unwrap_or_default(),
         bypass_loopback,
-    )
+    );
+    if platform == Some("workbuddy_ai") {
+        return workbuddy_ai_proxy_env_pairs(pairs, proxy_keys.into_iter().zip(inherited));
+    }
+    pairs
+}
+
+// macOS open needs explicit environment entries. Keep inherited HTTP, HTTPS
+// and ALL_PROXY separate. Only client_entry_url knows that an account entry
+// supports HTTP CONNECT on the same port as SOCKS.
+fn workbuddy_ai_proxy_env_pairs(
+    mut pairs: Vec<(&'static str, String)>,
+    inherited: impl IntoIterator<Item = (&'static str, String)>,
+) -> Vec<(&'static str, String)> {
+    if pairs.iter().all(|(key, _)| key.eq_ignore_ascii_case("no_proxy")) {
+        pairs.extend(inherited.into_iter().filter(|(_, url)| !url.trim().is_empty()));
+    }
+    pairs
 }
 
 fn build_managed_proxy_env_pairs(
@@ -2466,5 +2402,44 @@ mod antigravity_proxy_launch_tests {
             "--",
             "/tmp/project",
         ]);
+    }
+}
+
+#[cfg(test)]
+mod workbuddy_ai_proxy_env_tests {
+    use super::*;
+
+    #[test]
+    fn inherited_routes_retain_their_keys_protocols_and_bypass_list() {
+        let bypass = ("NO_PROXY", "localhost,internal.example".to_string());
+        let inherited = [
+            ("http_proxy", "http://127.0.0.1:8080".to_string()),
+            ("HTTPS_PROXY", "https://proxy.example.com:8443".to_string()),
+            ("ALL_PROXY", "socks5h://127.0.0.1:40004".to_string()),
+            ("all_proxy", " ".to_string()),
+        ];
+        let pairs = workbuddy_ai_proxy_env_pairs(vec![bypass.clone()], inherited.clone());
+        assert_eq!(pairs[0], bypass);
+        assert_eq!(pairs[1..], inherited[..3]);
+        assert!(workbuddy_ai_proxy_env_pairs(Vec::new(), []).is_empty());
+    }
+
+    #[test]
+    fn configured_routes_override_inherited_routes_without_changing_the_protocol() {
+        for url in [
+            "socks5h://127.0.0.1:7890",
+            "socks5h://user:pass@127.0.0.1:1080",
+            "http://127.0.0.1:51588",
+        ] {
+            let configured = build_managed_proxy_env_pairs(
+                true, url, "internal.example", &[], "", "", false,
+            );
+            let pairs = workbuddy_ai_proxy_env_pairs(
+                configured.clone(),
+                [("HTTP_PROXY", "http://other.example:8080".to_string())],
+            );
+            assert_eq!(pairs, configured);
+            assert!(pairs.contains(&("https_proxy", url.to_string())));
+        }
     }
 }

@@ -1,3 +1,4 @@
+import { INTERFACE_LAYOUT_KEY, isInterfaceLayout } from './interfaceLayout';
 import { invoke } from '@tauri-apps/api/core';
 import { CODEX_PELICAN_MAX_PROMPT_LENGTH } from '../types/codexPelican';
 import { ALL_PLATFORM_IDS, type PlatformId } from '../types/platform';
@@ -17,7 +18,13 @@ interface Snapshot {
 const bool = (value: string) => value === '0' || value === '1';
 export const FLOATING_CARD_PLATFORM_STORAGE_KEY = 'agtools.floating_card.platform';
 export const ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY = 'agtools.antigravity.launch_client.v1';
-export const ACCOUNT_STYLE_KEY = 'agtools.account_style.modern.v1';
+// Keep the existing storage names so installed workspaces keep their layout.
+export const WORKSPACE_CODEX_TOP_KEY = 'agtools.workspace.v2.codex.top_layout';
+export const WORKSPACE_GUIDE_KEY = 'agtools.workspace.v2.guide_seen';
+export const WORKSPACE_ACCOUNT_SORT_KEY = 'agtools.workspace.v2.account_sort';
+export const WORKSPACE_PINS_KEY = 'agtools.workspace.v2.pins';
+export const WORKSPACE_COLLAPSE_KEY = 'agtools.workspace.v2.collapsed';
+export const CODEX_API_ENTRY_GUIDE_KEY = 'agtools.codex.local_access_entry_guide_seen';
 export const ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY = 'agtools.antigravity.common_settings_visible.v1';
 export const CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY = 'agtools.codebuddy_cn.launch_mode.v1';
 export const T3CODE_PLATFORM_ORDER_STORAGE_KEY = 'agtools.t3code.platform_order.v1';
@@ -57,6 +64,17 @@ type SettingSpec = {
   event?: string;
   detail?: (value: string | null) => unknown;
   portable?: false;
+};
+
+const workspacePins: SettingSpec = {
+  valid: value => {
+    try {
+      const ids: unknown = JSON.parse(value);
+      return Array.isArray(ids) && ids.every(id => typeof id === 'string');
+    } catch {
+      return false;
+    }
+  },
 };
 
 const settings = {
@@ -145,6 +163,7 @@ const settings = {
   'agtools.codex.modelProviders.custom_sort_order.v1': {
     valid: (value: string) => value !== 'null' && jsonArrayOrNull(value),
   },
+  'agtools.workbuddy.accounts.custom_sort_active.v1': { valid: bool, portable: false },
   'agtools.codex.accounts.custom_sort_active.v1': { valid: bool, portable: false },
   'agtools.antigravity.accounts.custom_sort_active.v1': { valid: bool, portable: false },
   'cockpit.codex.cli.lastWorkingDir': {
@@ -168,7 +187,16 @@ const settings = {
     valid: (value: string) => value === 'antigravity' || value === 'antigravity_ide' || value === 'cli',
     portable: false,
   },
-  [ACCOUNT_STYLE_KEY]: { valid: bool },
+  [INTERFACE_LAYOUT_KEY]: { valid: isInterfaceLayout },
+  [WORKSPACE_COLLAPSE_KEY]: { valid: bool },
+  [CODEX_API_ENTRY_GUIDE_KEY]: { valid: bool, portable: false },
+  [WORKSPACE_CODEX_TOP_KEY]: { valid: topLayout, event: 'codex:top-layout-updated' },
+  [WORKSPACE_GUIDE_KEY]: { valid: bool, portable: false },
+  [WORKSPACE_PINS_KEY]: workspacePins,
+  [WORKSPACE_ACCOUNT_SORT_KEY]: {
+    valid: value => ['default', 'platform', 'created', 'recent', 'name', 'custom'].includes(value),
+    portable: false,
+  },
   [ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY]: { valid: bool },
   [CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY]: {
     valid: (value: string) => value === 'desktop' || value === 'cli',
@@ -195,20 +223,12 @@ const settings = {
   },
   'agtools.side_nav.layout.v1': {
     valid: (value: string) => value === 'classic' || value === 'original',
-    event: 'agtools:side-nav-preferences-changed',
   },
   'agtools.side_nav.classic_collapsed.v1': {
-    valid: bool, event: 'agtools:side-nav-preferences-changed',
+    valid: bool,
   },
   'agtools.side_nav.classic_platform_sections.v1': {
     valid: (value: string) => value === 'null' || readClassicPlatformSections(value) !== null,
-    event: 'agtools:side-nav-preferences-changed',
-  },
-  'agtools.side_nav.hide_classic_switch_prompt.v1': {
-    valid: bool, event: 'agtools:side-nav-preferences-changed', portable: false,
-  },
-  'agtools.side_nav.classic_first_sync_done.v1': {
-    valid: bool, event: 'agtools:side-nav-preferences-changed', portable: false,
   },
   'agtools.platform_layout.custom_icons.v1': {
     valid: jsonArrayOrNull, event: 'agtools:platform-layout-icons-changed', portable: false,
@@ -226,6 +246,7 @@ const settings = {
 } satisfies Record<string, SettingSpec>;
 
 type FixedSettingKey = keyof typeof settings;
+export type QuickActionSettingKey = `agtools.quick_actions.v1.${string}`;
 export type PageSizeSettingKey = `agtools.${string}.accounts_page_size` | 'codex-image-account-picker-page-size';
 export type OverviewFilterFlagKey = `agtools.${string}.accounts_overview_filters.persist_enabled`;
 export type OverviewFilterValueKey = `agtools.${string}.accounts_overview_filters.${string}`;
@@ -237,7 +258,7 @@ export type AuthorizationBrowserSettingKey = `${typeof AUTHORIZATION_BROWSER_PRE
 type CodexAccountBrowserKey = `${typeof CODEX_ACCOUNT_BROWSER_PREFIX}${string}`;
 export type DurableUiSettingKey =
   FixedSettingKey | PageSizeSettingKey | OverviewFilterValueKey | ActiveGroupSettingKey | FlowNoticeSettingKey
-  | InstanceSortFieldKey | InstanceSortDirectionKey | CodexAccountBrowserKey | AuthorizationBrowserSettingKey;
+  | QuickActionSettingKey | InstanceSortFieldKey | InstanceSortDirectionKey | CodexAccountBrowserKey | AuthorizationBrowserSettingKey;
 type SettingKey = DurableUiSettingKey;
 const fixedKeys = Object.keys(settings) as FixedSettingKey[];
 export const PAGE_SIZE_PREFERENCE_CHANGED_EVENT = 'agtools:page-size-preference-changed';
@@ -262,7 +283,7 @@ const AUTHORIZATION_BROWSER_SPEC: SettingSpec = {
   valid: value => value === 'null' || jsonObject(value),
   portable: false,
 };
-const FILTER_FIELD_PATTERN = /^agtools\.[a-z0-9_]+\.accounts_overview_filters\.(view_mode|sort_by|sort_direction|filter_type|filter_types|tag_filter|tags|group_by_tag|group_filter|search_query)$/;
+const FILTER_FIELD_PATTERN = /^agtools\.[a-z0-9_]+\.accounts_overview_filters\.(view_mode|workspace_view_mode|v2_view_mode|sort_by|sort_direction|filter_type|filter_types|tag_filter|tags|group_by_tag|group_filter|search_query)$/;
 export const OVERVIEW_FILTER_VALUES_CHANGED_EVENT = 'agtools:accounts-overview-filter-values-changed';
 const FILTER_FIELD_SPEC: SettingSpec = {
   valid: value => {
@@ -279,8 +300,6 @@ const FILTER_FIELD_SPEC: SettingSpec = {
 const SIDE_NAV_LEGACY_FIELDS: Record<string, string> = {
   'agtools.side_nav.layout.v1': 'mode',
   'agtools.side_nav.classic_collapsed.v1': 'classicCollapsed',
-  'agtools.side_nav.hide_classic_switch_prompt.v1': 'hideClassicSwitchPrompt',
-  'agtools.side_nav.classic_first_sync_done.v1': 'classicFirstSyncDone',
 };
 const LEGACY_ANTIGRAVITY_SORT_FIELDS = {
   'agtools.antigravity.accounts_overview_filters.sort_by': 'accountsSortBy',
@@ -295,6 +314,7 @@ function settingFor(key: string): SettingSpec | undefined {
   if (/^agtools\.[a-z0-9_]+\.accounts_page_size$/.test(key) || key === 'codex-image-account-picker-page-size') {
     return PAGE_SIZE_SPEC;
   }
+  if (/^agtools\.quick_actions\.v1\.[a-zA-Z0-9_.-]+$/.test(key)) return { valid: jsonObject };
   if (FILTER_FLAG_PATTERN.test(key)) return FILTER_FLAG_SPEC;
   if (FILTER_FIELD_PATTERN.test(key)) return FILTER_FIELD_SPEC;
   if (/^agtools\.group_tab_active\.[a-z0-9_-]+$/.test(key)) return ACTIVE_GROUP_SPEC;
@@ -325,8 +345,13 @@ let snapshot: Snapshot | null = null;
 let hydration: Promise<void> | null = null;
 let hydrated = false;
 let invalidLegacyTopLayout: string | null = null;
-const queuedByKey = new Map<SettingKey, Promise<number>>();
-let writes = Promise.resolve();
+interface SettingWrite {
+  value: string;
+  expectedRevision?: number;
+  issued: boolean;
+  waiters: Set<(error?: unknown) => void>;
+}
+const queuedByKey = new Map<SettingKey, SettingWrite[]>();
 const pending = new Map<SettingKey, { value: string }>();
 const subscribers = new Map<SettingKey, Set<() => void>>();
 
@@ -425,7 +450,48 @@ function notify(key: SettingKey): void {
   window.dispatchEvent(new CustomEvent(setting.event, { detail }));
 }
 
+// Project only missing presentation choices from the old UI. The native snapshot
+// remains authoritative. Inherited values keep revision 0 until the first edit.
+function inheritWorkspaceSettings(source: Record<string, string>): Record<string, string> {
+  const values = { ...source };
+  const fromTopBar = source['agtools.workspace.enabled.v1'] === '1';
+  const inherit = (target: string, candidate?: string) => {
+    if (values[target] === undefined && candidate !== undefined && settingFor(target)?.valid(candidate)) {
+      values[target] = candidate;
+    }
+  };
+  if (fromTopBar) {
+    inherit(WORKSPACE_PINS_KEY, source['agtools.workspace.pins.v1']);
+    inherit(WORKSPACE_CODEX_TOP_KEY, source['agtools.workspace.codex.top_layout.v1']);
+  }
+  inherit(WORKSPACE_COLLAPSE_KEY, source['agtools.side_nav.classic_collapsed.v1']);
+  inherit(WORKSPACE_CODEX_TOP_KEY, source['agtools.codex.top_layout.v1']);
+  for (const [key, value] of Object.entries(source)) {
+    const match = /^agtools\.([a-z0-9_]+)\.accounts_page_size$/.exec(key);
+    if (match && !/^(workspace_|v2_)/.test(match[1])) {
+      const target = 'agtools.v2_' + match[1] + '.accounts_page_size';
+      if (fromTopBar) inherit(target, source['agtools.workspace_' + match[1] + '.accounts_page_size']);
+      inherit(target, value);
+    } else if (fromTopBar && match?.[1].startsWith('workspace_')) {
+      inherit(key.replace('agtools.workspace_', 'agtools.v2_'), value);
+    }
+    const view = /^agtools\.([a-z0-9_]+)\.accounts_overview_filters\.(?:workspace_)?view_mode$/.exec(key);
+    if (view) {
+      const base = 'agtools.' + view[1] + '.accounts_overview_filters.';
+      if (fromTopBar) inherit(base + 'v2_view_mode', source[base + 'workspace_view_mode']);
+      inherit(base + 'v2_view_mode', source[base + 'view_mode']);
+    }
+  }
+  for (const [platform, key] of [['codex', 'agtools.codex.accounts.overview_layout_mode'], ['claude', 'agtools.claude.accounts_view_mode']]) {
+    if (source[key] && settingFor(key)?.valid(source[key])) {
+      inherit('agtools.' + platform + '.accounts_overview_filters.v2_view_mode', JSON.stringify(source[key]));
+    }
+  }
+  return values;
+}
+
 export function applyDurableUiSnapshot(incoming: Snapshot, fromHydration = false): void {
+  if (fromHydration) incoming = { ...incoming, values: inheritWorkspaceSettings(incoming.values) };
   const keys = knownKeys(hydrated ? [] : legacyKeys(), Object.keys(snapshot?.values ?? {}), Object.keys(incoming.values));
   const before = new Map(keys.map(key => [key, readDurableUiSetting(key)]));
   const next: Snapshot = { values: { ...snapshot?.values }, revisions: { ...snapshot?.revisions } };
@@ -438,6 +504,12 @@ export function applyDurableUiSnapshot(incoming: Snapshot, fromHydration = false
       next.values[key] = value;
       next.revisions![key] = revision;
     }
+  }
+  // Keep only the committed layout as a first-frame hint. The versioned snapshot wins.
+  const layout = next.values[INTERFACE_LAYOUT_KEY];
+  if (isInterfaceLayout(layout) && snapshot?.values[INTERFACE_LAYOUT_KEY] !== layout) {
+    try { legacyStorage()?.setItem(INTERFACE_LAYOUT_KEY, layout); }
+    catch (error) { console.warn('[Layout] Could not cache startup preference', error); }
   }
   snapshot = next;
   if (fromHydration) hydrated = true;
@@ -464,49 +536,92 @@ export function hydrateDurableUiSettings(): Promise<void> {
   return withDeadline(hydration);
 }
 
+function clearPreview(key: SettingKey, write: SettingWrite) {
+  if (pending.get(key) !== write) return;
+  pending.delete(key);
+  if (readDurableUiSetting(key) !== write.value) notify(key);
+}
+
+// A key keeps ownership of its issued IPC until the native result arrives.
+// Expired, unissued edits are removed immediately, even if the head never returns.
+async function flushSettingWrites(key: SettingKey, queue: SettingWrite[]) {
+  while (queue.length) {
+    const write = queue[0];
+    let failure: unknown;
+    let committed: number | undefined;
+    try {
+      if (!hydrated) {
+        await hydrateDurableUiSettings();
+        // Edits queued before hydration share the first observed revision.
+        // A conflict reload is not authorization to overwrite a later edit.
+        for (const queued of queue) queued.expectedRevision ??= snapshot?.revisions?.[key] ?? 0;
+      }
+      if (!write.waiters.size) continue;
+      const expectedRevision = write.expectedRevision ?? snapshot?.revisions?.[key] ?? 0;
+      write.issued = true;
+      const saved = await invoke<Snapshot>('update_ui_preference', { key, value: write.value, expectedRevision });
+      applyDurableUiSnapshot(saved);
+      committed = saved.revisions?.[key] ?? expectedRevision;
+    } catch (error) {
+      failure = error ?? new Error('ui_preference_write_failed');
+      if (String(error).includes('ui_preference_revision_conflict')) {
+        try {
+          const current = await withDeadline(invoke<Snapshot>('load_ui_preferences'));
+          applyDurableUiSnapshot(current);
+        } catch (readError) {
+          console.warn('[UI preferences] Failed to reload', key, readError);
+        }
+      }
+    } finally {
+      queue.shift();
+      // Advance only through revisions acknowledged for this window's writes.
+      if (queue[0] && committed !== undefined) {
+        queue[0].expectedRevision = Math.max(queue[0].expectedRevision ?? 0, committed);
+      }
+      clearPreview(key, write);
+      for (const settle of write.waiters) settle(failure);
+    }
+  }
+  queuedByKey.delete(key);
+}
+
 export function saveDurableUiSetting(key: SettingKey, value: string, optimistic = false): Promise<void> {
   if (!settingFor(key)?.valid(value)) return Promise.reject(new Error('invalid_ui_preference'));
-  const preview = { value };
-  const deadline = Date.now() + IPC_TIMEOUT_MS;
-  // Capture the revision visible when the user edits. Earlier writes in this
-  // window can advance it, while an unrelated window cannot silently rebase it.
-  const visibleRevision = snapshot?.revisions?.[key];
-  const earlier = queuedByKey.get(key);
+  const queue = queuedByKey.get(key) ?? [];
+  const start = !queuedByKey.has(key);
+  if (start) queuedByKey.set(key, queue);
+  const last = queue[queue.length - 1];
+  const write: SettingWrite = last?.value === value ? last : {
+    value,
+    expectedRevision: hydrated ? (snapshot?.revisions?.[key] ?? 0) : undefined,
+    issued: false,
+    waiters: new Set(),
+  };
+  if (last !== write) queue.push(write);
+  const result = new Promise<void>((resolve, reject) => {
+    const settle = (error?: unknown) => {
+      clearTimeout(timer);
+      write.waiters.delete(settle);
+      if (error === undefined) resolve();
+      else reject(error);
+    };
+    const timer = setTimeout(() => {
+      const reason = write.issued ? 'ui_preference_timeout' : 'ui_preference_queue_timeout';
+      settle(new Error(reason + ' ' + key));
+      if (!write.waiters.size) {
+        const index = queue.indexOf(write);
+        if (index > 0) queue.splice(index, 1);
+        clearPreview(key, write);
+      }
+    }, IPC_TIMEOUT_MS);
+    write.waiters.add(settle);
+  });
   if (optimistic) {
-    pending.set(key, preview);
+    pending.set(key, write);
     notify(key);
   }
-  const operation = writes.then(async () => {
-    await hydrateDurableUiSettings();
-    const expectedRevision = earlier
-      ? await earlier
-      : visibleRevision ?? snapshot?.revisions?.[key] ?? 0;
-    if (Date.now() >= deadline) throw new Error('ui_preference_timeout');
-    try {
-      const saved = await invoke<Snapshot>('update_ui_preference', { key, value, expectedRevision });
-      applyDurableUiSnapshot(saved);
-      return saved.revisions?.[key] ?? expectedRevision;
-    } catch (error) {
-      if (String(error).includes('ui_preference_revision_conflict')) {
-        const current = await invoke<Snapshot>('load_ui_preferences');
-        applyDurableUiSnapshot(current);
-      }
-      throw error;
-    }
-  });
-  queuedByKey.set(key, operation);
-  const settled = operation.then(() => {}).finally(() => {
-    if (queuedByKey.get(key) === operation) queuedByKey.delete(key);
-    if (pending.get(key) === preview) {
-      const before = readDurableUiSetting(key);
-      pending.delete(key);
-      if (readDurableUiSetting(key) !== before) notify(key);
-    }
-  });
-  writes = settled.catch(() => {});
-  // The caller can time out, while an already-issued native write continues
-  // to own the queue until it settles and publishes its real result.
-  return withDeadline(settled);
+  if (start) void flushSettingWrites(key, queue);
+  return result;
 }
 
 export function previewDurableUiSetting(key: SettingKey, value: string): void {
@@ -527,6 +642,10 @@ export async function exportDurableUiSettings(): Promise<Record<string, string>>
 
 export async function importDurableUiSettings(values: Record<string, unknown>): Promise<void> {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('invalid_ui_preference');
+  const strings = Object.fromEntries(Object.entries(values).filter(
+    (item): item is [string, string] => typeof item[1] === 'string',
+  ));
+  values = { ...inheritWorkspaceSettings(strings), ...values };
   const keys = knownKeys(Object.keys(values));
   for (const key of keys) {
     const value = values[key];

@@ -40,13 +40,6 @@
 .codex-proxy-preview-heading h2 { margin: 0; font-size: 17px; font-weight: 650; color: #fff; }
 .codex-proxy-preview-heading p { margin: 3px 0 0; color: #c5d5f2; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codex-proxy-preview-icon { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; border: 1px solid #b4ceff35; background: #afcaff14; color: #c1d6ff; }
-.codex-proxy-preview .btn { appearance: none; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.4; display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 36px; padding: 8px 13px; border-radius: 9px; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); cursor: pointer; }
-.codex-proxy-preview .btn:hover:not(:disabled) { background: var(--bg-secondary); border-color: var(--primary); }
-.codex-proxy-preview .btn:disabled { opacity: .5; cursor: not-allowed; }
-.codex-proxy-preview .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.codex-proxy-preview .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 88%, #000); }
-.codex-proxy-preview .btn-primary:disabled { background: var(--primary); color: #fff; opacity: .5; }
-.codex-proxy-preview .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .codex-proxy-preview .codex-proxy-preview-close { flex-shrink: 0; padding: 8px; }
 .codex-proxy-preview .modal-header .btn-secondary { background: #afcaff14; border-color: #b4ceff50; color: #e5efff; }
 .codex-proxy-preview .modal-header .btn-secondary:hover:not(:disabled) { background: #afcaff30; border-color: #b4ceff90; color: #fff; }

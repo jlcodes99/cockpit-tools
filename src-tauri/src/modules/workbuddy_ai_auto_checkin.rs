@@ -29,6 +29,7 @@ const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(5 * 60);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
 const CONFIG_CHANGED_EVENT: &str = "workbuddy-ai-auto-checkin-config-changed";
 const LOGS_CHANGED_EVENT: &str = "workbuddy-ai-auto-checkin-logs-changed";
+const STATUS_CHANGED_EVENT: &str = "workbuddy-ai-auto-checkin-status-changed";
 
 struct CheckinGuard;
 impl Drop for CheckinGuard {
@@ -411,6 +412,9 @@ pub async fn run_workbuddy_ai_auto_checkin_cycle_if_needed(
     let mut retry_needed = false;
     let mut details = Vec::new();
     let mut did_checkin_any = false;
+    // Server-confirmed checked-in statuses, broadcast so an open check-in
+    // dialog does not keep showing the pre-cycle state (cf. Trae, #4030).
+    let mut confirmed_statuses: HashMap<String, serde_json::Value> = HashMap::new();
     let mut new_schedules = config.account_schedules.clone().unwrap_or_default();
     let target_account_count = target_accounts.len();
 
@@ -425,6 +429,9 @@ pub async fn run_workbuddy_ai_auto_checkin_cycle_if_needed(
         match workbuddy_ai_checkin::get_checkin_status(&account.id).await {
             Ok(status) if status.today_checked_in => {
                 already_checked_count += 1;
+                if let Ok(value) = serde_json::to_value(&status) {
+                    confirmed_statuses.insert(account.id.clone(), value);
+                }
                 let credit = status.today_credit.unwrap_or(status.daily_credit);
                 details.push(WorkbuddyAiAutoCheckinAccountDetail {
                     account_id: account.id.clone(),
@@ -452,6 +459,16 @@ pub async fn run_workbuddy_ai_auto_checkin_cycle_if_needed(
                 Ok(execution) if execution.response.success => {
                     success_count += 1;
                     did_checkin_any = true;
+                    confirmed_statuses.insert(
+                        account.id.clone(),
+                        serde_json::json!({
+                            "today_checked_in": true,
+                            "active": true,
+                            "streak_days": execution.response.streak_days.unwrap_or(0),
+                            "daily_credit": execution.response.credit.unwrap_or(0),
+                            "today_credit": execution.response.credit,
+                        }),
+                    );
                     details.push(WorkbuddyAiAutoCheckinAccountDetail {
                         account_id: account.id.clone(),
                         email: email_display,
@@ -478,6 +495,9 @@ pub async fn run_workbuddy_ai_auto_checkin_cycle_if_needed(
                     match workbuddy_ai_checkin::get_checkin_status(&account.id).await {
                         Ok(latest_status) if latest_status.today_checked_in => {
                             already_checked_count += 1;
+                            if let Ok(value) = serde_json::to_value(&latest_status) {
+                                confirmed_statuses.insert(account.id.clone(), value);
+                            }
                             details.push(WorkbuddyAiAutoCheckinAccountDetail {
                                 account_id: account.id.clone(),
                                 email: email_display,
@@ -580,6 +600,9 @@ pub async fn run_workbuddy_ai_auto_checkin_cycle_if_needed(
         }
     }
 
+    if !confirmed_statuses.is_empty() {
+        let _ = app.emit(STATUS_CHANGED_EVENT, confirmed_statuses);
+    }
     save_schedules(config.account_schedules, Some(new_schedules)).await?;
 
     let duration_ms = Instant::now().duration_since(start_instant).as_millis() as u64;

@@ -1,0 +1,371 @@
+.workspace-shell .account-overview-toolbar .toolbar-right > .btn[data-guide-add] {
+  background: var(--ws-brand);
+  color: var(--ws-on-brand);
+  border: 0;
+  box-shadow: none;
+  border-radius: var(--radius-sm);
+}
+.workspace-shell .account-overview-toolbar .toolbar-right > .btn[data-guide-add]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ws-brand) 70%, var(--text-primary));
+  transform: none;
+}
+.workspace-shell .account-overview-toolbar .toolbar-right > .btn[data-guide-add]:disabled {
+  background: var(--bg-tertiary);
+  color: var(--text-disabled);
+}
+.workspace-shell .codex-accounts-page .account-selection-toolbar.codex-overview-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 18px;
+  min-height: var(--ws-control);
+}
+.workspace-shell .codex-overview-selection-bar .account-selection-toolbar-middle {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace-shell .codex-overview-selection-bar .account-group-tabs-container {
+  margin: 0;
+  min-width: 0;
+  justify-content: flex-start;
+}
+.workspace-shell .codex-overview-selection-actions:empty { display: none; }
+.workspace-shell .codex-overview-selection-bar .account-group-tabs {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+.workspace-shell .codex-overview-selection-bar .account-group-tab {
+  min-height: 31px;
+  border-radius: var(--radius-sm);
+}
+.workspace-shell .codex-overview-selection-bar .account-group-tab.active {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+  box-shadow: none;
+  border-color: transparent;
+}
+.workspace-shell .codex-overview-selection-bar .account-group-tab.active:hover { color: var(--ws-brand); }
+/* Row actions share a width within each table, including when a command is absent. */
+.workspace-shell .account-table .responsive-disclosure--row,
+.workspace-shell .account-table .responsive-disclosure--row > .responsive-disclosure-trigger {
+  display: inline-flex;
+}
+.workspace-shell .account-table .responsive-disclosure--row > .responsive-disclosure-panel { display: none; }
+.workspace-shell .account-table .action-buttons:has(.responsive-disclosure--row) {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.workspace-shell .account-table .action-buttons :is(.action-btn, .responsive-disclosure-trigger) {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ws-quiet);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+.workspace-shell .account-table .action-buttons .action-btn.success { color: var(--ws-brand); }
+.workspace-shell .account-table .action-buttons .action-btn.danger { color: var(--text-negative); }
+.workspace-shell .account-table .action-buttons :is(.action-btn, .responsive-disclosure-trigger):hover:not(:disabled) {
+  background: var(--ws-active);
+  color: var(--ws-brand);
+  transform: none;
+}
+.workspace-shell .account-table .action-buttons :is(.action-btn, .responsive-disclosure-trigger):disabled {
+  opacity: .7;
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+[data-workspace-ui] .responsive-disclosure-row-popup > .action-btn {
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--text-primary);
+}
+[data-workspace-ui] .responsive-disclosure-row-popup > .action-btn.danger { color: var(--text-negative); }
+.workspace-shell .codex-accounts-page .account-table.codex-overview-table .sticky-action-header {
+  width: clamp(174px, 19.5cqi, 274px);
+  min-width: 0;
+}
+.workspace-shell .codex-accounts-page .codex-overview-table .codex-col-account { width: 28%; }
+.workspace-shell .codex-accounts-page .codex-overview-table .codex-col-plan { width: 105px; }
+.workspace-shell .codex-accounts-page .codex-overview-table .codex-col-subscription { width: 16%; }
+.workspace-shell .codex-accounts-page .codex-overview-table :is(th, td) {
+  padding-inline: 10px;
+  padding-block: 13px;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+.workspace-shell .codex-overview-table td .account-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 4px;
+}
+.workspace-shell .codex-overview-table .account-cell .account-email-text {
+  font: 600 14px/1.45 var(--font-sans);
+  letter-spacing: -.01em;
+  color: var(--text-primary);
+  min-width: 0;
+}
+.workspace-shell .codex-overview-table .account-cell .mini-tag.current {
+  color: var(--text-positive);
+  background: color-mix(in srgb, var(--success) 10%, var(--ws-paper));
+  border-color: transparent;
+  flex: none;
+}
+.workspace-shell .codex-overview-table .account-cell .codex-account-meta-inline { min-width: 0; }
+.workspace-shell .codex-overview-table .codex-subscription-table-cell .codex-subscription-table-head {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.workspace-shell .codex-overview-table .codex-subscription-refresh-btn { color: var(--ws-ink); }
+.workspace-shell .codex-overview-table .codex-quota-mini-list {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr));
+  gap: 10px 18px;
+}
+.workspace-shell .codex-overview-table .codex-quota-mini-list > * { min-width: 0; }
+.workspace-shell .codex-overview-table .codex-quota-mini-list .model-pct {
+  font: 600 13px/1.35 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-shell .codex-overview-table .quota-grid { gap: 5px; }
+.workspace-codex-details { min-width: 0; }
+.workspace-codex-details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  gap: 5px;
+  color: var(--ws-quiet);
+  cursor: pointer;
+  font: 500 12px/1.6 var(--font-sans);
+  border-radius: var(--radius-sm);
+}
+.workspace-codex-details > summary::-webkit-details-marker { display: none; }
+.workspace-codex-details > summary:hover { color: var(--ws-brand); }
+.workspace-codex-details > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.workspace-codex-details > summary > :first-child, .workspace-codex-details > summary > span:first-of-type { flex: none; }
+.workspace-codex-details > summary .workspace-truncate { margin-inline-start: 4px; }
+.workspace-codex-details[open] > summary { color: var(--ws-brand); margin-block-end: 5px; }
+.workspace-codex-details[open] > summary svg { transform: rotate(90deg); }
+.workspace-codex-details[open] > .account-sub-line { margin-block: 5px; }
+@container responsive-account-table (max-width: 990px) {
+  .workspace-shell .codex-accounts-page .codex-overview-table .codex-col-plan { width: 85px; }
+  .workspace-shell .codex-accounts-page .account-table.codex-overview-table .sticky-action-header { width: 158px; }
+  .workspace-shell .codex-accounts-page .codex-overview-table :is(th, td) { padding-inline: 7px; }
+  .workspace-shell .codex-overview-table .codex-quota-mini-list { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+
+.workspace-shell .codex-overview-table .codex-quota-mini-list :is(.codex-quota-mini-reset, .codex-quota-mini-label) {
+  color: var(--ws-quiet);
+  font: 500 12px/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.workspace-shell .codex-overview-table .codex-quota-mini-list .codex-quota-mini-pct {
+  font: 600 13px/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-shell .codex-overview-table .codex-quota-mini-pct.high { color: var(--text-positive); }
+.workspace-shell .codex-overview-table .codex-quota-mini-pct:is(.medium, .low) { color: var(--text-caution); }
+.workspace-shell .codex-overview-table .codex-quota-mini-pct.critical { color: var(--text-negative); }
+.workspace-shell .codex-overview-table .codex-subscription-table-cell .codex-subscription-table-head { justify-content: flex-start; gap: 9px; }
+.workspace-shell .codex-overview-table .codex-subscription-date { color: var(--ws-quiet); }
+.workspace-shell .codex-accounts-page .codex-overview-table .action-buttons { justify-content: flex-start; }
+.workspace-shell .codex-accounts-page .codex-overview-table .sticky-action-header { background: var(--ws-rail); }
+
+.workspace-shell .antigravity-overview .account-table .action-buttons { justify-content: flex-start; gap: 6px; }
+.workspace-shell .antigravity-overview .account-table .sticky-action-header { width: clamp(145px, 18cqi, 252px); min-width: 145px; }
+.workspace-shell .antigravity-overview .account-cell .account-email-text { font: 600 14px/1.4 var(--font-sans); }
+.workspace-shell .antigravity-overview .account-table .ag-quota-cell {
+  padding: 4px 6px;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+.workspace-shell .antigravity-overview .account-table :is(.ag-quota-cell-reset, .ag-quota-cell-label) {
+  font-size: 12px;
+  color: var(--ws-quiet);
+}
+.workspace-shell .antigravity-overview .account-table .ag-quota-cell-pct {
+  font: 600 13px/1.45 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  vertical-align: middle;
+  height: 16px;
+  width: 16px;
+  margin: 0;
+  padding: 0;
+  border-radius: calc(var(--radius-sm) / 2);
+  border: 1px solid color-mix(in srgb, var(--ws-quiet) 68%, var(--ws-paper));
+  background: var(--ws-paper);
+  color: var(--ws-on-brand);
+  cursor: pointer;
+}
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"]:is(:checked, :indeterminate) {
+  background-color: var(--ws-brand);
+  border-color: var(--ws-brand);
+}
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"]:checked::after {
+  content: '';
+  box-sizing: border-box;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  height: 9px;
+  width: 5px;
+  transform: translateY(-1px) rotate(45deg);
+}
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"]:indeterminate::after {
+  content: '';
+  width: 8px;
+  border: 0;
+  border-bottom: 2px solid currentColor;
+  height: 0;
+  transform: none;
+}
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ws-ink); }
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"]:focus-visible { outline: 2px solid var(--ws-brand); outline-offset: 2px; }
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+.workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"][aria-invalid="true"] { border-color: var(--danger); }
+@media (forced-colors: active) {
+  .workspace-shell :is(.account-table, .account-selection-toolbar, .grid-view-header, .card-select, .codex-compact-select) input[type="checkbox"] { appearance: auto; }
+}
+
+.workspace-shell .codex-accounts-grid .codex-local-access-card { grid-column: 1 / -1; }
+.workspace-shell .codex-accounts-grid .card-top .account-email { font-size: 14px; font-weight: 600; min-width: 0; }
+.workspace-shell .codex-accounts-grid .codex-account-card .current-tag {
+  padding: 3px 8px;
+  background: color-mix(in srgb, var(--success) 12%, var(--ws-paper));
+  color: var(--text-positive);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+.workspace-shell .codex-account-card .card-footer .card-actions:has(.responsive-disclosure--row) {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.workspace-shell .codex-account-card .card-actions .responsive-disclosure--row,
+.workspace-shell .codex-account-card .card-actions .responsive-disclosure--row > .responsive-disclosure-trigger { display: inline-flex; }
+.workspace-shell .codex-account-card .card-actions .responsive-disclosure--row > .responsive-disclosure-panel { display: none; }
+.workspace-shell .codex-account-card .card-actions:has(.responsive-disclosure--row) :is(.card-action-btn, .responsive-disclosure-trigger) {
+  width: var(--ws-control);
+  height: var(--ws-control);
+  min-height: var(--ws-control);
+  padding: 0;
+  justify-content: center;
+  align-items: center;
+  background: transparent;
+  color: var(--ws-quiet);
+  border: 1px solid var(--ws-edge);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+.workspace-shell .codex-account-card .card-actions:has(.responsive-disclosure--row) .card-action-btn[data-guide-use] {
+  order: -1;
+  margin-inline-end: auto;
+  display: flex;
+  width: auto;
+  max-width: min(50%, 166px);
+  gap: 7px;
+  padding-inline: 12px;
+  font: 550 13px/1.4 var(--font-sans);
+  color: var(--ws-ink);
+}
+.workspace-shell .codex-account-card .card-actions:has(.responsive-disclosure--row) .card-action-btn.success {
+  background: var(--ws-active);
+  border-color: transparent;
+}
+.workspace-shell .codex-account-card .card-actions:has(.responsive-disclosure--row) :is(.card-action-btn, .responsive-disclosure-trigger):hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ws-ink);
+  transform: none;
+}
+.workspace-shell .codex-account-card .card-actions:has(.responsive-disclosure--row) .card-action-btn:disabled {
+  background: var(--ws-ground);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+[data-workspace-ui] .responsive-disclosure-row-popup > .card-action-btn[title] {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: var(--ws-control);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--radius-sm);
+  font: 500 13px/1.35 var(--font-sans);
+  color: var(--text-primary);
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+  box-shadow: none;
+}
+[data-workspace-ui] .responsive-disclosure-row-popup > .card-action-btn[title]::after {
+  content: attr(title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-workspace-ui] .responsive-disclosure-row-popup > .card-action-btn[aria-label]::after { content: attr(aria-label); }
+[data-workspace-ui] .responsive-disclosure-row-popup > .card-action-btn.danger { color: var(--text-negative); }
+[data-workspace-ui] .responsive-disclosure-row-popup > .card-action-btn:hover:not(:disabled) { background: var(--bg-hover); }
+[data-workspace-ui] .responsive-disclosure-row-popup > .card-action-btn:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.workspace-shell .codex-accounts-page .codex-compact-list {
+  padding: 0;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  animation: none;
+}
+.workspace-shell .codex-accounts-page .codex-compact-list .codex-compact-row {
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-edge);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  transition: background-color var(--motion-duration-fast);
+  padding: 12px 14px;
+}
+.workspace-shell .codex-accounts-page .codex-compact-list .codex-compact-row:hover { border-color: var(--ws-ink); }
+.workspace-shell .codex-accounts-page .codex-compact-list .codex-compact-row:is(.current, .selected) {
+  border-color: var(--ws-brand);
+  background: var(--ws-active);
+}
+.workspace-shell .codex-accounts-page .codex-compact-email { color: var(--text-primary); font-size: 13px; }
+.workspace-shell :is(.codex-compact-row, .codex-account-card) .codex-quota-mini-reset { color: var(--ws-quiet); font-size: 12px; }
+.workspace-shell :is(.codex-compact-row, .codex-account-card) .codex-quota-mini-label { color: var(--text-primary); font-size: 12px; }
+.workspace-shell .codex-compact-quotas .codex-compact-expiry-wrap { margin-block-start: 7px; }
+.workspace-shell .codex-compact-row .codex-compact-actions { margin-block-start: auto; }
+.workspace-shell .codex-compact-row :is(.codex-compact-note-btn, .codex-compact-switch-btn) {
+  width: 27px;
+  min-height: 27px;
+  color: var(--ws-ink);
+  box-shadow: none;
+  border-radius: var(--radius-sm);
+}

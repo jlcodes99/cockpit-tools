@@ -145,72 +145,100 @@ pub fn write_sync_setting(key: &str, value: &str) {
     }
 }
 
-/// 清除单个同步配置项
-/// 用于已同步后清理，避免下次重复同步
-pub fn clear_sync_setting(key: &str) {
-    let mut settings = read_sync_settings();
-
-    let had_value = match key {
-        "language" => settings.language.take().is_some(),
-        "theme" => settings.theme.take().is_some(),
-        _ => false,
-    };
-
-    if had_value {
-        if let Err(e) = save_sync_settings(&settings) {
-            crate::modules::logger::log_error(&format!("[SyncSettings] 清除配置失败: {}", e));
-        } else {
-            crate::modules::logger::log_info(&format!("[SyncSettings] 清除已同步配置: {}", key));
+// A desktop write is an outgoing message for the plugin. Replaying it on
+// desktop restart can overwrite the language selected since that write.
+pub(crate) fn sync_startup_language() {
+    let local = super::config::get_user_config().language;
+    let result = apply_plugin_language(&get_sync_settings_path(), &local, |language| {
+        let saved = super::config::patch_user_config(|config| {
+            if config.language == local {
+                config.language = language.to_owned();
+            }
+            Ok(())
+        })?;
+        if saved.language == language {
+            super::websocket::broadcast_language_changed(&saved.language, "plugin");
         }
+        Ok(())
+    });
+    if let Err(error) = result {
+        super::logger::log_warn(&format!("[SyncSettings] Language sync failed: {error}"));
     }
 }
 
-/// 获取单个同步配置项
-pub fn get_sync_setting(key: &str) -> Option<SyncSettingValue> {
-    let settings = read_sync_settings();
-
-    match key {
-        "language" => settings.language,
-        "theme" => settings.theme,
-        _ => None,
+fn apply_plugin_language(
+    path: &std::path::Path,
+    local: &str,
+    save: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut pending: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let Some(value) = pending.get("language").filter(|v| !v.is_null()) else {
+        return Ok(());
+    };
+    let request: SyncSettingValue =
+        serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+    if request.updated_by != ConfigSource::Plugin || request.value.trim().is_empty() {
+        return Ok(());
     }
+    if request.value != local {
+        save(&request.value)?;
+    }
+    // A matching plugin notification is acknowledged only after a successful
+    // save. Leave any newer notification and unrelated fields untouched.
+    if let Some(fields) = pending.as_object_mut() {
+        fields.remove("language");
+    }
+    let new = serde_json::to_string_pretty(&pending).map_err(|e| e.to_string())?;
+    super::atomic_write::replace_string_if_matches(path, Some(&raw), Some(&new))?;
+    Ok(())
 }
 
-/// 比较并合并配置（启动时调用）
-/// 返回是否需要更新本地配置
-///
-/// # Arguments
-/// * `key` - 配置项键名
-/// * `local_value` - 本地当前值
-/// * `local_updated_at` - 本地更新时间（如果有的话）
-///
-/// # Returns
-/// 如果需要更新本地，返回新值；否则返回 None
-pub fn merge_setting_on_startup(
-    key: &str,
-    local_value: &str,
-    local_updated_at: Option<i64>,
-) -> Option<String> {
-    let sync_setting = get_sync_setting(key)?;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const FROM_PLUGIN: &str =
+        r#"{"language":{"value":"fr","updated_at":10,"updated_by":"plugin"},"other":true}"#;
 
-    // 如果共享文件的值和本地相同，不需要更新
-    if sync_setting.value == local_value {
-        // 清除共享文件中的配置（已一致）
-        clear_sync_setting(key);
-        return None;
+    #[test]
+    fn startup_does_not_import_its_own_language_or_clear_a_later_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sync.json");
+        let desktop = FROM_PLUGIN
+            .replace("plugin", "desktop")
+            .replace("fr", "zh-cn");
+        fs::write(&path, &desktop).unwrap();
+        apply_plugin_language(&path, "en", |_| panic!("desktop echo")).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), desktop);
+
+        fs::write(&path, FROM_PLUGIN).unwrap();
+        apply_plugin_language(&path, "en", |lang| {
+            assert_eq!(lang, "fr");
+            fs::write(&path, &desktop).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), desktop);
     }
 
-    // 如果共享文件更新时间更晚，或者本地没有更新时间记录，使用共享文件的值
-    if local_updated_at.is_none() || sync_setting.updated_at > local_updated_at.unwrap_or(0) {
-        crate::modules::logger::log_info(&format!(
-            "[SyncSettings] 合并配置 {}: 共享文件 \"{}\" > 本地 \"{}\"",
-            key, sync_setting.value, local_value
-        ));
-        // 清除共享文件中的配置（已合并）
-        clear_sync_setting(key);
-        return Some(sync_setting.value);
+    #[test]
+    fn failed_save_keeps_the_pending_plugin_language_for_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sync.json");
+        fs::write(&path, FROM_PLUGIN).unwrap();
+        assert!(apply_plugin_language(&path, "en", |_| Err("locked".into())).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), FROM_PLUGIN);
+        apply_plugin_language(&path, "en", |v| {
+            assert_eq!(v, "fr");
+            Ok(())
+        })
+        .unwrap();
+        let result: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(result, serde_json::json!({"other":true}));
     }
-
-    // 本地更新时间更晚，不需要更新本地
-    None
 }

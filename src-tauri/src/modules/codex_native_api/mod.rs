@@ -16,6 +16,7 @@ mod anthropic_models;
 mod blocking;
 mod capabilities;
 mod bootstrap;
+mod compaction_tools_cache;
 mod chat;
 mod chat_upstream;
 mod chatgpt_plan_request;
@@ -45,6 +46,9 @@ mod grok_errors;
 mod grok_wire;
 mod http;
 mod acp_completed_history;
+pub(crate) mod workbuddy_cli;
+#[cfg(test)]
+mod workbuddy_cli_live_tests;
 mod workbuddy_delegate;
 mod antigravity_acp;
 mod antigravity_session;
@@ -67,6 +71,7 @@ pub(crate) mod large_upload;
 #[cfg(test)]
 mod large_upload_http_tests;
 mod lifecycle;
+mod delivery;
 mod mapping;
 mod multi_agent_compat;
 mod multi_agent_transport;
@@ -79,6 +84,7 @@ mod output_error;
 mod output_items;
 mod output_usage;
 pub(crate) mod overload;
+mod protocol_thinking;
 pub mod recovery;
 mod quota_exhaustion;
 pub mod rate_limits;
@@ -109,8 +115,17 @@ mod websocket;
 mod websocket_io;
 
 pub use server::{start, Handle, Options};
+pub(crate) use server::start_with_acp;
 pub(crate) use agent_communication::ProtectedCalls;
 pub(crate) use workbuddy_delegate::{
     antigravity_delegate_catalog,
+    standalone_workbuddy_catalog,
     workbuddy_delegate_catalog_for_model, workbuddy_delegate_catalog_for_source,
 };
+
+// Direct wakeup requests use the same transport as the native API.
+pub(crate) fn decode_upstream_response(
+    response: reqwest::Response,
+) -> Result<reqwest::Response, String> {
+    http_compression::decode_response(response).map_err(|error| error.message)
+}

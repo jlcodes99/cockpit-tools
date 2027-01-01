@@ -52,6 +52,13 @@
   gap: 4px;
 }
 
+/* Keep the default set of tabs visible for long translations. A user-pinned
+   extended tab strip retains horizontal scrolling instead of growing unbounded. */
+.account-page-header .page-tabs.filter-tabs:not(:has(> :nth-child(7))) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
 .account-page-header .page-tabs.filter-tabs > .filter-tab {
   height: 46px;
   padding-inline: 12px;

@@ -61,7 +61,7 @@ export const ORCA_PLATFORM_SPECS: readonly OrcaPlatformSpec[] = [
     orcaAgentId: 'codebuddy',
     integrationMode: 'acp_chat',
     sharedSlotGroup: 'codebuddy',
-    label: 'CodeBuddy CN',
+    label: 'WorkBuddy Code CN',
     platformId: 'codebuddy_cn',
     navPage: 'codebuddy-cn',
     getAccounts: (workspace) => workspace?.extraAccounts?.codebuddy_cn ?? [],

@@ -44,3 +44,20 @@ test('Claude refreshes the selected platform, retains all successes and reloads 
   assert.equal(reloads, 1);
   assert.ok(peak > 1 && peak <= 3);
 });
+
+test('a large account refresh keeps all results with at most three simultaneous requests', async () => {
+  let active = 0;
+  let peak = 0;
+  const seen = new Set<number>();
+  const result = await refreshAccountBatch(Array.from({length: 1000}, (_, id) => id), async id => {
+    seen.add(id);
+    peak = Math.max(++active, peak);
+    await Promise.resolve();
+    active--;
+    if (id % 50 === 0) throw new Error('unavailable');
+  });
+  assert.equal(seen.size, 1000);
+  assert.equal(peak, 3);
+  assert.equal(result.succeeded, 980);
+  assert.equal(result.failed, 20);
+});

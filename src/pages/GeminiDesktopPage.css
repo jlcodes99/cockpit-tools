@@ -304,14 +304,6 @@
   line-height: 1.4;
 }
 
-.gemini-desktop-settings-note-row:hover {
-  background: var(--bg-secondary);
-}
-
-.gemini-desktop-settings-note-row > .gemini-desktop-session-notes {
-  width: 100%;
-}
-
 /* Dashboard Mini Card */
 .gemini-desktop-mini-card .gemini-desktop-quota-wrap {
   container: gemini-mini-quota / inline-size;

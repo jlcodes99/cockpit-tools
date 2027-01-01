@@ -27,7 +27,7 @@ export function GeminiAccountDialog({ title, onClose, children, footer, error, c
 
   return createPortal(
     <div className="modal-overlay gemini-desktop-overlay">
-      <div ref={dialogRef} className="modal gemini-desktop-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={dialogRef} tabIndex={-1} className="modal gemini-desktop-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <button className="modal-close" type="button" disabled={closeDisabled} onClick={onClose} aria-label={t('common.close')}>

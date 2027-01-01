@@ -7,6 +7,7 @@ import { codexCountryErrorKey, codexCountryErrorValues, codexCountryOptions } fr
 import { CodexProxyCountryReset } from './CodexProxyCountryReset';
 import { CodexProxySelect } from './CodexProxySelect';
 import { ModalErrorMessage } from '../ModalErrorMessage';
+import { Switch } from '../ui/Switch';
 
 /** Drafts never change the launch policy until the explicit Save action. */
 export function CodexProxyCountryGuard({ accountId, disabled = false, routeDirty = false, revision = 0 }: {
@@ -99,9 +100,9 @@ export function CodexProxyCountryGuard({ accountId, disabled = false, routeDirty
   return <section className="codex-proxy-country-guard" aria-label={t('codex.proxy.country.title')}>
     <div className="codex-resource-network-row">
       <strong>{t('codex.proxy.country.title')}</strong>
-      <button type="button" className="btn codex-resource-network-switch" role="switch"
-        aria-label={t('codex.proxy.country.title')} aria-checked={enabled} disabled={disabled || !ready || busy || checking}
-        onClick={() => { setEnabled(value => !value); setNotice(false); }}><span /></button>
+      <Switch aria-label={t('codex.proxy.country.title')} checked={enabled}
+        disabled={disabled || !ready || busy || checking}
+        onChange={(event) => { setEnabled(event.target.checked); setNotice(false); }} />
     </div>
     <p className="codex-proxy-page-note">{t('codex.proxy.country.hint')}</p>
     {enabled && <CodexProxySelect value={country} options={options} disabled={disabled || !ready || busy || checking}

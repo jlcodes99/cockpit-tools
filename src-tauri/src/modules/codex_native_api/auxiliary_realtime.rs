@@ -34,11 +34,14 @@ pub(super) fn websocket_url(
     };
     let target = match call_id {
         Some(id) if backend => format!("{base}/{id}"),
-        Some(id) if path.starts_with("/v1/live/") => format!("{base}/live/{id}"),
+        Some(id) if path == "/v1/live" || path.starts_with("/v1/live/") => {
+            format!("{base}/live/{id}")
+        }
         Some(id) if path.starts_with("/v1/realtime/calls/") => {
             format!("{base}/realtime/calls/{id}")
         }
         Some(id) => format!("{base}/realtime?intent=quicksilver&call_id={id}"),
+        None if path == "/v1/live" => format!("{base}/live"),
         None => format!("{base}/realtime"),
     };
     let mut url = url::Url::parse(&target).map_err(|_| invalid("Invalid upstream URL"))?;

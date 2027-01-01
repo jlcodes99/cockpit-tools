@@ -1,3 +1,4 @@
+import { accountExporter } from './accountExport';
 import { invoke } from '@tauri-apps/api/core';
 import { TraeAccount } from '../types/trae';
 
@@ -90,9 +91,7 @@ export async function traeOauthSubmitCallbackUrl(
   return await invoke('trae_oauth_submit_callback_url', { loginId, callbackUrl, platformId });
 }
 
-export async function exportTraeAccounts(accountIds: string[]): Promise<string> {
-  return await invoke('export_trae_accounts', { accountIds });
-}
+export const exportTraeAccounts = accountExporter('export_trae_accounts');
 
 export async function refreshTraeToken(accountId: string): Promise<TraeAccount> {
   return await invoke('refresh_trae_token', { accountId });

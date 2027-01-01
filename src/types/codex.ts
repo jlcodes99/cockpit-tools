@@ -67,6 +67,9 @@ export interface CodexQuickConfig {
   detected_model_context_window?: number;
   detected_auto_compact_token_limit?: number;
   experimental_model_catalog_enabled: boolean;
+  /** Access modes in which the launch target owns its picker, independent of the live profile. */
+  preview_account_catalog_modes?: ('default' | 'direct' | 'gateway' | 'cdp')[];
+  experimental_model_catalog_source?: 'instance' | 'account' | 'native' | 'pending';
   experimental_model_catalog_available: boolean;
   experimental_model_catalog_unavailable_reason?: "catalog_conflict";
   experimental_model_catalog_conflict?: string;
@@ -107,8 +110,10 @@ export interface CodexAccount {
   api_wire_api?: CodexProviderWireApi | null;
   api_auth_scheme?: "x-api-key" | "bearer" | null;
   api_supports_websockets?: boolean;
+  api_responses_tools?: "auto" | "search" | "code_mode_only";
   api_supports_vision?: boolean;
   api_model_vision_support?: Record<string, boolean>;
+  api_model_audio_support?: Record<string, boolean>;
   api_vision_routing_model?: string | null;
   api_instance_access_mode?: "gateway" | "direct" | "cdp" | string | null;
   api_startup_model?: string | null;
@@ -126,7 +131,9 @@ export interface CodexAccount {
   /** View-only subscription badge copied from an explicitly linked source. Never credentials or quota. */
   service_source_plan_badge?: CodexPlanBadgePresentation;
   /** Display-only source status for API pool health, never used for routing. */
-  service_source_issue?: "auth" | "quota" | "unavailable" | "unconfirmed";
+  service_source_issue?: "auth" | "quota" | "cooldown" | "unavailable" | "unconfirmed";
+  /** Health reporting only: absent in desktop mode; false means no CLI binding. */
+  service_source_cli_bound?: boolean;
   /** Backend-owned historical service attribution; display only, never route authorization. */
   api_service_source_account_id?: string;
   subscription_active_until?: string;
@@ -179,6 +186,8 @@ export interface CodexAccount {
   };
   quota_error?: CodexQuotaErrorInfo;
   tags?: string[];
+  /** 置顶账号：仅影响展示顺序，不影响路由或调用优先级。 */
+  pinned?: boolean;
   created_at: number;
   last_used: number;
   last_switched_at?: number | null;
@@ -1594,6 +1603,8 @@ export interface CodexQuotaWindow {
   id: "primary" | "secondary";
   label: string;
   percentage: number;
+  /** 账号快照中本窗口的剩余比例，未应用前端取整或周额度限制。 */
+  remainingPercent: number | null;
   resetTime?: number;
   windowMinutes?: number;
 }
@@ -1604,26 +1615,20 @@ export interface CodexEffectiveQuotaPercentages {
   weeklyBlocksHourly: boolean;
 }
 
-function clampCodexQuotaPercentage(value: number | null | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
-  if (value <= 0) return 0;
-  if (value >= 100) return 100;
-  return Math.round(value);
+function readCodexQuotaPercentage(value: number): number | null {
+  return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
 }
 
-function isCodexQuotaWindowPresent(
+export function isCodexQuotaWindowPresent(
   quota: CodexQuota,
   window: "hourly" | "weekly",
 ): boolean {
   const hasPresenceFlags =
     quota.hourly_window_present !== undefined ||
     quota.weekly_window_present !== undefined;
-  if (!hasPresenceFlags) return true;
-  if (
-    quota.hourly_window_present === false &&
-    quota.weekly_window_present === false
-  ) {
-    return window === "hourly";
+  if (!hasPresenceFlags) {
+    // 历史快照没有窗口标记，只使用实际记录的百分比。
+    return Object.prototype.hasOwnProperty.call(quota, `${window}_percentage`);
   }
   return window === "hourly"
     ? quota.hourly_window_present === true
@@ -1638,10 +1643,10 @@ export function getCodexEffectiveQuotaPercentages(
   }
 
   const hourly = isCodexQuotaWindowPresent(quota, "hourly")
-    ? clampCodexQuotaPercentage(quota.hourly_percentage)
+    ? readCodexQuotaPercentage(quota.hourly_percentage)
     : null;
   const weekly = isCodexQuotaWindowPresent(quota, "weekly")
-    ? clampCodexQuotaPercentage(quota.weekly_percentage)
+    ? readCodexQuotaPercentage(quota.weekly_percentage)
     : null;
   const weeklyBlocksHourly = weekly === 0 && hourly != null;
 
@@ -1693,48 +1698,30 @@ export function getCodexQuotaWindows(
 
   const windows: CodexQuotaWindow[] = [];
   const effective = getCodexEffectiveQuotaPercentages(quota);
-  const hasPresenceFlags =
-    quota.hourly_window_present !== undefined ||
-    quota.weekly_window_present !== undefined;
 
-  const appendPrimary =
-    !hasPresenceFlags || quota.hourly_window_present === true;
-  const appendSecondary =
-    !hasPresenceFlags || quota.weekly_window_present === true;
-
-  if (appendPrimary) {
+  if (isCodexQuotaWindowPresent(quota, "hourly")) {
     windows.push({
       id: "primary",
       label: getCodexQuotaWindowLabel(quota.hourly_window_minutes, "hourly"),
-      percentage: effective.hourly ?? 0,
+      percentage: Math.round(effective.hourly ?? 0),
+      remainingPercent: effective.hourly == null ? null : quota.hourly_percentage,
       resetTime: quota.hourly_reset_time,
       windowMinutes: quota.hourly_window_minutes,
     });
   }
 
-  if (appendSecondary) {
+  if (isCodexQuotaWindowPresent(quota, "weekly")) {
     windows.push({
       id: "secondary",
       label: getCodexQuotaWindowLabel(quota.weekly_window_minutes, "weekly"),
-      percentage: effective.weekly ?? 0,
+      percentage: Math.round(effective.weekly ?? 0),
+      remainingPercent: effective.weekly,
       resetTime: quota.weekly_reset_time,
       windowMinutes: quota.weekly_window_minutes,
     });
   }
 
-  if (windows.length > 0) {
-    return windows;
-  }
-
-  return [
-    {
-      id: "primary",
-      label: getCodexQuotaWindowLabel(quota.hourly_window_minutes, "hourly"),
-      percentage: effective.hourly ?? 0,
-      resetTime: quota.hourly_reset_time,
-      windowMinutes: quota.hourly_window_minutes,
-    },
-  ];
+  return windows;
 }
 
 /** 格式化重置时间显示（相对时间 + 绝对时间） */

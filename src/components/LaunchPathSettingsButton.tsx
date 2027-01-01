@@ -15,6 +15,7 @@ export function LaunchPathSettingsButton({ app, iconOnly }: {
     <button
       type="button"
       className={`btn btn-secondary${iconOnly ? ' icon-only' : ''}`}
+      data-settings-label=""
       title={label}
       aria-label={label}
       onClick={() => window.dispatchEvent(new CustomEvent('app-path-missing', {

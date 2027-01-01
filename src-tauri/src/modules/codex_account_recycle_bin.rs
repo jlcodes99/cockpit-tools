@@ -194,6 +194,7 @@ pub fn restore_recycled_account(id: &str) -> Result<(), String> {
     // Publish the new generation only after both the detail and index exist.
     // On any earlier failure the snapshot remains recoverable and tombstoned.
     save_account_unchecked(&account)?;
+    crate::modules::codex_local_access::invalidate_routing_quota_observation(&account.id);
     save_account_index(&index)?;
     write_account_tombstone(
         account_id,
@@ -210,7 +211,10 @@ pub fn restore_recycled_account(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn delete_recycled_account(id: &str) -> Result<(), String> {
+pub fn delete_recycled_account(
+    id: &str,
+    forget_preferences: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
     let _guard = CODEX_ACCOUNT_MUTATION_LOCK
         .lock()
         .map_err(|_| "Codex account mutation lock poisoned".to_string())?;
@@ -225,7 +229,9 @@ pub fn delete_recycled_account(id: &str) -> Result<(), String> {
         delete_account_file_unlocked(&entry.summary.account_id)?;
         let backup = get_accounts_dir().join(format!("{}.json.bak", entry.summary.account_id));
         crate::modules::atomic_write::remove_file_locked(&backup)?;
+        // Complete the account-scoped cleanup while a concurrent import cannot
+        // replace this identity. Keep the recycle entry retryable on failure.
+        forget_preferences(&entry.summary.account_id)?;
     }
-    crate::modules::atomic_write::remove_file_locked(&path)?;
-    Ok(())
+    crate::modules::atomic_write::remove_file_locked(&path).map(|_| ())
 }

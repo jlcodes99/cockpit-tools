@@ -1,3 +1,4 @@
+import { buildWorkbuddyAccountPresentation } from '../presentation/platformAccountPresentation';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
@@ -33,6 +34,7 @@ const config: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
   pageClassName: 'workbuddy-accounts-page',
   accountPlatformKey: 'workbuddy_ai',
   quickSettingsType: 'workbuddy_ai',
+  presentForComparison: (account, t) => buildWorkbuddyAccountPresentation(account, t, false, true),
   searchPlaceholderKey: 'workbuddyAi.search',
   searchPlaceholderDefault: '',
   flowNotice: {
@@ -77,11 +79,12 @@ const config: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
   getUsage: getWorkbuddyUsage,
   getQuotaGroups: getWorkbuddyQuotaCategoryGroups,
   hasQuotaData: (_account, groups) => groups.some((group) => group.items.length > 0),
-  renderQuotaSummary: (account) => {
+  renderQuotaSummary: (account, variant) => {
     const credits = getWorkbuddyAiCredits(account);
     return credits.left == null ? null : (
       <>
-        <WorkbuddyCreditsSummary credits={credits} account={account} international showBreakdown={credits.hasBreakdown} />
+        <WorkbuddyCreditsSummary credits={credits} account={account} international
+          table={variant === 'table'} showBreakdown={credits.hasBreakdown} />
         <WorkbuddyAiDailyReset account={account} />
       </>
     );

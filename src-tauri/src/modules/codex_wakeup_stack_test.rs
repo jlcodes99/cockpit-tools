@@ -140,6 +140,7 @@ fn codex_wakeup_runs_on_2mib_tokio_worker_stack_without_overflow() {
         enabled: true,
         account_ids: vec![account.id.clone()],
         use_api_service_pool: false,
+        session_ids: None,
         prompt: Some("hi".to_string()),
         model: None,
         model_display_name: None,

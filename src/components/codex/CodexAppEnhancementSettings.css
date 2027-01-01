@@ -11,10 +11,60 @@
   min-width: 0;
 }
 .codex-app-enhancements-error {
-  color: var(--danger, #dc3545);
+  color: var(--text-negative);
   overflow-wrap: anywhere;
   font-size: 12px;
   margin-top: 6px;
+}
+.codex-prediction-disclosure {
+  min-width: 0;
+  margin-block: 8px;
+  font-size: 13px;
+}
+.codex-prediction-disclosure > summary {
+  color: var(--text-info);
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.codex-prediction-defaults {
+  min-width: 0;
+  margin-block: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.codex-prediction-defaults p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+.codex-prediction-options {
+  display: grid;
+  gap: 8px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.codex-prediction-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.codex-prediction-choice > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codex-prediction-options .codex-prediction-choice > span {
+  flex: 1 1 86px;
+}
+.codex-prediction-choice .single-select-dropdown {
+  min-width: 0;
+  width: min(100%, 132px);
 }
 .codex-app-enhancements-error .btn {
   margin-left: 8px;
@@ -22,4 +72,96 @@
 .codex-app-enhancements-status {
   font-size: 12px;
   margin: 8px 0;
+}
+
+.codex-app-enhancements--settings .codex-app-enhancement-option {
+  border-bottom: 1px solid var(--border-light);
+}
+.codex-app-enhancements--settings .settings-row {
+  flex-wrap: nowrap;
+  border-bottom: 0;
+}
+.codex-app-enhancements--settings .codex-tab-settings {
+  margin-inline: 24px;
+  margin-bottom: 18px;
+}
+.codex-tab-settings {
+  container: codex-tab / inline-size;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 12px;
+}
+.codex-tab-settings .codex-prediction-defaults {
+  margin: 0;
+  line-height: 1.55;
+}
+.codex-tab-settings .codex-prediction-options {
+  grid-template-columns: fit-content(14rem) 148px;
+  align-items: center;
+  gap: 8px 10px;
+}
+.codex-tab-settings .codex-prediction-choice {
+  display: contents;
+}
+.codex-tab-settings .codex-prediction-choice > span {
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.codex-tab-settings .codex-prediction-choice .single-select-dropdown {
+  width: 100%;
+}
+.codex-tab-settings .single-select-dropdown--compact > .single-select-dropdown-trigger:disabled {
+  opacity: 1;
+  color: var(--text-secondary);
+  border-style: dashed;
+}
+.codex-app-enhancements--quick .codex-tab-settings {
+  margin-top: 10px;
+}
+@container codex-tab (min-width: 704px) {
+  .codex-tab-settings .codex-prediction-options {
+    grid-template-columns: repeat(2, fit-content(11rem) 148px);
+  }
+  .codex-tab-settings .codex-prediction-choice + .codex-prediction-choice > span {
+    margin-inline-start: 16px;
+  }
+}
+@container codex-tab (max-width: 352px) {
+  .codex-tab-settings .codex-prediction-options {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .codex-tab-settings .codex-prediction-choice > span {
+    text-align: start;
+  }
+  .codex-tab-settings .codex-prediction-choice + .codex-prediction-choice > span {
+    margin-top: 8px;
+  }
+}
+@media (max-width: 720px) {
+  .codex-app-enhancements--settings .codex-tab-settings {
+    margin-inline: 16px;
+    margin-bottom: 14px;
+  }
+}
+
+.codex-tab-settings .codex-ssh-predictions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.codex-ssh-predictions p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
 }

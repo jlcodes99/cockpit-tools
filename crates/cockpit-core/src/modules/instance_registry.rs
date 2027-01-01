@@ -308,6 +308,106 @@ pub(crate) fn read(
     }
 }
 
+// Sampling usage runs every 30 seconds. Read the registry row only for a
+// default client, and never decode per-profile JSON to resolve named clients.
+#[derive(Default)]
+pub(crate) struct AccountBindings {
+    pub default: DefaultInstanceSettings,
+    pub named: HashMap<std::path::PathBuf, Option<String>>,
+}
+
+impl AccountBindings {
+    fn add(&mut self, dir: String, id: Option<String>) {
+        self.named
+            .entry(dir.into())
+            .and_modify(|previous| {
+                if *previous != id {
+                    *previous = None;
+                }
+            })
+            .or_insert(id);
+    }
+}
+
+pub(crate) fn account_bindings(path: &Path, named: bool) -> Result<AccountBindings, String> {
+    let (root, name) = registry_parts(path)?;
+    if let Some(mut conn) = open(root, true)? {
+        let tx = conn.transaction().map_err(error)?;
+        let state = state(&tx, name)?;
+        if state.active {
+            let mut bindings = AccountBindings::default();
+            if let Some(defaults) = state.defaults {
+                bindings.default = serde_json::from_value(defaults).map_err(error)?;
+            }
+            if named {
+                let mut query = tx
+                    .prepare(
+                        "SELECT user_data_dir, account_id FROM instance_profiles WHERE registry=?1",
+                    )
+                    .map_err(error)?;
+                let rows = query
+                    .query_map([name], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .map_err(error)?;
+                for row in rows {
+                    let (dir, id) = row.map_err(error)?;
+                    bindings.add(dir, id);
+                }
+            }
+            return Ok(bindings);
+        }
+    }
+    // Before the existing background migration commits, the old store is
+    // authoritative. Use its normal migration and backup rules.
+    let (store, _) = read(path, None)?;
+    let mut bindings = AccountBindings {
+        default: store.default_settings,
+        ..Default::default()
+    };
+    if named {
+        for instance in store.instances {
+            bindings.add(instance.user_data_dir, instance.bind_account_id);
+        }
+    }
+    Ok(bindings)
+}
+
+#[test]
+fn usage_binding_projection_follows_legacy_and_current_settings_without_reading_profile_json() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("instances.json");
+    let mut store = InstanceStore::new();
+    store.default_settings.bind_account_id = Some("ide".into());
+    store.default_settings.follow_local_account = false;
+    store.instances.push(
+        serde_json::from_value(serde_json::json!({
+            "id":"child","userDataDir":"/app/child","name":"child","extraArgs":"",
+            "createdAt":1,"bindAccountId":"named"
+        }))
+        .unwrap(),
+    );
+    std::fs::write(&path, serde_json::to_vec(&store).unwrap()).unwrap();
+    let key = Path::new("/app/child");
+    let legacy = account_bindings(&path, true).unwrap();
+    assert_eq!(legacy.default.bind_account_id.as_deref(), Some("ide"));
+    assert_eq!(legacy.named[key].as_deref(), Some("named"));
+    store.default_settings.bind_account_id = Some("new".into());
+    store.instances[0].bind_account_id = Some("updated".into());
+    save(&path, &store, false).unwrap();
+    let conn = writer(root.path()).unwrap();
+    conn.execute(
+        "UPDATE instance_profiles SET profile='invalid' WHERE registry='instances.json'",
+        [],
+    )
+    .unwrap();
+    let defaults = account_bindings(&path, false).unwrap();
+    assert_eq!(defaults.default.bind_account_id.as_deref(), Some("new"));
+    assert!(defaults.named.is_empty());
+    let mut bindings = account_bindings(&path, true).unwrap();
+    assert_eq!(bindings.named[key].as_deref(), Some("updated"));
+    bindings.add("/app/child".into(), Some("other".into()));
+    assert_eq!(bindings.named[key], None);
+}
+
 pub(crate) fn active_revision(path: &Path) -> Result<u64, String> {
     let (root, name) = registry_parts(path)?;
     open(root, true)?

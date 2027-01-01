@@ -78,7 +78,7 @@
 
   function wantsPredictions(state) {
     return state?.nativePredictions === true
-      && (state.apiKeyAuthVerified === true || state.apiService === true);
+      && (state.apiKeyAuthVerified === true || state.apiService === true || state.sshPredictions === true);
   }
 
   function allowsBlobScripts(document) {
@@ -100,7 +100,7 @@
       .filter(url => /^app:\/\/-\/assets\/\d+\.[a-f0-9]+\.js$/.test(url));
     // Only the live adapter can handle a split entry without reading all scripts.
     const live = wantPredictions
-      && root.__cockpitLivePredictions?.runtimeEntry(entries);
+      && root.__cockpitLivePredictions?.runtimeEntries(entries);
     if (!entries.length || (entries.length > 8 && !live)) return { ok: false, reason: "unsupported-entry" };
     const read = async url => {
       const response = await root.fetch(url, { signal: AbortSignal.timeout(6000) });

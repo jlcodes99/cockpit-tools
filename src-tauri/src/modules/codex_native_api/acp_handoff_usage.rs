@@ -282,6 +282,23 @@ mod tests {
     }
 
     #[test]
+    fn cancel_after_two_handoffs_keeps_both_measurements_without_counting_them_twice() {
+        let mut ledger = Handoffs::default();
+        let mut usage = TurnUsage::default();
+        for (id, tokens) in [("first", 8), ("second", 13)] {
+            usage.observe(&json!({"messageId":id,"usage":{"input_tokens":tokens,"output_tokens":2}}));
+            let recorded = ledger.handoff(&usage.keyed, None);
+            assert_eq!(recorded["total_tokens"], tokens + 2);
+        }
+        let remainder = ledger.settle(usage.interrupted(None, &Value::Null)).unwrap();
+        assert_eq!(remainder["input_tokens"], 0);
+        assert_eq!(remainder["output_tokens"], 0);
+        assert_eq!(remainder["total_tokens"], 0);
+        assert_eq!(ledger.reported["total_tokens"], 25);
+        assert!(ledger.settle(usage.interrupted(None, &Value::Null)).is_none());
+    }
+
+    #[test]
     fn keyed_snapshots_are_deltas_and_interruptions_keep_only_the_unbooked_part() {
         let mut ledger = Handoffs::default();
         let mut usage = TurnUsage::default();

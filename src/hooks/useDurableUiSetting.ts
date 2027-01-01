@@ -15,19 +15,21 @@ export function useDurableUiSetting(key: DurableUiSettingKey | undefined): strin
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-export function useDurableUiBooleanSetting(key: DurableUiSettingKey | undefined) {
+export function useDurableUiBooleanSetting(key: DurableUiSettingKey | undefined, defaultValue = false) {
   const stored = useDurableUiSetting(key);
-  const [temporary, setTemporary] = useState(false);
+  const [temporary, setTemporary] = useState(defaultValue);
   const setValue = useCallback((next: SetStateAction<boolean>) => {
     if (!key) {
       setTemporary(next);
       return;
     }
-    const current = readDurableUiSetting(key) === '1';
+    const saved = readDurableUiSetting(key);
+    const current = saved == null ? defaultValue : saved === '1';
     const value = typeof next === 'function' ? next(current) : next;
     if (value !== current || !areDurableUiSettingsHydrated()) {
       previewDurableUiSetting(key, value ? '1' : '0');
     }
-  }, [key]);
-  return [key ? stored === '1' : temporary, setValue] as const;
+  }, [key, defaultValue]);
+  const collapsed = stored == null ? defaultValue : stored === '1';
+  return [key ? collapsed : temporary, setValue] as const;
 }

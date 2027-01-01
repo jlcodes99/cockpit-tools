@@ -345,7 +345,7 @@ async fn native_prepare_official_local_fallback(
     intent: NativeOfficialLocalIntent,
     scope: &str,
 ) -> Result<native_contract::Route, native_contract::ServiceError> {
-    let collection = host.collection().await?;
+    let collection = host.routing_collection().await?;
     let key = native_caller_key(&collection, caller).map_err(|_| {
         native_error(
             409,

@@ -155,7 +155,6 @@ pub(crate) struct CodexInstanceStartTarget {
     pub(crate) launch_operation: Option<String>,
     expected_switch_binding: Option<String>,
     pending_switch: Option<CodexLaunchSwitch>,
-    maintenance: Option<maintenance::Maintenance>,
 }
 
 impl CodexInstanceStartTarget {
@@ -456,7 +455,6 @@ pub(crate) fn resolve_codex_instance_start_target(
             launch_operation: None,
             expected_switch_binding: None,
             pending_switch: None,
-            maintenance: None,
         });
     }
 
@@ -477,7 +475,6 @@ pub(crate) fn resolve_codex_instance_start_target(
         launch_operation: None,
         expected_switch_binding: None,
         pending_switch: None,
-        maintenance: None,
     })
 }
 
@@ -663,6 +660,19 @@ async fn inject_preflighted_bound_account_to_profile(
     profile_dir: &Path,
     bind_account_id: &str,
 ) -> Result<(), String> {
+    if modules::codex_config_format::client_initializes_config(profile_dir) {
+        let oauth = if modules::codex_instance::is_api_service_bind_account_id(bind_account_id) {
+            modules::codex_local_access::bound_oauth_account_id_for_instance_start().await?
+        } else {
+            modules::codex_local_access::profile_binding_oauth(Some(bind_account_id), profile_dir)
+                .or_else(|| modules::codex_instance::parse_provider_gateway_bind_account_id(bind_account_id))
+                .or_else(|| Some(bind_account_id.to_owned()))
+        };
+        if let Some(id) = oauth {
+            modules::codex_instance::project_preflighted_account_to_profile_for_launch(profile_dir, &id).await?;
+        }
+        return Ok(());
+    }
     if modules::codex_instance::is_api_service_bind_account_id(bind_account_id) {
         if !modules::codex_local_access::prepare_local_access_for_bound_profile_dir(profile_dir).await? {
             // The service was disabled between preflight and injection. Never replay the launch here.
@@ -735,7 +745,10 @@ async fn ensure_provider_gateway_for_bind_account(
     };
     modules::codex_local_access::stop_provider_gateways_for_profile(profile_dir).await;
     let requires_gateway = modules::codex_local_access::account_requires_provider_gateway(&account);
-    let has_discovered_models = discovered.is_some_and(|models| models.apply_to(&mut account));
+    let has_discovered_models = match discovered {
+        Some(models) => models.apply_for_launch(profile_dir, &mut account).await?,
+        None => false,
+    };
     if let Some((platform, _)) = modules::codex_account::acp_source(&account) {
         modules::codex_native_api::acp_runtime::check_on_launch(platform);
     }
@@ -753,7 +766,7 @@ async fn ensure_provider_gateway_for_bind_account(
     if has_discovered_models {
         let profile_dir = profile_dir.to_path_buf();
         tokio::task::spawn_blocking(move || {
-            modules::codex_account::sync_discovered_provider_catalog_to_dir(&profile_dir, &account)
+            modules::codex_account::publish_direct_launch_discovery(&profile_dir, &account)
         })
         .await
         .map_err(|error| error.to_string())??;
@@ -771,14 +784,19 @@ async fn apply_launch_speed_and_catalog_after_auth(
     bind_account_id: Option<&str>,
     speed: CodexAppSpeed,
     desktop: bool,
+    model_routing: Option<&CodexInstanceModelRouting>,
 ) -> Result<(), String> {
     let profile_dir = profile_dir.to_path_buf();
-    let api_service_binding = bind_account_id
-        .is_some_and(modules::codex_instance::is_api_service_bind_account_id);
-    let account_id = bind_account_id.map(|id| {
-        modules::codex_instance::parse_provider_gateway_bind_account_id(id)
-            .unwrap_or_else(|| id.to_string())
-    });
+    let api_service_binding =
+        bind_account_id.is_some_and(modules::codex_instance::is_api_service_bind_account_id);
+    let gateway_id =
+        bind_account_id.and_then(modules::codex_instance::parse_provider_gateway_bind_account_id);
+    let mixed_routing = model_routing.is_some_and(|routing| routing.enabled);
+    let direct_desktop = desktop
+        && !api_service_binding
+        && gateway_id.is_none()
+        && !mixed_routing;
+    let account_id = gateway_id.or_else(|| bind_account_id.map(str::to_owned));
     tauri::async_runtime::spawn_blocking(move || {
         modules::codex_model_catalog_capabilities::prepare_managed_catalog(&profile_dir)?;
         if api_service_binding && desktop {
@@ -790,8 +808,18 @@ async fn apply_launch_speed_and_catalog_after_auth(
             }
         }
         // DeepSeek deliberately removes service_tier as an unsupported option.
-        if account_id.as_deref().and_then(modules::codex_account::load_account)
-            .is_some_and(|account| modules::codex_account::is_deepseek_account(&account)) {
+        let account = account_id
+            .as_deref()
+            .and_then(modules::codex_account::load_account);
+        if !api_service_binding && !mixed_routing {
+            modules::codex_account::repair_instance_model_catalog_for_launch(
+                &profile_dir, account.as_ref(),
+            )?;
+        }
+        if account
+            .as_ref()
+            .is_some_and(modules::codex_account::is_deepseek_account)
+        {
             return Ok(());
         }
         let speed = if api_service_binding {
@@ -805,6 +833,9 @@ async fn apply_launch_speed_and_catalog_after_auth(
                 return Err(format!("无法准备超高速请求能力: {error}"));
             }
             modules::logger::log_warn(&format!("[Codex Speed] {error}"));
+        }
+        if let Some(account) = account.as_ref().filter(|_| direct_desktop) {
+            modules::codex_speed::sync_launch_speed(&profile_dir, account, &speed);
         }
         Ok(())
     }).await.map_err(|error| error.to_string())?
@@ -1096,43 +1127,58 @@ fn log_launch_credential_change(
     ));
 }
 
+// Only automatic history maintenance is advisory. Keep launch checks and user
+// cancellation outside this boundary, and never retry a failed write here.
 async fn repair_session_visibility_for_selected_instance(
     instance_id: &str,
     instance_name: &str,
     data_dir: &Path,
     launch_mode: &InstanceLaunchMode,
-) -> Result<(bool, Option<String>), String> {
-    let instance_id = instance_id.to_string();
-    let instance_name = instance_name.to_string();
+) -> Option<String> {
+    let id = instance_id.to_owned();
+    let instance_name = instance_name.to_owned();
     let data_dir = data_dir.to_path_buf();
     let launch_desktop = launch_mode_uses_desktop_runtime(launch_mode);
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         modules::codex_session_visibility::repair_session_visibility_for_instance(
-            &instance_id,
+            &id,
             &instance_name,
             &data_dir,
             launch_desktop,
             modules::config::get_user_config().codex_automatic_session_repair,
         )
-        .map(|summary| (
-            !summary.local_project_recovery_deferred,
-            summary.local_project_recovery_deferred_message,
-        ))
-        .or_else(|error| {
-            if modules::codex_session_visibility::can_defer_launch_snapshot_error(&error) {
-                modules::logger::log_warn(&format!("[Codex Start] session maintenance deferred before writes: instance_id={instance_id}, error={error}"));
-                return Ok((false, None));
-            }
-            Err(format!(
-                "同步修复当前 Codex 实例的历史会话可见性失败 ({} / {}): {}",
-                instance_name,
-                data_dir.display(),
-                error
-            ))
-        })
     })
     .await
-    .map_err(|error| format!("等待 Codex 会话可见性修复任务失败: {}", error))?
+    .unwrap_or_else(|error| Err(error.to_string()));
+
+    let key = match result {
+        Ok(summary) if !summary.local_project_recovery_deferred => return None,
+        Ok(summary) => {
+            if let Some(message) = summary.local_project_recovery_deferred_message {
+                return Some(message);
+            }
+            "codex.launchConfirmation.maintenanceDeferred"
+        }
+        Err(error) => {
+            modules::logger::log_warn(&format!(
+                "[Codex Start] continuing after session maintenance failed: instance_id={instance_id}, error={error}"
+            ));
+            if error.contains("CODEX_PROJECT_PENDING_RECOVERY") {
+                "codex.sessionManager.repairModal.projectsPending"
+            } else if error.contains("CODEX_SESSION_VISIBILITY_ROLLBACK_FAILED")
+                || error.contains("CODEX_PROJECT_ROLLBACK_FAILED")
+            {
+                "codex.launchErrors.sessionRestoreFailed"
+            } else {
+                "codex.apiSwitchNotice.repairFailed"
+            }
+        }
+    };
+    Some(modules::i18n::translate(
+        &modules::config::get_user_config().language,
+        key,
+        &[],
+    ))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -1154,9 +1200,7 @@ fn posix_shell_quote(value: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
+use self::terminal::powershell_quote;
 
 fn build_launch_command_text(
     context: &CodexLaunchContext,
@@ -1267,7 +1311,7 @@ fn build_launch_command(
     let profile_dir = Path::new(&context.user_data_dir);
     sanitize_codex_config_before_launch(profile_dir)?;
     let runtime = modules::codex_wakeup::resolve_cli_runtime()?;
-    if prepare_api_service_catalog {
+    if prepare_api_service_catalog && !modules::codex_config_format::client_initializes_config(profile_dir) {
         if let Err(error) = modules::codex_model_catalog_capabilities::prepare_dynamic_api_service_catalog(
             profile_dir,
             || modules::process::supports_codex_catalog_url_version(&runtime.version),
@@ -1374,59 +1418,75 @@ pub async fn codex_save_session_resume_settings(
     settings: modules::codex_session_resume::ResumeSettings,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        resolve_codex_instance_start_target(&instance_id)?;
+        let target = resolve_codex_instance_start_target(&instance_id)?;
+        if settings.resume_after_quota_reset
+            && (instance_id != DEFAULT_INSTANCE_ID || target.launch_mode != InstanceLaunchMode::App)
+        {
+            return Err("CODEX_SESSION_RESUME_QUOTA_REQUIRES_DEFAULT_DESKTOP".into());
+        }
         modules::codex_session_resume::save(&instance_id, &settings)
     }).await.map_err(|error| error.to_string())?
+}
+
+#[derive(Serialize)]
+pub struct CodexInstanceQuickConfig {
+    #[serde(flatten)]
+    config: CodexQuickConfig,
+    // Only the launch dialog projects the target. Keep the actual profile source intact.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_account_catalog_modes: Option<Vec<&'static str>>,
+}
+
+fn resolve_preview_account_catalog_modes(account: &CodexAccount) -> Vec<&'static str> {
+    if !account.is_api_key_auth() {
+        return Vec::new();
+    }
+    let mut projected = account.clone();
+    let mut modes = Vec::new();
+    for mode in ["default", "direct", "gateway", "cdp"] {
+        if mode != "default" {
+            projected.api_instance_access_mode = Some(mode.to_string());
+        }
+        if modules::codex_account::account_has_dedicated_model_source(&projected)
+            || modules::codex_local_access::account_has_provider_gateway_models(&projected)
+        {
+            modes.push(mode);
+        }
+    }
+    modes
+}
+
+#[test]
+fn preview_account_catalog_modes_follow_the_target_without_changing_it() {
+    use crate::models::codex::CodexApiProviderMode;
+    let mut account = CodexAccount::new_api_key(
+        "preview".into(), "preview@example.test".into(), "fixture".into(),
+        CodexApiProviderMode::Custom, Some("https://relay.example.test/v1".into()),
+        None, None, Vec::new(),
+    );
+    account.api_instance_access_mode = Some("direct".into());
+    let modes = resolve_preview_account_catalog_modes(&account);
+    assert!(!modes.contains(&"default"));
+    assert!(!modes.contains(&"direct"));
+    assert!(!modes.contains(&"gateway"));
+    assert!(modes.contains(&"cdp"));
+    account.api_sync_model_catalog_to_codex = true;
+    account.api_model_catalog = vec!["vendor-model".into()];
+    let modes = resolve_preview_account_catalog_modes(&account);
+    assert!(modes.contains(&"direct"));
+    assert!(modes.contains(&"gateway"));
+    assert_eq!(account.api_instance_access_mode.as_deref(), Some("direct"));
 }
 
 #[tauri::command]
 pub async fn codex_get_instance_quick_config(
     instance_id: String,
     api_service_preview: Option<bool>,
-) -> Result<crate::models::codex::CodexQuickConfig, String> {
+    preview_account_id: Option<String>,
+) -> Result<CodexInstanceQuickConfig, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let target = resolve_codex_instance_start_target(&instance_id)?;
-        let base_dir = &target.user_data_dir;
-        let binding = target.bind_account_id.as_deref();
-        let api_service_instance = api_service_preview.unwrap_or(false)
-            || (!target.is_default
-                && binding.is_some_and(modules::codex_instance::is_api_service_bind_account_id));
-        let mut config = modules::codex_account::read_quick_config_from_config_toml(base_dir)?;
-        if api_service_instance {
-            // 启动预览属于 API 服务时，清单直接按账号池能力计算，
-            // 这样实例尚未接管也能看到本次真正会渲染的模型。
-            if let Some(models) =
-                modules::codex_local_access::api_service_preview_model_definitions(base_dir)
-            {
-                config.experimental_model_catalog_reset_default_model_id =
-                    models.first().map(|model| model.model_id.clone());
-                config.experimental_model_catalog_reset_models = models.clone();
-                if !config.experimental_model_catalog_enabled
-                    || !modules::codex_account::has_saved_experimental_model_definitions(base_dir)
-                {
-                    config.experimental_model_catalog_models = models;
-                }
-            }
-        } else if !target.model_routing.as_ref().is_some_and(|routing| routing.enabled) {
-            if let Some(account) = binding
-                .and_then(|id| {
-                    let provider_id = modules::codex_instance::parse_provider_gateway_bind_account_id(id);
-                    modules::codex_account::load_account(provider_id.as_deref().unwrap_or(id))
-                })
-                .filter(|account| {
-                    account.is_api_key_auth()
-                        && modules::codex_local_access::account_requires_provider_gateway(account)
-                })
-            {
-                modules::codex_local_access::apply_provider_gateway_catalog_reset_defaults(
-                    base_dir, &account, &mut config,
-                )?;
-            }
-        }
-        if let Some(draft) = read_pending_model_catalog(base_dir)? {
-            draft.apply_to_view(&mut config);
-        }
-        Ok(config)
+        read_instance_quick_config(&target, api_service_preview, preview_account_id)
     })
     .await
     .map_err(|error| format!("读取 Codex 实例快捷配置后台任务失败: {}", error))?
@@ -1445,250 +1505,7 @@ pub async fn codex_save_instance_context_management(
     .map_err(|error| format!("保存 Codex 实例上下文管理开关后台任务失败: {}", error))?
 }
 
-fn instance_catalog_used_by_api_service(target: &CodexInstanceStartTarget) -> bool {
-    target.is_default
-        || target
-            .bind_account_id
-            .as_deref()
-            .is_some_and(modules::codex_instance::is_api_service_bind_account_id)
-}
-
-#[tauri::command]
-pub async fn codex_save_instance_quick_config(
-    instance_id: String,
-    model_context_window: Option<i64>,
-    auto_compact_token_limit: Option<i64>,
-    experimental_model_catalog_enabled: Option<bool>,
-    experimental_model_catalog_models: Option<
-        Vec<crate::models::codex::CodexExperimentalModelDefinition>,
-    >,
-    experimental_model_catalog_default_model_id: Option<String>,
-) -> Result<crate::models::codex::CodexQuickConfig, String> {
-    let target = resolve_codex_instance_start_target(&instance_id)?;
-    let affects_api_service = instance_catalog_used_by_api_service(&target);
-    let base_dir = target.user_data_dir;
-    let saved = tauri::async_runtime::spawn_blocking(move || {
-        let saved = modules::codex_account::save_quick_config_for_base_dir_with_default(
-            &base_dir,
-            model_context_window,
-            auto_compact_token_limit,
-            experimental_model_catalog_enabled,
-            experimental_model_catalog_models,
-            experimental_model_catalog_default_model_id,
-        )?;
-        if affects_api_service && experimental_model_catalog_enabled.is_some() {
-            modules::codex_local_access::refresh_api_service_experimental_model_ids();
-        }
-        Ok::<crate::models::codex::CodexQuickConfig, String>(saved)
-    })
-    .await
-    .map_err(|error| format!("保存 Codex 实例快捷配置后台任务失败: {}", error))??;
-    if affects_api_service && experimental_model_catalog_enabled.is_some() {
-        modules::codex_local_access::trigger_gateway_reload_in_background("实验模型目录已更新");
-    }
-    Ok(saved)
-}
-
-#[tauri::command]
-pub async fn codex_save_instance_model_catalog(
-    instance_id: String,
-    experimental_model_catalog_enabled: bool,
-    experimental_model_catalog_models: Vec<crate::models::codex::CodexExperimentalModelDefinition>,
-    experimental_model_catalog_default_model_id: Option<String>,
-) -> Result<crate::models::codex::CodexQuickConfig, String> {
-    let target = resolve_codex_instance_start_target(&instance_id)?;
-    let affects_api_service = instance_catalog_used_by_api_service(&target);
-    let base_dir = target.user_data_dir;
-    if read_pending_model_catalog(&base_dir)?.is_some() {
-        return save_pending_model_catalog(
-            &base_dir,
-            experimental_model_catalog_enabled,
-            experimental_model_catalog_models,
-            experimental_model_catalog_default_model_id,
-        );
-    }
-    let saved = tauri::async_runtime::spawn_blocking(move || {
-        let saved = modules::codex_account::save_model_catalog_for_base_dir_preserving_context(
-            &base_dir,
-            experimental_model_catalog_enabled,
-            experimental_model_catalog_models,
-            experimental_model_catalog_default_model_id,
-        )?;
-        if affects_api_service {
-            modules::codex_local_access::refresh_api_service_experimental_model_ids();
-        }
-        Ok::<crate::models::codex::CodexQuickConfig, String>(saved)
-    })
-    .await
-    .map_err(|error| format!("保存 Codex 实例可见模型后台任务失败: {}", error))??;
-    if affects_api_service {
-        modules::codex_local_access::trigger_gateway_reload_in_background("实验模型目录已更新");
-    }
-    Ok(saved)
-}
-
-/// Save the instance record and its managed model catalog as one compensated transaction.
-/// The quick-config write happens first because `codex_update_instance` already rolls its own
-/// routing changes back. If the instance update fails, this command restores the old catalog.
-#[tauri::command]
-pub async fn codex_save_instance_configuration(
-    instance_id: String,
-    name: Option<String>,
-    working_dir: Option<String>,
-    extra_args: Option<String>,
-    bind_account_id: Option<Option<String>>,
-    model_routing: Option<Option<CodexInstanceModelRouting>>,
-    follow_local_account: Option<bool>,
-    launch_mode: Option<InstanceLaunchMode>,
-    app_speed: Option<CodexAppSpeed>,
-    auto_sync_threads: Option<bool>,
-    defer_bind_account_application: Option<bool>,
-    update_context_override: Option<bool>,
-    model_context_window: Option<i64>,
-    auto_compact_token_limit: Option<i64>,
-    experimental_model_catalog_enabled: bool,
-    experimental_model_catalog_models: Vec<CodexExperimentalModelDefinition>,
-    experimental_model_catalog_default_model_id: Option<String>,
-) -> Result<CodexInstanceConfigurationSaveResult, String> {
-    let profile = resolve_instance_base_dir(&instance_id)?;
-    if defer_bind_account_application == Some(true) && model_routing.is_some() {
-        let previous_pending_catalog = read_pending_model_catalog(&profile)?;
-        let previous_quick_config =
-            codex_get_instance_quick_config(instance_id.clone(), None).await?;
-        let mut quick_config = save_pending_model_catalog(
-            &profile, experimental_model_catalog_enabled,
-            experimental_model_catalog_models, experimental_model_catalog_default_model_id,
-        )?;
-        if update_context_override == Some(true) {
-            let context_profile = profile.clone();
-            let context_result = tauri::async_runtime::spawn_blocking(move || {
-                modules::codex_account::save_quick_config_for_base_dir_with_default(
-                    &context_profile,
-                    model_context_window,
-                    auto_compact_token_limit,
-                    None,
-                    None,
-                    None,
-                )
-            })
-            .await
-            .map_err(|error| format!("保存 Codex 实例上下文配置后台任务失败: {}", error))
-            .and_then(|result| result);
-            match context_result {
-                Ok(saved_context) => {
-                    quick_config.detected_model_context_window =
-                        saved_context.detected_model_context_window;
-                    quick_config.detected_auto_compact_token_limit =
-                        saved_context.detected_auto_compact_token_limit;
-                    quick_config.context_window_1m = saved_context.context_window_1m;
-                    quick_config.auto_compact_token_limit =
-                        saved_context.auto_compact_token_limit;
-                }
-                Err(error) => {
-                    restore_pending_model_catalog(
-                        &profile,
-                        previous_pending_catalog.as_ref(),
-                    )?;
-                    return Err(error);
-                }
-            }
-        }
-        let result = codex_update_instance(
-            instance_id.clone(), name, working_dir, extra_args, bind_account_id, model_routing,
-            follow_local_account, launch_mode, app_speed, auto_sync_threads, Some(true),
-        ).await;
-        return match result {
-            Ok(instance) => Ok(CodexInstanceConfigurationSaveResult { instance, quick_config }),
-            Err(error) => {
-                let context_rollback = if update_context_override == Some(true) {
-                    codex_save_instance_quick_config(
-                        instance_id,
-                        previous_quick_config.detected_model_context_window,
-                        previous_quick_config.detected_auto_compact_token_limit,
-                        None,
-                        None,
-                        None,
-                    )
-                    .await
-                    .map(|_| ())
-                } else {
-                    Ok(())
-                };
-                let pending_rollback =
-                    restore_pending_model_catalog(&profile, previous_pending_catalog.as_ref());
-                match (context_rollback, pending_rollback) {
-                    (Ok(()), Ok(())) => Err(error),
-                    (context_result, pending_result) => Err(format!(
-                        "{}; 恢复配置失败: context={:?}, pending={:?}",
-                        error,
-                        context_result.err(),
-                        pending_result.err()
-                    )),
-                }
-            }
-        };
-    }
-    let previous_quick_config = codex_get_instance_quick_config(instance_id.clone(), None).await?;
-    let saved_quick_config = if update_context_override == Some(true) {
-        codex_save_instance_quick_config(
-            instance_id.clone(),
-            model_context_window,
-            auto_compact_token_limit,
-            Some(experimental_model_catalog_enabled),
-            Some(experimental_model_catalog_models),
-            experimental_model_catalog_default_model_id,
-        )
-        .await?
-    } else {
-        codex_save_instance_model_catalog(
-            instance_id.clone(),
-            experimental_model_catalog_enabled,
-            experimental_model_catalog_models,
-            experimental_model_catalog_default_model_id,
-        )
-        .await?
-    };
-
-    let update_result = codex_update_instance(
-        instance_id.clone(),
-        name,
-        working_dir,
-        extra_args,
-        bind_account_id,
-        model_routing,
-        follow_local_account,
-        launch_mode,
-        app_speed,
-        auto_sync_threads,
-        defer_bind_account_application,
-    )
-    .await;
-
-    match update_result {
-        Ok(instance) => Ok(CodexInstanceConfigurationSaveResult {
-            instance,
-            quick_config: saved_quick_config,
-        }),
-        Err(update_error) => {
-            let rollback_result = codex_save_instance_quick_config(
-                instance_id,
-                previous_quick_config.detected_model_context_window,
-                previous_quick_config.detected_auto_compact_token_limit,
-                Some(previous_quick_config.experimental_model_catalog_enabled),
-                Some(previous_quick_config.experimental_model_catalog_models),
-                previous_quick_config.experimental_model_catalog_default_model_id,
-            )
-            .await;
-            match rollback_result {
-                Ok(_) => Err(update_error),
-                Err(rollback_error) => Err(format!(
-                    "{}；恢复原 Codex 可见模型配置失败: {}",
-                    update_error, rollback_error
-                )),
-            }
-        }
-    }
-}
+include!("codex_instance_catalog_save.rs");
 
 #[tauri::command]
 pub async fn codex_open_instance_config_toml(
@@ -2400,7 +2217,8 @@ async fn codex_start_instance_internal(
     ).await?;
     let switched_desktop_selection = desktop_switch.and_then(|switch| switch.selection);
     ensure_codex_instance_start_not_cancelled(&instance_id)?;
-    let discovered_models = if should_skip_launch_step(skip_failed_step, "writeProfile") {
+    let client_init = modules::codex_config_format::client_initializes_config(&launch_target.user_data_dir);
+    let discovered_models = if client_init || should_skip_launch_step(skip_failed_step, "writeProfile") {
         None
     } else {
         modules::codex_provider_discovered_models::for_launch(launch_target.bind_account_id.as_deref())
@@ -2612,7 +2430,6 @@ async fn codex_start_instance_internal(
             modules::logger::log_info("[Codex Start] CLI 模式无需关闭桌面运行态，继续准备实例配置");
             "cli-no-desktop"
         };
-        maintenance::begin(&default_dir, launch_target.maintenance.as_ref())?;
         if default_bind_account_id.is_some()
             && !skip_bind_account_injection
             && !skip_credentials
@@ -2620,12 +2437,14 @@ async fn codex_start_instance_internal(
             modules::codex_account::preserve_profile_oauth_before_replacement(&default_dir, None).await?;
         }
         modules::codex_local_access::stop_provider_gateways_for_profile(&default_dir).await;
-        restore_mixed_model_gateway_when_disabled(
-            &default_dir,
-            default_settings.model_routing.as_ref(),
-        )
-        .await?;
-        apply_pending_model_catalog(&default_dir)?;
+        if !client_init {
+            restore_mixed_model_gateway_when_disabled(
+                &default_dir,
+                default_settings.model_routing.as_ref(),
+            )
+            .await?;
+            apply_pending_model_catalog(&default_dir)?;
+        }
         ensure_codex_instance_start_not_cancelled(&instance_id)?;
         modules::logger::log_info(&format!(
             "[Codex Start] default close phase finished, mode={}, elapsed_ms={}",
@@ -2681,7 +2500,7 @@ async fn codex_start_instance_internal(
             } else {
                 launch_target.write_launch_credentials(account_id).await?;
             }
-        } else {
+        } else if !client_init {
             modules::codex_local_access::cleanup_provider_gateway_profile_model_overrides(
                 &default_dir,
             )?;
@@ -2693,7 +2512,16 @@ async fn codex_start_instance_internal(
         ));
         // Auth/provider restoration can restore a previous service_tier. Apply
         // the selected speed afterwards, before the gateway reads its defaults.
-        apply_launch_speed_and_catalog_after_auth(&default_dir, default_bind_account_id.as_deref(), default_settings.app_speed.clone(), default_settings.launch_mode != InstanceLaunchMode::Cli).await?;
+        if !client_init {
+            apply_launch_speed_and_catalog_after_auth(
+                &default_dir,
+                default_bind_account_id.as_deref(),
+                default_settings.app_speed.clone(),
+                launch_mode_uses_desktop_runtime(&default_settings.launch_mode),
+                default_settings.model_routing.as_ref(),
+            )
+            .await?;
+        }
         let refreshed_oauth_account = oauth_account_id
             .as_deref()
             .and_then(modules::codex_account::load_account);
@@ -2720,12 +2548,14 @@ async fn codex_start_instance_internal(
             emit_launch_progress,
             &launch_target,
             "writeProfile",
-            "completed",
+            if client_init { "skipped" } else { "completed" },
             70,
             serde_json::json!({}),
         );
         let provider_gateway_started = Instant::now();
-        if should_skip_launch_step(skip_failed_step, "writeProfile") {
+        if client_init {
+            modules::logger::log_info("[Codex Start] leaving config initialization to Codex");
+        } else if should_skip_launch_step(skip_failed_step, "writeProfile") {
             modules::logger::log_warn("[Codex Start] 用户选择跳过 provider gateway 准备步骤");
             emit_codex_instance_launch_step(
                 &app,
@@ -2769,20 +2599,18 @@ async fn codex_start_instance_internal(
             sanitize_started.elapsed().as_millis(),
             flow_started.elapsed().as_millis()
         ));
-        maintenance::finish(&default_dir, launch_target.maintenance.as_ref())?;
         let visibility_repair_started = Instant::now();
-        if should_skip_launch_step(skip_failed_step, "writeProfile") {
-            modules::logger::log_warn("[Codex Start] 用户选择跳过会话可见性修复步骤");
+        if client_init || should_skip_launch_step(skip_failed_step, "writeProfile") {
+            modules::logger::log_info("[Codex Start] 跳过会话可见性修复步骤");
         } else {
-            let (repaired, detail) = repair_session_visibility_for_selected_instance(
+            if let Some(detail) = repair_session_visibility_for_selected_instance(
                 DEFAULT_INSTANCE_ID,
                 "默认实例",
                 &default_dir,
                 &default_settings.launch_mode,
             )
             .await
-            .map_err(|error| format!("Codex 启动已取消: {}", error))?;
-            if !repaired {
+            {
                 emit_codex_instance_launch_step(&app, emit_launch_progress, &launch_target,
                     "writeProfile", "warning", 80, serde_json::json!({
                         "sessionMaintenanceDeferred": true, "projectRecoveryDeferredMessage": detail
@@ -2808,6 +2636,9 @@ async fn codex_start_instance_internal(
                 cli_prepare_started.elapsed().as_millis(),
                 flow_started.elapsed().as_millis()
             ));
+            if client_init && matches!(resume, Ok(true)) {
+                modules::codex_config_format::finish_client_initialization(&default_dir);
+            }
             emit_cli_start_result(&app, emit_launch_progress, &launch_target, resume)?;
             emit_codex_instance_launch_progress(
                 &app,
@@ -2887,6 +2718,7 @@ async fn codex_start_instance_internal(
         let verified = modules::codex_proxy_launch_guard::verify_or_stop(&default_dir, proxy_account, pid, &verify_proxy).await;
         check_cancelled_desktop_launch(&instance_id, &mut projection, Some(pid)).await?;
         verified?;
+        if client_init { modules::codex_config_format::finish_client_initialization(&default_dir); }
         modules::logger::log_info(&format!(
             "[Codex Start] default launch phase finished, pid={}, elapsed_ms={}, total_ms={}",
             pid,
@@ -2988,7 +2820,6 @@ async fn codex_start_instance_internal(
         }).await?;
         modules::codex_app_injection::record_after_desktop_stop(&instance_id, selected).await;
     }
-    maintenance::begin(instance_dir, launch_target.maintenance.as_ref())?;
     if instance.bind_account_id.is_some()
         && !skip_bind_account_injection
         && !skip_credentials
@@ -2997,9 +2828,11 @@ async fn codex_start_instance_internal(
     }
     let _ = modules::codex_instance::update_instance_pid(&instance.id, None)?;
     modules::codex_local_access::stop_provider_gateways_for_profile(instance_dir).await;
-    restore_mixed_model_gateway_when_disabled(instance_dir, instance.model_routing.as_ref())
-        .await?;
-    apply_pending_model_catalog(instance_dir)?;
+    if !client_init {
+        restore_mixed_model_gateway_when_disabled(instance_dir, instance.model_routing.as_ref())
+            .await?;
+        apply_pending_model_catalog(instance_dir)?;
+    }
     modules::logger::log_info(&format!(
         "[Codex Start] instance close/provider-stop phase finished: instance_id={}, elapsed_ms={}, total_ms={}",
         instance.id,
@@ -3043,7 +2876,7 @@ async fn codex_start_instance_internal(
         } else if !skip_bind_account_injection {
             launch_target.write_launch_credentials(account_id).await?;
         }
-    } else {
+    } else if !client_init {
         modules::codex_local_access::cleanup_provider_gateway_profile_model_overrides(
             instance_dir,
         )?;
@@ -3054,7 +2887,16 @@ async fn codex_start_instance_internal(
         inject_started.elapsed().as_millis(),
         flow_started.elapsed().as_millis()
     ));
-    apply_launch_speed_and_catalog_after_auth(instance_dir, instance.bind_account_id.as_deref(), instance.app_speed.clone(), instance.launch_mode != InstanceLaunchMode::Cli).await?;
+    if !client_init {
+        apply_launch_speed_and_catalog_after_auth(
+            instance_dir,
+            instance.bind_account_id.as_deref(),
+            instance.app_speed.clone(),
+            launch_mode_uses_desktop_runtime(&instance.launch_mode),
+            instance.model_routing.as_ref(),
+        )
+        .await?;
+    }
     let refreshed_oauth_account = oauth_account_id
         .as_deref()
         .and_then(modules::codex_account::load_account);
@@ -3081,12 +2923,14 @@ async fn codex_start_instance_internal(
         emit_launch_progress,
         &launch_target,
         "writeProfile",
-        "completed",
+        if client_init { "skipped" } else { "completed" },
         70,
         serde_json::json!({}),
     );
     let provider_gateway_started = Instant::now();
-    if should_skip_launch_step(skip_failed_step, "writeProfile") {
+    if client_init {
+        modules::logger::log_info("[Codex Start] leaving config initialization to Codex");
+    } else if should_skip_launch_step(skip_failed_step, "writeProfile") {
         modules::logger::log_warn("[Codex Start] 用户选择跳过 provider gateway 准备步骤");
         emit_codex_instance_launch_step(
             &app,
@@ -3133,17 +2977,18 @@ async fn codex_start_instance_internal(
         sanitize_started.elapsed().as_millis(),
         flow_started.elapsed().as_millis()
     ));
-    maintenance::finish(instance_dir, launch_target.maintenance.as_ref())?;
     let visibility_repair_started = Instant::now();
-    if should_skip_launch_step(skip_failed_step, "writeProfile") {
-        modules::logger::log_warn("[Codex Start] 用户选择跳过会话可见性修复步骤");
+    if client_init || should_skip_launch_step(skip_failed_step, "writeProfile") {
+        modules::logger::log_info("[Codex Start] 跳过会话可见性修复步骤");
     } else {
-        let (repaired, detail) = repair_session_visibility_for_selected_instance(
-            &instance.id, &instance.name, instance_dir, &instance.launch_mode,
+        if let Some(detail) = repair_session_visibility_for_selected_instance(
+            &instance.id,
+            &instance.name,
+            instance_dir,
+            &instance.launch_mode,
         )
-            .await
-            .map_err(|error| format!("Codex 启动已取消: {}", error))?;
-        if !repaired {
+        .await
+        {
             emit_codex_instance_launch_step(&app, emit_launch_progress, &launch_target,
                 "writeProfile", "warning", 80, serde_json::json!({
                     "sessionMaintenanceDeferred": true, "projectRecoveryDeferredMessage": detail
@@ -3171,6 +3016,9 @@ async fn codex_start_instance_internal(
             cli_prepare_started.elapsed().as_millis(),
             flow_started.elapsed().as_millis()
         ));
+        if client_init && matches!(resume, Ok(true)) {
+            modules::codex_config_format::finish_client_initialization(instance_dir);
+        }
         emit_cli_start_result(&app, emit_launch_progress, &launch_target, resume)?;
         emit_codex_instance_launch_progress(
             &app,
@@ -3242,6 +3090,7 @@ async fn codex_start_instance_internal(
     let verified = modules::codex_proxy_launch_guard::verify_or_stop(instance_dir, proxy_account, pid, &verify_proxy).await;
     check_cancelled_desktop_launch(&instance_id, &mut projection, Some(pid)).await?;
     verified?;
+    if client_init { modules::codex_config_format::finish_client_initialization(instance_dir); }
     modules::logger::log_info(&format!(
         "[Codex Start] instance launch phase finished: instance_id={}, pid={}, elapsed_ms={}, total_ms={}",
         instance.id,
@@ -3478,10 +3327,8 @@ pub async fn codex_start_instance(
     expected_switch_binding: Option<String>,
     pending_switch: Option<CodexLaunchSwitch>,
     enable_api_service: Option<bool>,
-    maintenance: Option<maintenance::Maintenance>,
 ) -> Result<CodexInstanceProfileView, String> {
     let mut launch_target = resolve_codex_instance_start_target(&instance_id)?;
-    launch_target.maintenance = maintenance;
     launch_target.expected_switch_binding = expected_switch_binding;
     if let Some(mut pending) = pending_switch {
         pending.previous = if launch_target.is_default {
@@ -3858,7 +3705,12 @@ pub async fn codex_execute_instance_launch_command(
             build_launch_command(&context, custom_command.as_deref(), false)?
         };
         let terminal = resolve_codex_launch_terminal(terminal);
-        terminal::execute_codex_terminal_command(&command, &terminal).map(Some)
+        let result = terminal::execute_codex_terminal_command(&command, &terminal)?;
+        let dir = Path::new(&context.user_data_dir);
+        if modules::codex_config_format::client_initializes_config(dir) {
+            modules::codex_config_format::finish_client_initialization(dir);
+        }
+        Ok(Some(result))
     })
     .await
     .map_err(|error| error.to_string())?

@@ -6,14 +6,17 @@ if (process.platform !== 'win32') {
 }
 
 const repoRoot = path.resolve(__dirname, '..');
-const targetExe = path.join(repoRoot, 'target', 'debug', 'cockpit_tools.exe');
-const escapedTarget = targetExe.replace(/'/g, "''").toLowerCase();
+const targetNames = ['cockpit-tools.exe', 'cockpit_tools.exe'];
+const targetExes = targetNames.map((name) =>
+  path.resolve(repoRoot, process.env.CARGO_TARGET_DIR || 'target', 'debug', name).replace(/'/g, "''").toLowerCase()
+);
+const processFilter = targetNames.map((name) => `Name = '${name}'`).join(' OR ');
 
 const script = `
 $ErrorActionPreference = 'Stop'
-$target = '${escapedTarget}'
-$processes = Get-CimInstance Win32_Process -Filter "Name = 'cockpit_tools.exe'" |
-  Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.ToLowerInvariant() -eq $target) }
+$targets = @(${targetExes.map((target) => `'${target}'`).join(', ')})
+$processes = Get-CimInstance Win32_Process -Filter "${processFilter}" |
+  Where-Object { $_.ExecutablePath -and ($targets -contains $_.ExecutablePath.ToLowerInvariant()) }
 foreach ($process in $processes) {
   Stop-Process -Id $process.ProcessId -Force
   Write-Output ("Stopped stale Cockpit Tools debug process PID " + $process.ProcessId)
@@ -24,6 +27,7 @@ const result = spawnSync(
   'powershell.exe',
   ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
   {
+    windowsHide: true,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { moveMenuFocus } from '../../utils/menuKeyboard';
+import { containsWithScrollbar } from '../../utils/scrollbarContainment';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Laptop, Server, Settings2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +24,11 @@ export function RemoteEnvironmentSwitcher({ showLabel }: RemoteEnvironmentSwitch
   const setManageModalOpen = useRemoteEnvironmentStore((s) => s.setManageModalOpen);
 
   const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const closeMenu = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 72, left: 72 });
@@ -43,18 +50,22 @@ export function RemoteEnvironmentSwitcher({ showLabel }: RemoteEnvironmentSwitch
       });
     };
     updatePosition();
+    popoverRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (
         triggerRef.current?.contains(target) ||
-        popoverRef.current?.contains(target)
+        containsWithScrollbar(popoverRef.current, target)
       ) {
         return;
       }
       setOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        closeMenu();
+      }
     };
     window.addEventListener('resize', updatePosition);
     document.addEventListener('mousedown', handlePointerDown);
@@ -82,6 +93,15 @@ export function RemoteEnvironmentSwitcher({ showLabel }: RemoteEnvironmentSwitch
         ref={triggerRef}
         type="button"
         className={`remote-env-switcher-btn${isRemote ? ' is-remote' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
         onClick={() => setOpen((prev) => !prev)}
         title={
           isRemote
@@ -102,18 +122,26 @@ export function RemoteEnvironmentSwitcher({ showLabel }: RemoteEnvironmentSwitch
             ref={popoverRef}
             className="remote-env-popover"
             style={{ top: `${pos.top}px`, left: `${pos.left}px` }}
+            id={menuId}
             role="menu"
+            aria-label={t('remoteEnv.environmentMenuTitle')}
+            onKeyDown={event => {
+              if (event.key === 'Tab') closeMenu();
+              else moveMenuFocus(event, 'button:not(:disabled)');
+            }}
           >
-            <div className="side-nav-more-title">
+            <div className="remote-env-menu-title">
               {t('remoteEnv.environmentMenuTitle', '切换管理环境')}
             </div>
             <div className="remote-env-popover-list">
               <button
                 type="button"
+                role="menuitemradio"
+                aria-checked={!isRemote}
                 className={`remote-env-popover-item${!isRemote ? ' active' : ''}`}
                 onClick={() => {
                   setActiveEnvironmentId(LOCAL_ENVIRONMENT_ID);
-                  setOpen(false);
+                  closeMenu();
                 }}
               >
                 <Laptop size={15} />
@@ -133,17 +161,19 @@ export function RemoteEnvironmentSwitcher({ showLabel }: RemoteEnvironmentSwitch
                 return (
                   <button
                     key={env.id}
+                    role="menuitemradio"
+                    aria-checked={selected}
                     type="button"
                     className={`remote-env-popover-item is-remote${selected ? ' active' : ''}`}
                     onClick={() => {
                       setActiveEnvironmentId(env.id);
-                      setOpen(false);
+                      closeMenu();
                     }}
                   >
                     <Server size={15} />
                     <span className="remote-env-popover-item-meta">
-                      <span className="remote-env-popover-item-name">{env.name}</span>
-                      <span className="remote-env-popover-item-sub">
+                      <span className="remote-env-popover-item-name" title={env.name}>{env.name}</span>
+                      <span className="remote-env-popover-item-sub" title={formatRemoteConnectionLabel(env.connection)}>
                         {formatRemoteConnectionLabel(env.connection)}
                       </span>
                     </span>
@@ -158,8 +188,9 @@ export function RemoteEnvironmentSwitcher({ showLabel }: RemoteEnvironmentSwitch
             <button
               type="button"
               className="remote-env-popover-manage"
+              role="menuitem"
               onClick={() => {
-                setOpen(false);
+                closeMenu();
                 setManageModalOpen(true);
               }}
             >

@@ -13,6 +13,17 @@ function isTraditionalChineseLanguage(normalizedLanguage: string): boolean {
   );
 }
 
+/** 万/亿 单位按界面语言选字：简体 万/亿，繁体 萬/億，日文 万/億；其他语言返回 null，改用 K/M/B。 */
+export function resolveMyriadUnits(
+  language: string,
+): { tenThousand: string; hundredMillion: string } | null {
+  const normalizedLang = normalizeLanguageTag(language);
+  if (isTraditionalChineseLanguage(normalizedLang)) return { tenThousand: "萬", hundredMillion: "億" };
+  if (normalizedLang.startsWith("zh")) return { tenThousand: "万", hundredMillion: "亿" };
+  if (normalizedLang.startsWith("ja")) return { tenThousand: "万", hundredMillion: "億" };
+  return null;
+}
+
 export function formatSessionUsageCount(value: number): string {
   return Math.max(0, value || 0).toLocaleString();
 }
@@ -24,16 +35,11 @@ export function formatSessionUsageTokensShort(
 ): string {
   if (!Number.isFinite(value) || value <= 0) return "0";
   const decimals = compactDecimals;
-  const normalizedLang = normalizeLanguageTag(lang);
-  if (isTraditionalChineseLanguage(normalizedLang)) {
-    if (value >= 1e8) return `${(value / 1e8).toFixed(2)} 億`;
-    if (value >= 1e4) return `${(value / 1e4).toFixed(decimals)} 萬`;
-    return value.toLocaleString("zh-TW");
-  }
-  if (normalizedLang.startsWith("zh") || normalizedLang.startsWith("ja")) {
-    if (value >= 1e8) return `${(value / 1e8).toFixed(2)} 亿`;
-    if (value >= 1e4) return `${(value / 1e4).toFixed(decimals)} 万`;
-    return value.toLocaleString();
+  const units = resolveMyriadUnits(lang);
+  if (units) {
+    if (value >= 1e8) return `${(value / 1e8).toFixed(2)} ${units.hundredMillion}`;
+    if (value >= 1e4) return `${(value / 1e4).toFixed(decimals)} ${units.tenThousand}`;
+    return value.toLocaleString(units.tenThousand === "萬" ? "zh-TW" : undefined);
   }
   if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
   if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;

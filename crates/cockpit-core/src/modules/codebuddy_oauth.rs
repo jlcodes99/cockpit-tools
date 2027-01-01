@@ -239,8 +239,8 @@ pub async fn start_login() -> Result<CodebuddyOAuthStartResponse, String> {
     }
 
     logger::log_info(&format!(
-        "[CodeBuddy OAuth] 登录已启动: login_id={}, state={}",
-        login_id, state
+        "[CodeBuddy OAuth] 登录已启动: login_id={}",
+        login_id
     ));
 
     Ok(CodebuddyOAuthStartResponse {

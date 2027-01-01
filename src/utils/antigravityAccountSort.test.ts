@@ -83,3 +83,32 @@ test('the same account objects are ranked afresh after a local quota reset', (t)
   t.mock.timers.tick(1000);
   assert.deepEqual(sorted(), ['0', '1']);
 });
+
+test('weekly reset order uses the next displayed weekly window and keeps unknown times last', (t) => {
+  const now = Date.UTC(2026, 0, 1);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+  const accounts = [
+    { id: 'unknown' },
+    { id: 'later', quota: { models: [
+      { name: 'gemini-5h', reset_time: at(1) },
+      { name: 'gemini-weekly', reset_time: at(50) },
+    ] } },
+    { id: 'first', quota: { models: [
+      { name: 'claude:weekly', reset_time: at(90) },
+      { name: 'carbon:weekly', reset_time: at(20) },
+    ] } },
+    { id: 'expired', quota: { models: [{ name: '3p-weekly', reset_time: at(-10) }] } },
+    { id: 'summary', quota: { models: [], quota_summary_groups: [
+      { id: 'gemini', windows: [{ id: 'gemini-weekly', period: 'weekly', reset_time: at(30) }] },
+    ] } },
+    { id: 'invalid', quota: { models: [{ name: 'gemini-weekly', reset_time: 'invalid' }] } },
+  ] as Account[];
+  const order = (sortDirection: 'asc' | 'desc') => accounts.slice().sort(createAntigravityAccountComparator({
+    sortBy: 'weekly_reset', sortDirection, displayGroups: [],
+  })).map(({ id }) => id);
+  assert.deepEqual(order('asc'), ['first', 'summary', 'later', 'unknown', 'expired', 'invalid']);
+  assert.deepEqual(order('desc'), ['later', 'summary', 'first', 'unknown', 'expired', 'invalid']);
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(order('asc'), ['summary', 'later', 'first', 'unknown', 'expired', 'invalid']);
+});

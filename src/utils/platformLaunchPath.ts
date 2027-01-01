@@ -6,7 +6,7 @@ export const PLATFORM_LAUNCH_PATHS = {
   antigravity: { label: 'Antigravity IDE', guide: 'https://antigravity.google/docs/install?tab=ide' },
   antigravity_cli: { label: 'Antigravity CLI (agy)', guide: 'https://antigravity.google/download#antigravity-cli' },
   codebuddy: { label: 'CodeBuddy', guide: 'https://www.codebuddy.ai/docs/ide/Getting-Started/Installation' },
-  codebuddy_cn: { label: 'CodeBuddy CN', guide: 'https://www.codebuddy.cn/downloads/' },
+  codebuddy_cn: { label: 'WorkBuddy Code CN', guide: 'https://www.codebuddy.cn/downloads/' },
   codebuddy_cli: { label: 'CodeBuddy CLI', guide: 'https://www.codebuddy.cn/docs/cli/installation' },
   claude_cli: { label: 'Claude Code', guide: 'https://code.claude.com/docs/en/setup' },
   qoder_desktop: { label: 'Qoder Desktop', guide: 'https://qoder.com/download?product=qoder' },

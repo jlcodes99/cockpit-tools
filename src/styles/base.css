@@ -6,7 +6,9 @@
 /* Important limits in the first layer also override component-specific important styles. */
 @layer simplified-visuals;
 
-:root {
+/* Palette samples in Settings opt in to the same defaults as the document. */
+:root,
+[data-theme-preview] {
   /* Typography */
   --font-sans: 'Inter', 'Segoe UI', sans-serif;
   /* Windows has neither JetBrains Mono nor SFMono-Regular by default, so without
@@ -258,11 +260,6 @@ html[data-theme="dark"] body {
     animation: none !important;
   }
 
-  html[data-reduced-motion="true"] .flying-rocket,
-  html[data-reduced-motion="true"] .side-nav-update-progress-ripple {
-    display: none !important;
-  }
-
   /* Disable transitions, filters and shadows across the interface. */
   html[data-reduced-motion="true"],
   html[data-reduced-motion="true"]::before,
@@ -321,7 +318,8 @@ html[data-theme="dark"] body {
 }
 
 /* Optional OLED palette; independent of the existing theme packs. */
-html[data-theme-color="oled"] {
+html[data-theme-color="oled"],
+[data-theme-preview][data-theme-color="oled"] {
   --bg-primary: #fff;
   --bg-secondary: #fff;
   --bg-tertiary: #f5f5f5;
@@ -333,7 +331,8 @@ html[data-theme-color="oled"] {
   --border: rgba(0, 0, 0, 0.2);
   --border-light: rgba(0, 0, 0, 0.1);
 }
-html[data-theme-color="oled"][data-theme="dark"] {
+html[data-theme-color="oled"][data-theme="dark"],
+[data-theme-preview][data-theme-color="oled"][data-theme="dark"] {
   --bg-primary: #000;
   --bg-secondary: #000;
   --bg-tertiary: #111;

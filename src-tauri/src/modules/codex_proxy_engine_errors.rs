@@ -1,8 +1,8 @@
 //! Reduce bounded engine stderr to fixed codes; raw lines are never logged or persisted.
 use regex::Regex;
 use std::sync::{
-    atomic::{AtomicU8, Ordering},
-    Arc, LazyLock, Mutex, Weak,
+    atomic::{AtomicBool, AtomicU8, Ordering},
+    Arc, LazyLock, Mutex, OnceLock, Weak,
 };
 use tokio::{io::AsyncReadExt, process::Child};
 
@@ -95,7 +95,26 @@ pub fn code(value: u8) -> Option<&'static str> {
 }
 fn transport_code(line: &[u8]) -> Option<&'static str> {
     let s = String::from_utf8_lossy(line).to_ascii_lowercase();
-    if s.contains("connection reset") {
+    // Keep the failure category, never paths, addresses or configuration contents.
+    // These details are diagnostic only. They do not participate in readiness checks.
+    if s.contains("address already in use")
+        || s.contains("only one usage of each socket address")
+        || s.contains("wsaeaddrinuse")
+        || s.contains("os error 10048")
+    {
+        Some("address_in_use")
+    } else if s.contains("forbidden by its access permissions")
+        || s.contains("wsaeacces")
+        || s.contains("os error 10013")
+    {
+        Some("socket_access_denied")
+    } else if s.contains("permission denied") || s.contains("access is denied") {
+        Some("access_denied")
+    } else if s.contains("no such file or directory")
+        || s.contains("cannot find the file specified")
+    {
+        Some("file_missing")
+    } else if s.contains("connection reset") {
         Some("connection_reset")
     } else if s.contains("broken pipe") {
         Some("broken_pipe")
@@ -105,8 +124,9 @@ fn transport_code(line: &[u8]) -> Option<&'static str> {
         Some("timeout")
     } else {
         code(classify(line)).or_else(|| {
-            if s.contains("level=warning") || s.contains("level=error") || s.contains("level=fatal")
-            {
+            if s.contains("level=fatal") || s.starts_with("fatal:") || s.starts_with("panic:") {
+                Some("engine_fatal")
+            } else if s.contains("level=warning") || s.contains("level=error") {
                 Some("unclassified_engine_warning")
             } else {
                 None
@@ -137,25 +157,61 @@ fn record(line: &[u8], status: &AtomicU8, tunnel_id: uuid::Uuid, source: &'stati
     }
 }
 
-pub fn read(
-    stderr: impl tokio::io::AsyncRead + Unpin + Send + 'static,
-    status: Arc<AtomicU8>,
-    tunnel_id: uuid::Uuid,
-    source: &'static str,
-    process: Option<Weak<Mutex<Child>>>,
-) -> tokio::task::JoinHandle<()> {
-    read_with_providers(stderr, status, tunnel_id, source, process, None)
+// Both pipes end on termination. Record one exit for this child, and keep
+// the first stop request separate from the later lease drop.
+pub(crate) struct ProcessTrace {
+    id: uuid::Uuid,
+    started: std::time::Instant,
+    stop: OnceLock<&'static str>,
+    exit_reported: AtomicBool,
+}
+
+impl ProcessTrace {
+    pub(crate) fn new(id: uuid::Uuid) -> Self {
+        Self {
+            id,
+            started: std::time::Instant::now(),
+            stop: OnceLock::new(),
+            exit_reported: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn stopping(&self, child: &Mutex<Child>, reason: &'static str) {
+        if self.stop.set(reason).is_err() {
+            return;
+        }
+        let state = match child.try_lock().ok().map(|mut c| c.try_wait()) {
+            Some(Ok(Some(status))) => format!("already_exited({status})"),
+            Some(Ok(None)) => "running".to_owned(),
+            _ => "unknown".to_owned(),
+        };
+        super::logger::log_info(&format!(
+            "[ProxyEngine] stop_requested: tunnel_id={}, reason={reason}, elapsed_ms={}, before_stop={state}",
+            self.id, self.started.elapsed().as_millis()
+        ));
+    }
+
+    fn exit_message(&self, source: &str, status: std::process::ExitStatus) -> Option<String> {
+        if self.exit_reported.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        Some(format!(
+            "[ProxyEngine] process_exit: tunnel_id={}, source={source}, exit_status={status}, elapsed_ms={}, stop_requested={}",
+            self.id, self.started.elapsed().as_millis(), self.stop.get().copied().unwrap_or("none")
+        ))
+    }
 }
 
 pub(crate) fn read_with_providers(
     mut stderr: impl tokio::io::AsyncRead + Unpin + Send + 'static,
     status: Arc<AtomicU8>,
-    tunnel_id: uuid::Uuid,
+    trace: Arc<ProcessTrace>,
     source: &'static str,
-    process: Option<Weak<Mutex<Child>>>,
+    process: Weak<Mutex<Child>>,
     providers: Option<Arc<ProviderProgress>>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        let tunnel_id = trace.id;
         let mut buffer = [0u8; 512];
         let mut line = Vec::with_capacity(4096);
         let mut overflow = false;
@@ -178,7 +234,7 @@ pub(crate) fn read_with_providers(
                     record(&line, &status, tunnel_id, source);
                 }
                 super::logger::log_info(&format!("[ProxyEngine] log_reader_end: tunnel_id={tunnel_id}, source={source}, outcome=eof"));
-                observe_process_exit(process.as_ref(), tunnel_id, source).await;
+                observe_process_exit(&process, &trace, source).await;
                 break;
             }
             for byte in &buffer[..n] {
@@ -205,22 +261,24 @@ pub(crate) fn read_with_providers(
 }
 // EOF on a pipe may precede process reaping briefly. No standing poller or strong lease.
 async fn observe_process_exit(
-    process: Option<&Weak<Mutex<Child>>>,
-    id: uuid::Uuid,
+    process: &Weak<Mutex<Child>>,
+    trace: &ProcessTrace,
     source: &'static str,
 ) {
-    let Some(process) = process else {
-        return;
-    };
+    let id = trace.id;
     for _ in 0..10 {
         let state = process.upgrade().and_then(|child| {
             let mut child = child.try_lock().ok()?;
             child.try_wait().ok().flatten()
         });
         if let Some(status) = state {
-            super::logger::log_warn(&format!(
-                "[ProxyEngine] process_exit: tunnel_id={id}, source={source}, exit_status={status}"
-            ));
+            if let Some(message) = trace.exit_message(source, status) {
+                if trace.stop.get().is_some() {
+                    super::logger::log_info(&message);
+                } else {
+                    super::logger::log_warn(&message);
+                }
+            }
             return;
         }
         if process.strong_count() == 0 {
@@ -231,4 +289,40 @@ async fn observe_process_exit(
     super::logger::log_info(&format!(
         "[ProxyEngine] process_exit_unconfirmed: tunnel_id={id}, source={source}"
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_diagnostics_classify_without_exposing_input_or_changing_engine_status() {
+        for (line, expected) in [
+            ("listen tcp secret:123: bind: address already in use", "address_in_use"),
+            ("listen udp secret:123: An attempt was made to access a socket in a way forbidden by its access permissions.", "socket_access_denied"),
+            ("open secret: Access is denied.", "access_denied"),
+            ("open secret: The system cannot find the file specified.", "file_missing"),
+            ("level=fatal msg=secret", "engine_fatal"),
+        ] {
+            assert_eq!(transport_code(line.as_bytes()), Some(expected));
+            assert_eq!(classify(line.as_bytes()), 0);
+        }
+        assert_eq!(transport_code(b"level=info msg=secret"), None);
+    }
+
+    #[test]
+    fn exit_reports_are_per_process_and_preserve_the_first_stop_reason() {
+        let first = ProcessTrace::new(uuid::Uuid::new_v4());
+        let second = ProcessTrace::new(uuid::Uuid::new_v4());
+        first.stop.set("explicit_stop").unwrap();
+        assert!(first.stop.set("lease_drop").is_err());
+        let exit = std::process::ExitStatus::default();
+        let first_line = first.exit_message("stdout", exit).unwrap();
+        assert!(first_line.contains("stop_requested=explicit_stop"));
+        assert!(first_line.contains("elapsed_ms="));
+        assert!(first.exit_message("stderr", exit).is_none());
+        let second_line = second.exit_message("stderr", exit).unwrap();
+        assert!(second_line.contains("stop_requested=none"));
+        assert!(!second_line.contains(&first.id.to_string()));
+    }
 }

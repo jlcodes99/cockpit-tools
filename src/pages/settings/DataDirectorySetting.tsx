@@ -50,7 +50,7 @@ export function DataDirectorySetting() {
   return (
     <div className="settings-row settings-data-directory">
       <div className="row-label">
-        <div className="row-title">{t('settings.general.dataDir')}</div>
+        <div className="row-title" data-workspace-field="settings.general.dataDir">{t('settings.general.dataDir')}</div>
         <div className="row-desc">{t('settings.general.dataDirDesc')}</div>
         {settings?.currentPath && <code className="row-desc">{settings.currentPath}</code>}
         {settings?.environmentOverride && <div className="row-desc" role="status">

@@ -187,9 +187,9 @@ function resolveSourceDmgPath(version, options) {
     return custom;
   }
 
+  const targetDir = process.env.CARGO_TARGET_DIR || 'target';
   const defaultPath = path.resolve(
-    'src-tauri',
-    'target',
+    targetDir,
     DEFAULT_TARGET,
     'release',
     'bundle',

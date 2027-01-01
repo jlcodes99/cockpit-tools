@@ -1,5 +1,6 @@
+import { DialogSurface } from './DialogFrame';
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, Copy, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { CircleAlert, Clock3, Copy, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import type { CodexAccount } from "../types/codex";
@@ -36,6 +37,7 @@ interface CodexAccountPoolHealthModalProps {
   accountIds: string[];
   accounts: CodexAccount[];
   unconfirmedAccountIds?: ReadonlySet<string>;
+  unconfirmedCount: number;
   accountHealth: CodexLocalAccessAccountHealth[];
   accountPoolHealth: CodexLocalAccessAccountPoolHealth[];
   /** 手动恢复后仍在抑制窗口内的账号，暂时不显示这些账号的异常行。 */
@@ -66,6 +68,7 @@ interface HealthIssue {
   planClass: string | null;
   quotaItems: Array<{ key: string; label: string; valueText: string; quotaClass: string }>;
   kind: HealthIssueKind;
+  cliBound?: boolean;
   health: CodexLocalAccessAccountHealth | null;
 }
 
@@ -75,6 +78,10 @@ function resolveIssueDisplayName(
   accountId: string,
   apiKeyLabel: string,
 ): string {
+  // ACP rows use the API-key storage shape, but represent individual platform accounts.
+  if (account && isCodexApiServiceAcpMember(account.id) && account.email?.trim()) {
+    return account.account_name?.trim() || account.email.trim();
+  }
   return resolveCodexHealthIssueDisplayName(
     account?.account_name,
     account?.email,
@@ -190,6 +197,7 @@ export function CodexAccountPoolHealthModal({
   accountIds,
   accounts,
   unconfirmedAccountIds,
+  unconfirmedCount,
   accountHealth,
   accountPoolHealth,
   recoverySuppressedAccountIds,
@@ -275,6 +283,7 @@ export function CodexAccountPoolHealthModal({
             quotaClass: item.quotaClass,
           })),
         kind,
+        cliBound: account?.service_source_cli_bound,
         health,
       }];
     });
@@ -334,6 +343,15 @@ export function CodexAccountPoolHealthModal({
         "codex.localAccess.accountPoolHealth.dialog.missingDetail",
         "账号已不在当前账号列表中",
       );
+    }
+    if (issue.cliBound === false && issue.kind === "unavailable") {
+      return t("codex.apiService.workbuddyCli.notBound");
+    }
+    if (issue.cliBound && issue.kind === "auth") {
+      return "WorkBuddy CLI · " + t("codex.apiService.workbuddyCli.authRequired");
+    }
+    if (issue.cliBound && issue.kind === "cooldown" && !issue.health?.cooldowns.length) {
+      return t("codex.localAccess.accountPoolHealth.dialog.quotaDetail");
     }
     if (issue.kind === "cooldown" && issue.health) {
       if (hasQuotaCooldown(issue.health)) {
@@ -408,6 +426,7 @@ export function CodexAccountPoolHealthModal({
     poolMemberStatuses.some((members) =>
       members.some((member) => !suppressedAccountIds.has(member.accountId.trim())),
     );
+  const pendingOnly = !hasVisibleIssues && unconfirmedCount > 0;
   const recoverableAccountIds = visibleAccountIssues
     .filter(
       (issue) =>
@@ -529,7 +548,7 @@ export function CodexAccountPoolHealthModal({
 
   return (
     <div className="modal-overlay codex-account-pool-health-overlay">
-      <div
+      <DialogSurface onDismiss={handleClose}
         className="modal codex-account-pool-health-modal"
         role="dialog"
         aria-modal="true"
@@ -538,20 +557,19 @@ export function CodexAccountPoolHealthModal({
         <div className="modal-header codex-account-pool-health-header">
           <div>
             <div className="codex-account-pool-health-title-row">
-              <CircleAlert size={18} />
+              {pendingOnly
+                ? <Clock3 size={18} className="codex-account-pool-health-pending" />
+                : <CircleAlert size={18} />}
               <h3 id="codex-account-pool-health-title">
-                {t(
-                  "codex.localAccess.accountPoolHealth.dialog.title",
-                  "账号状态",
-                )}
+                {pendingOnly
+                  ? t("codex.localAccess.accountPoolHealth.title")
+                  : t("codex.localAccess.accountPoolHealth.dialog.title")}
               </h3>
             </div>
-            <p>
-              {t(
-                "codex.localAccess.accountPoolHealth.dialog.description",
-                "显示账号池与账号异常；只有明确归属账号的故障才提供相应操作。",
-              )}
-            </p>
+            {!pendingOnly && <p>{t("codex.localAccess.accountPoolHealth.dialog.description")}</p>}
+            {unconfirmedCount > 0 && (
+              <p>{t("codex.localAccess.accountPoolHealth.dialog.unconfirmedDetail", { count: unconfirmedCount })}</p>
+            )}
           </div>
           <button
             type="button"
@@ -580,12 +598,13 @@ export function CodexAccountPoolHealthModal({
           )}
           {!hasVisibleIssues ? (
             <div className="codex-account-pool-health-empty">
-              <ShieldCheck size={24} />
+              {pendingOnly
+                ? <Clock3 size={24} className="codex-account-pool-health-pending" />
+                : <ShieldCheck size={24} />}
               <span>
-                {t(
-                  "codex.localAccess.accountPoolHealth.dialog.noIssues",
-                  "当前没有待展示的异常",
-                )}
+                {pendingOnly
+                  ? t("codex.localAccess.accountPoolHealth.unconfirmed", { count: unconfirmedCount })
+                  : t("codex.localAccess.accountPoolHealth.dialog.noIssues")}
               </span>
             </div>
           ) : (
@@ -924,7 +943,7 @@ export function CodexAccountPoolHealthModal({
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

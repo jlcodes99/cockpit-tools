@@ -11,15 +11,16 @@ fn native_account_routing_rule<'a>(
         .find(|rule| rule.account_id == account.id)
 }
 
-fn native_account_rank(
+fn native_account_rank_with_quota(
     account: &CodexAccount,
     collection: &CodexLocalAccessCollection,
     key: Option<&CodexLocalAccessApiKey>,
     now: i64,
+    quota: Option<i32>,
 ) -> NativeAccountRank {
     native_member_rank(&account.id, collection, key, NativeMemberMetrics {
         plan: resolve_plan_rank(account),
-        quota: resolve_remaining_quota(account),
+        quota,
         expiry: resolve_subscription_expiry_ms(account),
         reset: resolve_five_hour_reset_at(account, now),
         weekly_reset: resolve_weekly_reset_at(account, now),
@@ -97,7 +98,45 @@ fn native_sort_accounts_scoped(
 ) {
     let instant = chrono::Utc::now();
     let now = instant.timestamp();
-    let rank = |account: &CodexAccount| native_account_rank(account, collection, key, now);
+    let now_ms = instant.timestamp_millis();
+    let effective_quotas = snapshot_effective_account_quotas(accounts, now, now_ms);
+    native_sort_accounts_scoped_with_quotas(
+        host,
+        accounts,
+        collection,
+        key,
+        namespace,
+        &effective_quotas,
+        now,
+        now_ms,
+    );
+}
+
+fn native_sort_accounts_scoped_with_quotas(
+    host: &NativeHostBridge,
+    accounts: &mut [CodexAccount],
+    collection: &CodexLocalAccessCollection,
+    key: Option<&CodexLocalAccessApiKey>,
+    namespace: &str,
+    effective_quotas: &HashMap<String, EffectiveAccountQuota>,
+    now: i64,
+    now_ms: i64,
+) -> HashMap<String, NativeAccountRank> {
+    // Capture every account's rank once from the immutable quota snapshot so
+    // concurrent header observations cannot mutate sort keys mid-comparison.
+    let ranks: HashMap<String, NativeAccountRank> = accounts
+        .iter()
+        .map(|account| {
+            let quota = effective_quotas
+                .get(&account.id)
+                .and_then(EffectiveAccountQuota::remaining_percent_i32);
+            (
+                account.id.clone(),
+                native_account_rank_with_quota(account, collection, key, now, quota),
+            )
+        })
+        .collect();
+    let rank = |account: &CodexAccount| ranks[&account.id];
     native_sort_ranked_with_ties(
         host,
         accounts,
@@ -106,7 +145,6 @@ fn native_sort_accounts_scoped(
         |account| &account.id,
         rank,
         |sorted, head, turns| {
-            let now_ms = instant.timestamp_millis();
             native_auto_expiry_ties(sorted, head, turns, |account| {
                 let plan = normalize_plan_key(account.plan_type.as_deref());
                 let rank = rank(account);
@@ -123,6 +161,7 @@ fn native_sort_accounts_scoped(
             })
         },
     );
+    ranks
 }
 
 // Only permute the slots of an exact (automatic rank, normalized plan) tie.
@@ -291,9 +330,27 @@ fn native_sort_ranked_with_ties<T>(
     accounts[..end].rotate_left(start);
 }
 
+enum RoutingCursorWrite {
+    Advance,
+    SeedIfEmpty,
+}
+
 fn native_commit_routing_cursor(host: &NativeHostBridge, namespace: &str, account: &str) {
+    native_write_routing_cursor(host, namespace, account, RoutingCursorWrite::Advance);
+}
+
+fn native_write_routing_cursor(
+    host: &NativeHostBridge,
+    namespace: &str,
+    account: &str,
+    policy: RoutingCursorWrite,
+) {
     if let Ok(mut cursors) = host.routing_cursors.lock() {
-        if !cursors.contains_key(namespace) && cursors.len() >= NATIVE_ROUTING_CURSOR_LIMIT {
+        let exists = cursors.contains_key(namespace);
+        if exists && matches!(policy, RoutingCursorWrite::SeedIfEmpty) {
+            return;
+        }
+        if !exists && cursors.len() >= NATIVE_ROUTING_CURSOR_LIMIT {
             // This is disposable rotation state, not durable continuity history.
             if let Some(key) = cursors.keys().next().cloned() {
                 cursors.remove(&key);
@@ -602,6 +659,45 @@ mod auto_expiry_tests {
             .unwrap()
         });
         account
+    }
+
+    #[test]
+    fn business_pro_lite_priority_follows_the_active_plan() {
+        let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+            "enabled": true, "port": 0, "apiKey": "fixture",
+            "routingStrategy": "plan_high_first", "accountIds": ["a", "b", "c"],
+            "createdAt": 1, "updatedAt": 1
+        }))
+        .unwrap();
+        let host = NativeHostBridge::default();
+        let first = |input: &[CodexAccount]| {
+            let mut sorted = input.to_vec();
+            native_sort_accounts_scoped(&host, &mut sorted, &collection, None, "plan-change");
+            sorted[0].id.clone()
+        };
+        let mut accounts = [
+            oauth_account("a", "self_serve_business_prolite", 7, Some(15)),
+            oauth_account("b", "chatgptteamplan", 7, Some(90)),
+            oauth_account("c", "team", 7, Some(80)),
+        ];
+        assert_eq!(first(&accounts), "a");
+
+        // 只交换套餐，保持账号顺序和各自的剩余额度不变。
+        accounts[0].plan_type = Some("team".into());
+        accounts[2].plan_type = Some("self_serve_business_prolite".into());
+        assert_eq!(first(&accounts), "c");
+        accounts[2] = oauth_account("c", "self_serve_business_prolite", -1, Some(80));
+        assert_eq!(first(&accounts), "b");
+    }
+
+    #[test]
+    fn business_pro_lite_rank_does_not_promote_other_business_plans() {
+        let rank = |plan| resolve_plan_rank(&oauth_account("test", plan, 7, None)).unwrap();
+        let premium = rank("self_serve_business_prolite");
+        assert!(premium > rank("team"));
+        assert!(premium < rank("prolite"));
+        assert_eq!(rank("business"), rank("team"));
+        assert_eq!(rank("self_serve_business_usage_based"), rank("team"));
     }
 
     #[test]

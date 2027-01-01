@@ -158,6 +158,8 @@ export interface FingerprintArtifact {
 
 export interface FingerprintDataStatus {
   ready: boolean;
+  calibrated: boolean;
+  supportedModels: string[];
   detectorSha256?: string;
   builtAt?: string;
   modelCount?: number;

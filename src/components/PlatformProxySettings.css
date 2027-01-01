@@ -91,3 +91,28 @@
 .platform-proxy-general .platform-proxy-form {
   width: min(100%, 36rem);
 }
+
+/* Align the mode and save controls with the other rows of the platform panel. */
+@container workspace-body (min-width: 708px) {
+  .settings-row.platform-proxy-general:has(.platform-proxy-form) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .platform-proxy-general .platform-proxy-form { display: contents; }
+  .platform-proxy-general .row-title { align-self: end; }
+  .platform-proxy-general .platform-proxy-hint { grid-column: 1; align-self: start; }
+  .platform-proxy-general .platform-proxy-modes {
+    grid-column: 2; grid-row: 1/3; justify-self: end;
+    border-radius: var(--radius-sm);
+  }
+  .platform-proxy-general .platform-proxy-actions {
+    grid-column: 3; grid-row: 1/3; justify-content: flex-end;
+    max-width: 190px; flex-direction: column; align-items: end;
+  }
+  .platform-proxy-general .platform-proxy-field {
+    grid-column: 1/-1; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr);
+    align-items: center; gap: 6px 14px; margin-top: 6px;
+  }
+  .platform-proxy-general .platform-proxy-error { grid-column: 2; }
+  .platform-proxy-general .platform-proxy-modes .btn { min-height: 28px; padding: 4px 10px; font-size: 12px; }
+}

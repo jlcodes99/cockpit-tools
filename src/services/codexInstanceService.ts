@@ -1,3 +1,5 @@
+import { invalidatePreviewCache } from "./codexLaunchPreviewConfigService";
+export { getCodexInstanceQuickConfig } from "./codexLaunchPreviewConfigService";
 import { withCliLaunchPath } from '../utils/cliLaunchPath';
 import { invoke } from "@tauri-apps/api/core";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
@@ -57,12 +59,9 @@ export interface PendingCodexSwitch {
   modelRouting?: CodexInstanceModelRouting;
 }
 
-export type CodexMaintenanceAction = 'reset' | 'undo' | { websocket: { provider: string; enabled: boolean } };
-
 export async function startInstance(
   instanceId: string,
   options?: {
-    maintenance?: CodexMaintenanceAction;
     transferConflictingAccount?: boolean;
     skipFailedStep?: string;
     expectedSwitchBinding?: string;
@@ -77,7 +76,6 @@ export async function startInstance(
   try {
     const args = {
       instanceId,
-      ...(options?.maintenance && { maintenance: options.maintenance }),
       transferConflictingAccount:
         options?.transferConflictingAccount === true ? true : null,
       skipFailedStep: options?.skipFailedStep ?? null,
@@ -238,16 +236,6 @@ export async function updateInstance(payload: {
   );
 }
 
-export async function getCodexInstanceQuickConfig(
-  instanceId: string,
-  apiServicePreview = false,
-): Promise<CodexQuickConfig> {
-  return await invoke("codex_get_instance_quick_config", {
-    instanceId,
-    apiServicePreview,
-  });
-}
-
 export async function saveCodexInstanceContextManagement(
   instanceId: string,
   experimentalMode: boolean,
@@ -266,7 +254,7 @@ export async function saveCodexInstanceQuickConfig(
   experimentalModelCatalogModels?: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke("codex_save_instance_quick_config", {
+  const saved = await invoke<CodexQuickConfig>("codex_save_instance_quick_config", {
     instanceId,
     modelContextWindow: modelContextWindow ?? null,
     autoCompactTokenLimit: autoCompactTokenLimit ?? null,
@@ -275,6 +263,8 @@ export async function saveCodexInstanceQuickConfig(
     experimentalModelCatalogDefaultModelId:
       experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache(instanceId);
+  return saved;
 }
 
 export async function saveCodexInstanceModelCatalog(
@@ -283,13 +273,15 @@ export async function saveCodexInstanceModelCatalog(
   experimentalModelCatalogModels: CodexExperimentalModelDefinition[],
   experimentalModelCatalogDefaultModelId?: string | null,
 ): Promise<CodexQuickConfig> {
-  return await invoke("codex_save_instance_model_catalog", {
+  const saved = await invoke<CodexQuickConfig>("codex_save_instance_model_catalog", {
     instanceId,
     experimentalModelCatalogEnabled,
     experimentalModelCatalogModels,
     experimentalModelCatalogDefaultModelId:
       experimentalModelCatalogDefaultModelId ?? null,
   });
+  invalidatePreviewCache(instanceId);
+  return saved;
 }
 
 export async function saveCodexInstanceConfiguration(payload: {
@@ -336,7 +328,9 @@ export async function saveCodexInstanceConfiguration(payload: {
   })) {
     if (value !== undefined) body[key] = value;
   }
-  return await invoke("codex_save_instance_configuration", body);
+  const saved = await invoke<{ instance: InstanceProfile; quickConfig: CodexQuickConfig }>("codex_save_instance_configuration", body);
+  invalidatePreviewCache(payload.instanceId);
+  return saved;
 }
 
 export async function openCodexInstanceConfigToml(
@@ -612,11 +606,14 @@ export type CodexSessionResumeTarget =
   | "recentActivity" | "lastCreated" | "previousDesktopSession" | "specific" | "allRunning";
 
 export interface CodexSessionResumeSettings {
+  onQuotaReset?: boolean;
   enabled: boolean;
   target: CodexSessionResumeTarget;
   waitSeconds: 25 | 60 | 120;
   threadId: string | null;
   prompt: string;
+  resumeAfterQuotaReset: boolean;
+  resumeAfterQuotaSwitch?: boolean;
 }
 
 export function getCodexSessionResumeSettings(instanceId: string) {
@@ -636,4 +633,10 @@ export async function openSessionRollout(
     instanceId: instanceId ?? null,
     sessionId,
   });
+}
+
+export function quotaResumeQueue(instanceId: string, cancel?: string) {
+  return invoke<{ thread: string; turn: string; time: number; reset: number | null }[]>(
+    "codex_quota_resume_queue", { instanceId, cancel },
+  );
 }

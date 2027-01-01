@@ -31,7 +31,7 @@ export const SilentUpdateToast: React.FC<SilentUpdateToastProps> = ({
           </button>
         </div>
       </div>
-      <button className="silent-update-toast-close" onClick={onDismiss}>
+      <button aria-label={t('common.close')} className="silent-update-toast-close" onClick={onDismiss}>
         <X size={14} />
       </button>
     </div>

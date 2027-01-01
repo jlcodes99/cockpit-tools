@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::{Mutex, OnceCell, RwLock};
+use tokio::sync::Mutex;
 
 const SOURCE: &str = "https://lm.ikale.io/data/";
 const TTL: i64 = 86_400_000;
@@ -35,6 +35,7 @@ struct Current {
 pub(super) struct Reference {
     pub detector: Arc<Detector>,
     pub sha: String,
+    bundle_sha: String,
     pub bank: Option<Arc<TokenizerBank>>,
 }
 #[derive(Default)]
@@ -43,11 +44,18 @@ struct State {
     error: Option<String>,
 }
 impl State {
-    fn status(&self) -> FingerprintDataStatus {
+    fn status(&self, models: &[String]) -> FingerprintDataStatus {
         let record = self.loaded.as_ref().map(|(c, _)| c);
+        let detector = self.loaded.as_ref().map(|(_, r)| r.detector.as_ref());
         let last = record.map(|c| c.last_checked_at);
         FingerprintDataStatus {
             ready: record.is_some(),
+            calibrated: detector.is_some_and(Detector::has_calibration),
+            supported_models: models
+                .iter()
+                .filter(|model| detector.is_some_and(|d| d.match_model(model).is_some()))
+                .cloned()
+                .collect(),
             detector_sha256: record.map(|c| c.detector_sha256.clone()),
             built_at: record.map(|c| c.built_at.clone()),
             model_count: record.map(|c| c.model_count),
@@ -61,7 +69,9 @@ impl State {
         }
     }
 }
-static STATE: OnceCell<RwLock<State>> = OnceCell::const_new();
+// Reuse decoded tables, never a previous readiness decision. A removed or damaged
+// file must invalidate the next preflight even if another batch owns a pinned Arc.
+static DECODED: Mutex<Option<(Current, Reference)>> = Mutex::const_new(None);
 static DOWNLOAD: Mutex<()> = Mutex::const_new(());
 fn root() -> Result<PathBuf, String> {
     Ok(crate::modules::account::get_data_dir()?
@@ -160,7 +170,7 @@ fn parse_bundle(bundle: &[u8]) -> Result<Parts, String> {
     }
     Parts::parse(&value["files"], BIN)
 }
-fn restore(dir: &Path) -> Result<State, String> {
+fn restore(dir: &Path, cached: Option<(Current, Reference)>) -> Result<State, String> {
     let file = dir.join("current.json");
     if !file.try_exists().map_err(io)? {
         return Ok(State::default());
@@ -177,7 +187,11 @@ fn restore(dir: &Path) -> Result<State, String> {
     if parse_bundle(&bundle)?.sha256.as_ref() != Some(&hash) || sha(&bin) != hash {
         return Err("Invalid cached detector checksum".into());
     }
-    let detector = Arc::new(Detector::from_bytes(&bundle, &bin).map_err(|e| e.to_string())?);
+    let bundle_sha = sha(&bundle);
+    let detector = match &cached {
+        Some((_, r)) if r.sha == hash && r.bundle_sha == bundle_sha => r.detector.clone(),
+        _ => Arc::new(Detector::from_bytes(&bundle, &bin).map_err(|e| e.to_string())?),
+    };
     if detector.built_at() != meta.built_at
         || detector.sample_count() != meta.sample_count
         || detector.model_count() != meta.model_count
@@ -197,6 +211,11 @@ fn restore(dir: &Path) -> Result<State, String> {
         if sha(&bytes) != *digest {
             return None;
         }
+        if let Some((c, r)) = &cached {
+            if c.tokenizer_sha256.as_ref() == Some(digest) && r.bank.is_some() {
+                return r.bank.clone();
+            }
+        }
         TokenizerBank::parse(&bytes).ok().map(Arc::new)
     });
     if bank.is_none() && meta.tokenizer_sha256.take().is_some() {
@@ -208,6 +227,7 @@ fn restore(dir: &Path) -> Result<State, String> {
             meta,
             Reference {
                 sha: hash,
+                bundle_sha,
                 detector,
                 bank,
             },
@@ -216,19 +236,19 @@ fn restore(dir: &Path) -> Result<State, String> {
     })
 }
 
-async fn state() -> Result<&'static RwLock<State>, String> {
-    STATE
-        .get_or_try_init(|| async {
-            let dir = root()?;
-            let loaded = tokio::task::spawn_blocking(move || restore(&dir))
-                .await
-                .map_err(|e| e.to_string())?;
-            Ok(RwLock::new(loaded.unwrap_or_else(|e| State {
-                loaded: None,
-                error: Some(e),
-            })))
-        })
+async fn verified_state() -> Result<State, String> {
+    let dir = root()?;
+    let mut decoded = DECODED.lock().await;
+    let cached = decoded.clone();
+    let state = tokio::task::spawn_blocking(move || restore(&dir, cached))
         .await
+        .map_err(|e| e.to_string())?
+        .unwrap_or_else(|e| State {
+            loaded: None,
+            error: Some(e),
+        });
+    *decoded = state.loaded.clone();
+    Ok(state)
 }
 async fn fetch(client: &reqwest::Client, name: &str, limit: usize) -> Result<Vec<u8>, String> {
     let mut response = client
@@ -294,6 +314,7 @@ fn install_detector(dir: &Path, bundle: &[u8], bin: &[u8]) -> Result<Reference, 
     Ok(Reference {
         detector,
         sha: hash,
+        bundle_sha: sha(bundle),
         bank: None,
     })
 }
@@ -365,46 +386,165 @@ async fn update(old: Option<(Current, Reference)>) -> Result<State, String> {
     })
 }
 
-pub async fn data_status() -> Result<FingerprintDataStatus, String> {
-    Ok(state().await?.read().await.status())
+pub async fn data_status(models: &[String]) -> Result<FingerprintDataStatus, String> {
+    Ok(verified_state().await?.status(models))
 }
-pub async fn data_refresh(force: bool) -> Result<FingerprintDataStatus, String> {
+pub async fn data_refresh(force: bool, models: &[String]) -> Result<FingerprintDataStatus, String> {
     let _guard = DOWNLOAD.lock().await;
-    let state = state().await?;
-    let status = state.read().await.status();
+    let state = verified_state().await?;
+    let status = state.status(models);
     if !force && !status.stale && status.tokenizer_ready {
         return Ok(status);
     }
-    let old = state.read().await.loaded.clone();
-    match update(old).await {
-        Ok(new) => *state.write().await = new,
-        Err(e) => state.write().await.error = Some(e),
+    match update(state.loaded).await {
+        Ok(new) => {
+            *DECODED.lock().await = new.loaded.clone();
+            Ok(new.status(models))
+        }
+        Err(e) => {
+            let mut fallback = verified_state().await?;
+            fallback.error = Some(e);
+            Ok(fallback.status(models))
+        }
     }
-    Ok(state.read().await.status())
 }
-pub(super) async fn pin(tokenizer: bool) -> Result<Reference, String> {
-    let cache = state().await.map_err(|_| UNAVAILABLE)?;
-    let status = cache.read().await.status();
+// User-initiated checks may download a missing reference, as before. Scheduled
+// checks only use an existing verified reference and never bootstrap a test.
+pub(super) async fn pin_for_manual(tokenizer: bool) -> Result<Reference, String> {
+    let status = data_status(&[]).await?;
     if !status.ready || (tokenizer && !status.tokenizer_ready) {
-        data_refresh(false).await.map_err(|_| UNAVAILABLE)?;
-    } else if status.stale {
+        data_refresh(false, &[]).await.map_err(|_| UNAVAILABLE)?;
+    }
+    pin(tokenizer).await
+}
+
+pub(super) async fn pin(tokenizer: bool) -> Result<Reference, String> {
+    let state = verified_state().await.map_err(|_| UNAVAILABLE)?;
+    let status = state.status(&[]);
+    if !status.ready || (tokenizer && !status.tokenizer_ready) {
+        return Err(UNAVAILABLE.into());
+    }
+    if status.stale {
         tokio::spawn(async {
-            let _ = data_refresh(false).await;
+            let _ = data_refresh(false, &[]).await;
         });
     }
-    cache
-        .read()
-        .await
+    state
         .loaded
-        .as_ref()
-        .map(|(_, r)| r.clone())
-        .filter(|r| !tokenizer || r.bank.is_some())
+        .map(|(_, r)| r)
         .ok_or_else(|| UNAVAILABLE.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn missing_or_corrupt_library_never_starts_a_fingerprint_attempt() {
+        use super::super::{fingerprint, monitor};
+        use crate::models::codex::{CodexAccount, CodexTokens};
+        use crate::modules::codex_local_access::isolated_owner_test_dir;
+        let Some(root) = isolated_owner_test_dir(concat!(
+            module_path!(),
+            "::missing_or_corrupt_library_never_starts_a_fingerprint_attempt"
+        )) else {
+            return;
+        };
+        let dir = root.join("cache/dubias");
+        fs::create_dir_all(&dir).unwrap();
+        let check_missing = || async {
+            let status = data_status(&["gpt-6.3-astra".into()]).await.unwrap();
+            assert!(!status.ready && !status.calibrated && status.supported_models.is_empty());
+            assert!(pin(false).await.is_err());
+            assert!(pin(true).await.is_err());
+            // The deliberately nonexistent ID would fail at account preparation
+            // if the guard ever let this round reach the transport.
+            let result = fingerprint::scheduled("no-login", "gpt-6.3-astra", "high", 75)
+                .await
+                .unwrap();
+            assert_eq!(result.verdict, "reference_unavailable");
+            assert!(result.probability.is_none());
+        };
+        check_missing().await;
+        assert!(!dir.join("current.json").exists());
+        atomic(&dir.join("current.json"), b"broken").unwrap();
+        check_missing().await;
+
+        // Optional offline fixture: just the public bundle and detector, no credentials.
+        let Some(input) = std::env::var_os("DUBIAS_TEST_DETECTOR") else {
+            return;
+        };
+        let input = PathBuf::from(input);
+        let bundle = read(&input.join("bundle.json"), MB).unwrap();
+        let bin = read(&input.join(BIN), 64 * MB).unwrap();
+        let data = install_detector(&dir, &bundle, &bin).unwrap();
+        let meta = Current {
+            detector_sha256: data.sha.clone(),
+            built_at: data.detector.built_at().into(),
+            model_count: data.detector.model_count(),
+            sample_count: data.detector.sample_count(),
+            last_checked_at: now(),
+            source_url: SOURCE.into(),
+            tokenizer_sha256: None,
+            tokenizer_class_count: None,
+        };
+        atomic(
+            &dir.join("current.json"),
+            &serde_json::to_vec(&meta).unwrap(),
+        )
+        .unwrap();
+        let supported = "gpt-6.3-astra";
+        let status = data_status(&[supported.into(), "unknown".into()])
+            .await
+            .unwrap();
+        assert!(status.ready && status.calibrated && !status.tokenizer_ready);
+        assert_eq!(status.supported_models, [supported]);
+        assert!(pin(false).await.is_ok() && pin(true).await.is_err());
+        let result = fingerprint::scheduled("no-login", "unknown", "high", 75)
+            .await
+            .unwrap();
+        assert_eq!(result.verdict, "unlisted");
+        let request = |model: &str, enabled: bool| {
+            serde_json::from_value::<monitor::Settings>(serde_json::json!({
+                "accountId":"fixture", "enabled":enabled, "model":model, "effort":"high",
+                "intervalMinutes":30, "options":{"mode":"both"}
+            }))
+            .unwrap()
+        };
+        crate::modules::codex_account::save_account(&CodexAccount::new(
+            "fixture".into(),
+            "isolated@example.invalid".into(),
+            CodexTokens {
+                access_token: "test-only".into(),
+                refresh_token: None,
+                id_token: "test-only".into(),
+            },
+        ))
+        .unwrap();
+        assert_eq!(
+            monitor::configure(request("unknown", true))
+                .await
+                .unwrap_err(),
+            "pelican.error.fingerprintModelUnavailable"
+        );
+        assert!(monitor::list().await.unwrap().is_empty());
+        monitor::configure(request(supported, true)).await.unwrap();
+        assert_eq!(monitor::list().await.unwrap().len(), 1);
+        let version = dir.join("versions").join(data.sha);
+        atomic(&version.join(BIN), b"damaged").unwrap();
+        check_missing().await;
+        assert_eq!(
+            monitor::configure(request(supported, true))
+                .await
+                .unwrap_err(),
+            "pelican.error.fingerprintDataUnavailable"
+        );
+        monitor::configure(request(supported, false)).await.unwrap();
+        atomic(&version.join(BIN), &bin).unwrap();
+        assert!(pin(false).await.is_ok());
+        fs::remove_file(dir.join("current.json")).unwrap();
+        check_missing().await;
+    }
     #[test]
     fn refuses_paths_and_bombs() {
         for part in [
@@ -468,7 +608,10 @@ mod tests {
         )
         .unwrap();
         assert!(install_detector(dst, &bundle, b"corrupt").is_err());
-        let status = restore(dst).unwrap().status();
-        assert!(status.ready && status.tokenizer_ready && !status.stale);
+        let status = restore(dst, None)
+            .unwrap()
+            .status(&["gpt-5.5".into(), "unknown".into()]);
+        assert!(status.ready && status.calibrated && status.tokenizer_ready && !status.stale);
+        assert_eq!(status.supported_models, ["gpt-5.5"]);
     }
 }

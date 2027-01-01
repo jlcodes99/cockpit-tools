@@ -136,6 +136,9 @@ fn grok_expires_ms(account: &GrokAccount) -> i64 {
 }
 
 fn build_xai_payload_from_grok(account: &GrokAccount) -> Result<serde_json::Value, String> {
+    if account.is_cursor_session() {
+        return Err(crate::modules::grok_account::cursor_session_help());
+    }
     if account.is_api_key_auth() {
         if account
             .api_base_url

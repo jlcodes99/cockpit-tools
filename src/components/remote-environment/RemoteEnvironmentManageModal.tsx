@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRightCircle,
@@ -11,7 +11,9 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useEscClose } from '../../hooks/useEscClose';
+import { useEscCloseTopmost } from '../../hooks/useEscClose';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
+import { scrollElementIntoView } from '../../utils/reducedMotion';
 import { useRemoteEnvironmentStore } from '../../stores/useRemoteEnvironmentStore';
 import {
   DEFAULT_REMOTE_AGENT_PATHS,
@@ -94,7 +96,7 @@ function draftFromForm(form: FormState): RemoteEnvironmentDraft {
       : {
           mode: 'direct' as const,
           host: form.host.trim(),
-          port: Number.parseInt(form.port, 10) || 22,
+          port: Number(form.port),
           username: form.username.trim(),
           auth:
             form.authKind === 'private_key_file'
@@ -121,6 +123,8 @@ export function RemoteEnvironmentManageModal() {
   const setOpen = useRemoteEnvironmentStore((s) => s.setManageModalOpen);
   const environments = useRemoteEnvironmentStore((s) => s.environments);
   const activeEnvironmentId = useRemoteEnvironmentStore((s) => s.activeEnvironmentId);
+  const loading = useRemoteEnvironmentStore((s) => s.loading);
+  const loadError = useRemoteEnvironmentStore((s) => s.error);
   const sshConfigHosts = useRemoteEnvironmentStore((s) => s.sshConfigHosts);
   const fetchEnvironments = useRemoteEnvironmentStore((s) => s.fetchEnvironments);
   const fetchSshConfigHosts = useRemoteEnvironmentStore((s) => s.fetchSshConfigHosts);
@@ -131,30 +135,63 @@ export function RemoteEnvironmentManageModal() {
 
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testingIds, setTestingIds] = useState(new Set<string>());
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
   const [scanningHosts, setScanningHosts] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
-  useEscClose(open, () => setOpen(false));
+  useModalFocusTrap(dialogRef, open);
+  useEscCloseTopmost(open, () => {
+    if (confirmId) setConfirmId(null);
+    else setOpen(false);
+  }, dialogRef);
+
+  useEffect(() => {
+    if (open && notice && noticeRef.current) {
+      scrollElementIntoView(noticeRef.current, { block: 'nearest' });
+    }
+  }, [notice, open]);
+
+  const showForm = (next: FormState) => {
+    setForm(next);
+    setNotice(null);
+    setConfirmId(null);
+    formRef.current?.querySelector('input')?.focus();
+  };
 
   useEffect(() => {
     if (!open) return;
     setNotice(null);
+    setConfirmId(null);
     void fetchEnvironments();
-    void fetchSshConfigHosts().catch(() => {});
+    let active = true;
+    void fetchSshConfigHosts().catch((err) => {
+      if (active) setNotice({ kind: 'error', text: String(err) });
+    });
+    return () => { active = false; };
   }, [open, fetchEnvironments, fetchSshConfigHosts]);
 
   if (!open || typeof document === 'undefined') {
     return null;
   }
 
+  const chooseConnection = (choice: Pick<FormState, 'mode'> | Pick<FormState, 'authKind'>) => {
+    setNotice(null);
+    setForm(current => ({ ...current, ...choice }));
+  };
+
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
     setNotice(null);
     try {
       await upsertEnvironment(draftFromForm(form));
-      setForm(emptyForm);
+      setForm(current => current === form ? emptyForm : current);
       setNotice({ kind: 'success', text: t('remoteEnv.saved', 'SSH 服务器配置已保存') });
     } catch (err) {
       setNotice({ kind: 'error', text: String(err) });
@@ -164,39 +201,48 @@ export function RemoteEnvironmentManageModal() {
   };
 
   const handleTest = async (envId: string) => {
-    setTestingId(envId);
+    setTestingIds(previous => new Set(previous).add(envId));
     setNotice(null);
     try {
       const result = await testConnection(envId);
       setNotice({
         kind: 'success',
-        text: `${t('remoteEnv.connectionOk', '连接成功')}: ${result.message}`,
+        text: result.os === 'Windows'
+          ? t('remoteEnv.windowsShell', { system: result.message })
+          : `${t('remoteEnv.connectionOk', '连接成功')}: ${result.message}`,
       });
     } catch (err) {
       setNotice({ kind: 'error', text: String(err) });
     } finally {
-      setTestingId(null);
+      setTestingIds(previous => {
+        const next = new Set(previous);
+        next.delete(envId);
+        return next;
+      });
     }
   };
 
   const handleDelete = async (env: RemoteEnvironment) => {
+    if (deletingId || confirmId !== env.id) return;
+    setDeletingId(env.id);
     setNotice(null);
     try {
       await deleteEnvironment(env.id);
-      if (form.id === env.id) {
-        setForm(emptyForm);
-      }
+      setConfirmId(null);
+      setForm(current => current.id === env.id ? emptyForm : current);
       setNotice({
         kind: 'success',
         text: t('remoteEnv.deleted', '已删除 SSH 服务器'),
       });
     } catch (err) {
       setNotice({ kind: 'error', text: String(err) });
+    } finally {
+      setDeletingId(null);
     }
   };
 
   const handleFillFromSshConfig = (entry: SshConfigHostEntry) => {
-    setForm({
+    showForm({
       ...emptyForm,
       name: entry.alias,
       mode: 'ssh_config_host',
@@ -224,13 +270,10 @@ export function RemoteEnvironmentManageModal() {
   };
 
   return createPortal(
-    <div
-      className="modal-overlay codex-ssh-sync-modal-overlay"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) setOpen(false);
-      }}
-    >
+    <div className="modal-overlay codex-ssh-sync-modal-overlay remote-env-manage-overlay">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal-content codex-ssh-sync-modal remote-env-manage-modal"
         role="dialog"
         aria-modal="true"
@@ -266,23 +309,16 @@ export function RemoteEnvironmentManageModal() {
 
         <div className="codex-ssh-sync-modal__body">
           <div className="codex-ssh-panel codex-ssh-panel--embedded">
-            {notice && (
-              <div
-                className={`codex-ssh-panel__message codex-ssh-panel__message--${notice.kind}`}
-                role="status"
-              >
-                {notice.text}
-              </div>
-            )}
-
             <div className="codex-ssh-panel__layout">
               <form
                 className="codex-ssh-panel__form"
+                ref={formRef}
+                id="remote-env-server-form"
+                onChange={() => setNotice(null)}
                 onSubmit={(e) => void handleSave(e)}
               >
                 <div className="codex-ssh-panel__form-header">
                   <div>
-                    <div className="codex-ssh-panel__section-kicker">SSH</div>
                     <h3 className="codex-ssh-panel__form-title">
                       {form.id
                         ? t('remoteEnv.editServer', '编辑 SSH 服务器')
@@ -297,20 +333,21 @@ export function RemoteEnvironmentManageModal() {
                       onClick={() => void handleScanHosts()}
                     >
                       <Download size={13} />
-                      <span>{t('remoteEnv.scanSshConfig', '扫描 ~/.ssh/config')}</span>
+                      <span>{scanningHosts ? t('common.loading') : t('remoteEnv.scanSshConfig')}</span>
                     </button>
                   </div>
                 </div>
 
                 {sshConfigHosts.length > 0 && (
                   <div className="remote-env-ssh-import-list">
-                    {sshConfigHosts.slice(0, 12).map((entry) => (
+                    {sshConfigHosts.map((entry) => (
                       <button
                         key={`${entry.config_file}:${entry.alias}`}
                         type="button"
                         className="remote-env-ssh-chip"
                         onClick={() => handleFillFromSshConfig(entry)}
                         title={[
+                          entry.alias,
                           entry.user && entry.hostname
                             ? `${entry.user}@${entry.hostname}`
                             : entry.hostname,
@@ -319,7 +356,8 @@ export function RemoteEnvironmentManageModal() {
                           .filter(Boolean)
                           .join(' · ')}
                       >
-                        <span>+ {entry.alias}</span>
+                        <Plus size={12} aria-hidden="true" />
+                        <span>{entry.alias}</span>
                       </button>
                     ))}
                   </div>
@@ -345,16 +383,16 @@ export function RemoteEnvironmentManageModal() {
                       <button
                         type="button"
                         className={form.mode === 'ssh_config_host' ? 'active' : ''}
-                        onClick={() =>
-                          setForm((prev) => ({ ...prev, mode: 'ssh_config_host' }))
-                        }
+                        aria-pressed={form.mode === 'ssh_config_host'}
+                        onClick={() => chooseConnection({ mode: 'ssh_config_host' })}
                       >
-                        ~/.ssh/config Host
+                        {t('remoteEnv.modeConfigShort')}
                       </button>
                       <button
                         type="button"
                         className={form.mode === 'direct' ? 'active' : ''}
-                        onClick={() => setForm((prev) => ({ ...prev, mode: 'direct' }))}
+                        aria-pressed={form.mode === 'direct'}
+                        onClick={() => chooseConnection({ mode: 'direct' })}
                       >
                         {t('remoteEnv.fieldHost', '主机地址')}
                       </button>
@@ -439,18 +477,16 @@ export function RemoteEnvironmentManageModal() {
                           <button
                             type="button"
                             className={form.authKind === 'agent' ? 'active' : ''}
-                            onClick={() =>
-                              setForm((prev) => ({ ...prev, authKind: 'agent' }))
-                            }
+                            aria-pressed={form.authKind === 'agent'}
+                            onClick={() => chooseConnection({ authKind: 'agent' })}
                           >
                             {t('remoteEnv.authAgent', 'SSH Agent / 默认密钥')}
                           </button>
                           <button
                             type="button"
                             className={form.authKind === 'private_key_file' ? 'active' : ''}
-                            onClick={() =>
-                              setForm((prev) => ({ ...prev, authKind: 'private_key_file' }))
-                            }
+                            aria-pressed={form.authKind === 'private_key_file'}
+                            onClick={() => chooseConnection({ authKind: 'private_key_file' })}
                           >
                             {t('remoteEnv.authPrivateKey', '指定私钥文件')}
                           </button>
@@ -509,30 +545,11 @@ export function RemoteEnvironmentManageModal() {
                   </div>
                 </div>
 
-                <div className="codex-ssh-panel__form-actions">
-                  {form.id && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setForm(emptyForm)}
-                    >
-                      {t('common.cancel', '取消')}
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-sm"
-                    disabled={saving}
-                  >
-                    {saving ? t('common.saving', '保存中...') : t('common.save', '保存')}
-                  </button>
-                </div>
               </form>
 
               <div className="codex-ssh-panel__list-wrap">
                 <div className="codex-ssh-panel__list-header">
                   <div>
-                    <div className="codex-ssh-panel__section-kicker">HOSTS</div>
                     <h3 className="codex-ssh-panel__list-title">
                       {t('remoteEnv.savedServers', '已配置的 SSH 服务器')}
                     </h3>
@@ -542,7 +559,7 @@ export function RemoteEnvironmentManageModal() {
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => setForm(emptyForm)}
+                      onClick={() => showForm(emptyForm)}
                     >
                       <Plus size={13} />
                       <span>{t('remoteEnv.newServer', '新建')}</span>
@@ -551,19 +568,27 @@ export function RemoteEnvironmentManageModal() {
                 </div>
 
                 <div className="codex-ssh-panel__list">
-                  {environments.length === 0 ? (
+                  {loadError && (
+                    <div className="remote-env-load-error" role="alert">
+                      <span>{loadError}</span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void fetchEnvironments()}>
+                        {t('common.retry')}
+                      </button>
+                    </div>
+                  )}
+                  {loading && <span role="status">{t('common.loading')}</span>}
+                  {environments.length === 0 ? !loading && !loadError && (
                     <div className="codex-ssh-panel__empty">
                       <Server size={22} />
                       <p className="codex-ssh-panel__subtitle">
-                        {t(
-                          'remoteEnv.emptyList',
-                          '尚未添加 SSH 服务器。可在左侧手动填写，或直接从本机 ~/.ssh/config 一键填入。',
-                        )}
+                        {t('remoteEnv.emptyList')}
                       </p>
                     </div>
                   ) : (
                     environments.map((env) => {
                       const isActive = activeEnvironmentId === env.id;
+                      const connection = formatRemoteConnectionLabel(env.connection);
+                      const testing = testingIds.has(env.id);
                       return (
                         <div
                           key={env.id}
@@ -573,60 +598,75 @@ export function RemoteEnvironmentManageModal() {
                             <div>
                               <div className="remote-env-server-card__title-row">
                                 <Server size={14} />
-                                <span>{env.name}</span>
+                                <span title={env.name}>{env.name}</span>
                               </div>
-                              <div className="remote-env-server-card__sub">
-                                {formatRemoteConnectionLabel(env.connection)}
+                              <div className="remote-env-server-card__sub" title={connection}>
+                                {connection}
                               </div>
                             </div>
                           </div>
 
-                          <div className="remote-env-server-card__actions">
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}`}
-                              onClick={() => {
-                                setActiveEnvironmentId(env.id);
-                                setOpen(false);
-                              }}
-                            >
-                              <ArrowRightCircle size={13} />
-                              <span>
-                                {isActive
-                                  ? t('remoteEnv.currentlyActive', '当前环境')
-                                  : t('remoteEnv.enterEnv', '进入环境')}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              disabled={testingId === env.id}
-                              onClick={() => void handleTest(env.id)}
-                            >
-                              <PlugZap size={13} />
-                              <span>
-                                {testingId === env.id
-                                  ? t('remoteEnv.testing', '测试中...')
-                                  : t('remoteEnv.testConn', '测连')}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => setForm(formFromEnv(env))}
-                            >
-                              <Pencil size={13} />
-                              <span>{t('common.edit', '编辑')}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => void handleDelete(env)}
-                            >
-                              <Trash2 size={13} />
-                              <span>{t('common.delete', '删除')}</span>
-                            </button>
-                          </div>
+                          {confirmId === env.id ? (
+                            <div className="remote-env-delete-confirm" role="group" aria-label={t('common.confirmDelete')}>
+                              <span>{t('remoteEnv.deleteServer', { name: env.name })}</span>
+                              <button type="button" className="btn btn-secondary btn-sm"
+                                disabled={!!deletingId} onClick={() => { setConfirmId(null); setNotice(null); }}>
+                                {t('common.cancel')}
+                              </button>
+                              <button type="button" className="btn btn-danger btn-sm"
+                                disabled={!!deletingId} onClick={() => void handleDelete(env)}>
+                                {deletingId ? t('common.processing') : t('common.confirmDelete')}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="remote-env-server-card__actions">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-secondary"
+                                onClick={() => {
+                                  setActiveEnvironmentId(env.id);
+                                  setOpen(false);
+                                }}
+                              >
+                                <ArrowRightCircle size={13} />
+                                <span>
+                                  {isActive
+                                    ? t('remoteEnv.currentlyActive', '当前环境')
+                                    : t('remoteEnv.enterEnv', '进入环境')}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                disabled={testing}
+                                onClick={() => void handleTest(env.id)}
+                              >
+                                <PlugZap size={13} />
+                                <span>
+                                  {testing
+                                    ? t('remoteEnv.testing', '测试中...')
+                                    : t('remoteEnv.testConn', '测连')}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => showForm(formFromEnv(env))}
+                              >
+                                <Pencil size={13} />
+                                <span>{t('common.edit', '编辑')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                disabled={!!deletingId}
+                                onClick={() => { setConfirmId(env.id); setNotice(null); }}
+                              >
+                                <Trash2 size={13} />
+                                <span>{t('common.delete', '删除')}</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       );
                     })
@@ -638,18 +678,25 @@ export function RemoteEnvironmentManageModal() {
         </div>
 
         <div className="codex-ssh-sync-modal__footer">
-          <span className="codex-ssh-sync-modal__footer-hint">
-            {t(
-              'remoteEnv.modeSshConfig',
-              '引用 ~/.ssh/config Host（推荐，支持跳板机）',
+          <div className="remote-env-form-status" ref={noticeRef}>
+            {notice ? (
+              <span role={notice.kind === 'error' ? 'alert' : 'status'} className={`is-${notice.kind}`}>
+                {notice.text}
+              </span>
+            ) : (
+              <span>{t(form.mode === 'direct' ? 'remoteEnv.modeDirect' : 'remoteEnv.modeSshConfig')}</span>
             )}
-          </span>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => setOpen(false)}
-          >
-            {t('common.done', '完成')}
+          </div>
+          {form.id && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => showForm(emptyForm)}>
+              {t('common.cancel')}
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(false)}>
+            {t('common.close')}
+          </button>
+          <button type="submit" form="remote-env-server-form" className="btn btn-primary btn-sm" disabled={saving}>
+            {saving ? t('common.saving') : t('common.save')}
           </button>
         </div>
       </div>

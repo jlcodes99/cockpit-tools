@@ -1,9 +1,11 @@
 import { ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlarmClock, BarChart3, Layers, ShieldCheck } from 'lucide-react';
+import { AlarmClock, BarChart3, CalendarRange, Layers, ShieldCheck } from 'lucide-react';
 import { Page } from '../types/navigation';
+import {
+  isPageSupportedInRemoteEnvironment, LOCAL_ENVIRONMENT_ID, useRemoteEnvironmentStore,
+} from '../stores/useRemoteEnvironmentStore';
 import { AccountPageHeader } from './platform/AccountPageHeader';
-import { AntigravityInstalledVersionBadge } from './AntigravityInstalledVersionBadge';
 import { PlatformId } from '../types/platform';
 import {
   findGroupByPlatform,
@@ -63,7 +65,8 @@ export function OverviewTabsHeader({
       })),
     [switchablePlatforms, currentGroup, t],
   );
-  const tabs: TabSpec[] = [
+  const remote = useRemoteEnvironmentStore(state => state.activeEnvironmentId !== LOCAL_ENVIRONMENT_ID);
+  const routes: TabSpec[] = [
     {
       key: 'overview',
       label: t('overview.title'),
@@ -89,10 +92,18 @@ export function OverviewTabsHeader({
       label: t('wakeup.verification.title'),
       icon: <ShieldCheck className="tab-icon" />,
     },
+    {
+      key: 'antigravity-forecast',
+      label: t('antigravityTokenUsage.forecast.tab'),
+      icon: <CalendarRange className="tab-icon" />,
+    },
   ];
 
+  const tabs = remote ? routes.filter(tab => isPageSupportedInRemoteEnvironment(tab.key)) : routes;
+
   return (
-    <AccountPageHeader onOpenManual={onOpenManual} version={<AntigravityInstalledVersionBadge />}>
+    <AccountPageHeader platform={currentPlatformId} onOpenManual={onOpenManual}
+      pages={onNavigate && tabs.map(tab => ({ ...tab, active: active === tab.key, open: () => onNavigate(tab.key) }))}>
       <div className="page-tabs-leading">
         <PlatformGroupSwitcher
           currentPlatformId={currentPlatformId}
@@ -101,10 +112,11 @@ export function OverviewTabsHeader({
           currentGroupId={currentGroup?.id ?? null}
         />
       </div>
-      <div className="page-tabs filter-tabs">
+      <div className="page-tabs filter-tabs workspace-antigravity-tabs">
         {tabs.map((tab) => (
           <button
             key={tab.key}
+            data-workspace-tab={tab.key}
             className={`filter-tab${active === tab.key ? ' active' : ''}`}
             title={tab.label}
             aria-label={tab.label}

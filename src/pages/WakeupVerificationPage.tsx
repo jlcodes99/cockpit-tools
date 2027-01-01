@@ -1,14 +1,15 @@
 import '../styles/pages/wakeup-verification.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { subscribeTauriEvent } from "../utils/tauriEventListener";
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import { AntigravityErrorActions } from '../components/antigravity/AntigravityErrorDialog';
 import { ShieldCheck, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
 import { ModalErrorMessage, useModalErrorState } from '../components/ModalErrorMessage';
-import { useEscClose } from '../hooks/useEscClose';
+import { useEscCloseTopmost } from '../hooks/useEscClose';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { LOCAL_HISTORY_TIMEOUT, useLocalHistory, type LocalHistoryRead } from '../hooks/useLocalHistory';
 import { OverviewTabsHeader } from '../components/OverviewTabsHeader';
 import { MultiSelectFilterDropdown, type MultiSelectFilterOption } from '../components/MultiSelectFilterDropdown';
@@ -615,8 +616,7 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
   }, [partiallyVisibleAccountsSelected]);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
-    listen<WakeupVerificationProgressPayload>('wakeup://verification-progress', (event) => {
+    return subscribeTauriEvent<WakeupVerificationProgressPayload>('wakeup://verification-progress', (event) => {
       const payload = event.payload;
       if (!payload?.batchId) return;
 
@@ -639,15 +639,7 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
         if (detailMode !== 'running') return prev;
         return payload.batchId;
       });
-    }).then((fn) => {
-      unlisten = fn;
     });
-
-    return () => {
-      if (unlisten) {
-        unlisten();
-      }
-    };
   }, [detailMode]);
 
   const closeConfigModal = () => {
@@ -674,20 +666,31 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
     setShowDetailModal(false);
   };
 
-  useEscClose(showConfigModal, closeConfigModal);
-  useEscClose(showDetailModal, closeDetailModal);
+  const configDialog = useRef<HTMLDivElement>(null);
+  const detailDialog = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(configDialog, showConfigModal);
+  useModalFocusTrap(detailDialog, showDetailModal);
+  useEscCloseTopmost(showConfigModal, closeConfigModal, configDialog);
+  useEscCloseTopmost(showDetailModal, closeDetailModal, detailDialog);
 
   const handleDetailFilterChange = (filter: DetailFilter) => {
     clearDetailModalError();
     setDetailFilter(filter);
   };
 
-  const openDetailModal = (batch: WakeupVerificationBatchHistoryItem) => {
+  const openDetailModal = (batch: WakeupVerificationBatchHistoryItem, filter: DetailFilter = 'all') => {
     clearDetailModalError();
-    setDetailFilter('all');
+    setDetailFilter(filter);
     setDetailMode('history');
     setDetailBatchId(batch.batchId);
     setShowDetailModal(true);
+  };
+
+  const resultCell = (batch: WakeupVerificationBatchHistoryItem, filter: DetailFilter, count: number, tone: string, label: string) => {
+    const className = 'verification-count-badge is-' + tone;
+    const title = [t('accounts.actions.viewDetails'), label, count, formatTime(batch.verifiedAt)].join(' · ');
+    return <button type="button" className={className + ' workspace-test-count'} title={title}
+      aria-label={title} onClick={() => openDetailModal(batch, filter)}>{count}</button>;
   };
 
   const toggleAccountSelection = (accountId: string) => {
@@ -1212,19 +1215,19 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
                   <td>{formatTime(batch.verifiedAt)}</td>
                   <td>{resolveModelLabel(batch.model)}</td>
                   <td>
-                    <span className="verification-count-badge is-all">{batch.total}</span>
+                    {resultCell(batch, 'all', batch.total, 'all', t('wakeup.verification.filters.all'))}
                   </td>
                   <td>
-                    <span className="verification-count-badge is-success">{batch.successCount}</span>
+                    {resultCell(batch, 'success', batch.successCount, 'success', t('common.success'))}
                   </td>
                   <td>
-                    <span className="verification-count-badge is-warning">{batch.verificationRequiredCount}</span>
+                    {resultCell(batch, 'verification_required', batch.verificationRequiredCount, 'warning', t('wakeup.errorUi.verificationRequiredTitle'))}
                   </td>
                   <td>
-                    <span className="verification-count-badge is-tos-violation">{batch.tosViolationCount ?? 0}</span>
+                    {resultCell(batch, 'tos_violation', batch.tosViolationCount ?? 0, 'tos-violation', t('wakeup.errorUi.tosViolationTitle'))}
                   </td>
                   <td>
-                    <span className="verification-count-badge is-failed">{batch.failedCount}</span>
+                    {resultCell(batch, 'failed', batch.failedCount, 'failed', t('common.failed'))}
                   </td>
                   <td>
                     <div className="verification-inline-actions">
@@ -1253,10 +1256,11 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
 
       {showConfigModal && (
         <div className="modal-overlay">
-          <div className="modal wakeup-modal verification-config-modal" onClick={(e) => e.stopPropagation()}>
+          <div ref={configDialog} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="verification-config-modal-title"
+            className="modal wakeup-modal verification-config-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{t('wakeup.verification.actions.runCheckNow', '立即检测')}</h2>
-              <button className="modal-close" onClick={closeConfigModal} disabled={running}>
+              <h2 id="verification-config-modal-title">{t('wakeup.verification.actions.runCheckNow', '立即检测')}</h2>
+              <button aria-label={t('common.close')} className="modal-close" onClick={closeConfigModal} disabled={running}>
                 <X />
               </button>
             </div>
@@ -1402,10 +1406,11 @@ export function WakeupVerificationPage({ onNavigate }: WakeupVerificationPagePro
 
       {showDetailModal && (
         <div className="modal-overlay">
-          <div className="modal wakeup-modal verification-progress-modal" onClick={(e) => e.stopPropagation()}>
+          <div ref={detailDialog} role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="verification-progress-modal-title"
+            className="modal wakeup-modal verification-progress-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{t('accounts.actions.viewDetails')}</h2>
-              <button className="modal-close" onClick={closeDetailModal}>
+              <h2 id="verification-progress-modal-title">{t('accounts.actions.viewDetails')}</h2>
+              <button aria-label={t('common.close')} className="modal-close" onClick={closeDetailModal}>
                 <X />
               </button>
             </div>

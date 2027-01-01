@@ -731,6 +731,11 @@ pub(crate) fn repair_session_visibility_for_instance(
         let mut summary = match mode {
             CodexAutomaticSessionRepair::Off => CodexSessionVisibilityRepairSummary::default(),
             CodexAutomaticSessionRepair::IndexOnly | CodexAutomaticSessionRepair::Quick => {
+                // CLI skips desktop preparation, including its pending-write check.
+                // Leave the whole profile untouched by automatic repair in either mode.
+                if !launch_desktop && local_projects::has_pending(data_dir) {
+                    return Err("CODEX_PROJECT_PENDING_RECOVERY".into());
+                }
                 let mut options = CodexSessionVisibilityRepairOptions::for_auto_repair_mode(
                     CodexSessionVisibilityAutoRepairMode::Current,
                 );

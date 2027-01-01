@@ -2,6 +2,7 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import enResources from '../locales/en.json';
 import zhCnResources from '../locales/zh-CN.json';
+import type { VersionJumpInfo } from '../types/updater';
 
 type LocaleModule = { default: Record<string, unknown> };
 
@@ -119,6 +120,9 @@ function bootstrapI18n(savedLanguage: string): string {
   }
 
   const bootstrapLanguage = getBootstrapLanguage(savedLanguage);
+  i18n.on('languageChanged', (language) => {
+    if (typeof document !== 'undefined') document.documentElement.lang = language;
+  });
   i18n
     .use(initReactI18next)
     .init({
@@ -163,12 +167,43 @@ export async function initI18n(): Promise<void> {
   return initPromise;
 }
 
-export async function syncLanguage(lang: string): Promise<string> {
+let languageRequest = 0;
+
+// The OS login-item lookup in general preferences may finish after the upgrade
+// notification opens. Use the host's language for the first notification frame,
+// unless a more recent settings change has already claimed the language.
+export async function localizedVersionJump(read: Promise<VersionJumpInfo | null>) {
+  const observed = languageRequest;
+  const info = await read;
+  if (info?.language && observed === languageRequest) {
+    try {
+      const previous = getCurrentLanguage();
+      const language = await syncLanguage(info.language);
+      // This read supersedes the outstanding startup sync. Its notification
+      // must still reach language-dependent windows such as announcements.
+      if (language && language !== previous && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('general-language-updated', { detail: { language } }));
+      }
+    } catch (error) {
+      console.error('Could not load the update notification language', error);
+    }
+  }
+  return info;
+}
+
+// Claim the request before reading native settings. A slow startup read or
+// lazy locale import must not undo a more recent selection in Settings.
+export async function syncLanguage(source: string | Promise<string>): Promise<string | undefined> {
+  const request = ++languageRequest;
+  const lang = await source;
+  if (request !== languageRequest || !lang.trim()) return;
   await initI18n();
   const resolved = await ensureLanguageResources(lang);
+  if (request !== languageRequest) return;
   if (i18n.language !== resolved) {
     await i18n.changeLanguage(resolved);
   }
+  if (request !== languageRequest) return;
   try {
     localStorage.setItem('app-language', resolved);
   } catch {

@@ -4,7 +4,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TFunction } from 'i18next';
 import type { Account, ModelQuota } from '../types/account';
-import { AccountAppearance } from '../components/platform/AccountAppearance';
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection';
 import { buildAccountTierCounts, buildAccountTierFilterOptions } from '../utils/accountFilters';
 import {
@@ -121,10 +120,10 @@ test('explicit quota buckets keep percentages and distant reset times unchanged'
     model('gemini-argon-wtu-weekly', 77),
   ]), []);
   assert.deepEqual(items.map(({ key, label, percentage, resetTime }) => ({ key, label, percentage, resetTime })), [
-    { key: 'claude:5h', label: 'Claude (5h)', percentage: 0, resetTime: futureReset },
-    { key: 'claude:weekly', label: 'Claude (Weekly)', percentage: 42, resetTime: futureReset },
     { key: 'gemini:5h', label: 'Gemini (5h)', percentage: 100, resetTime: futureReset },
     { key: 'gemini:weekly', label: 'Gemini (Weekly)', percentage: 0, resetTime: futureReset },
+    { key: 'claude:5h', label: 'Claude (5h)', percentage: 0, resetTime: futureReset },
+    { key: 'claude:weekly', label: 'Claude (Weekly)', percentage: 42, resetTime: futureReset },
     { key: 'carbon:weekly', label: 'Gemini 4 Carbon (Weekly)', percentage: 91, resetTime: futureReset },
   ]);
   const html = renderToStaticMarkup(createElement(AntigravityQuotaSection, { items, t }));
@@ -155,10 +154,6 @@ test('only cards group paired quota windows, keeping independent models outside 
     model('gemini-carbon-wtu-weekly', 37),
   ]), []);
   const card = renderToStaticMarkup(createElement(AntigravityQuotaSection, { items, t }));
-  const classic = renderToStaticMarkup(createElement(AccountAppearance.Provider, { value: false },
-    createElement(AntigravityQuotaSection, { items, t })));
-  assert.doesNotMatch(classic, /ag-quota-family/);
-  assert.match(classic, />Gemini · 5h<.*?82%.*?>Gemini · Weekly<.*?49%.*?53%.*?37%/);
   const groups = card.split('role="group" aria-label="');
   assert.equal(groups.length, 3);
   assert.match(groups[1], /^Gemini".*?>5h<.*?82%.*?>Weekly<.*?49%/);
@@ -183,8 +178,11 @@ test('a confirmed exhausted Claude week makes the short window inactive across q
     assert.match(html, /Gemini · 5h.*?100%/);
   }
   const preview = buildQuotaPreviewLines(buildAntigravityAccountPresentation(fixture, [], t).quotaItems);
-  assert.match(preview[0].title, /weeklyLimitReached/);
-  assert.doesNotMatch(preview[0].text, /63%/);
+  assert.deepEqual(preview.slice(0, 2).map(item => item.key), ['gemini:5h', 'gemini:weekly']);
+  const blocked = preview.find(item => item.key === 'claude:5h');
+  assert.ok(blocked);
+  assert.match(blocked.title, /weeklyLimitReached/);
+  assert.doesNotMatch(blocked.text, /63%/);
   assert.equal(fixture.quota!.models[0].percentage, 63);
 
   for (const [bucket, stale] of [
@@ -220,7 +218,7 @@ test('a weekly bucket cannot supply a missing 5h window on older snapshots', () 
   const fixture = account([model('gemini-weekly', 42), model('claude:weekly', 0)]);
   const items = getAntigravityQuotaDisplayItems(fixture, []);
   assert.deepEqual(items.map(({ key, percentage }) => [key, percentage]), [
-    ['claude:weekly', 0], ['gemini:weekly', 42],
+    ['gemini:weekly', 42], ['claude:weekly', 0],
   ]);
 });
 
@@ -271,7 +269,7 @@ test('free tier accounts show weekly quota without 5h rows', () => {
   ]);
   freeAccount.quota!.subscription_tier = 'FREE';
   const items = getAntigravityQuotaDisplayItems(freeAccount, []);
-  assert.deepEqual(items.map((i) => i.key), ['claude:weekly', 'gemini:weekly', 'carbon:weekly']);
+  assert.deepEqual(items.map((i) => i.key), ['gemini:weekly', 'claude:weekly', 'carbon:weekly']);
   assert.equal(items.some((i) => i.key.endsWith(':5h')), false);
   const html = renderToStaticMarkup(createElement(AntigravityQuotaSection, { items, t }));
   assert.match(html, /Weekly/);
@@ -308,9 +306,9 @@ test('removed Argon quota pool and legacy Argon buckets never render a weekly ro
   ultra.quota!.subscription_tier = 'ULTRA';
   const items = getAntigravityQuotaDisplayItems(ultra, []);
   assert.deepEqual(items.map((item) => [item.key, item.percentage]), [
-    ['claude:5h', 0],
     ['gemini:5h', 25],
     ['gemini:weekly', 60],
+    ['claude:5h', 0],
   ]);
   const modelItems = getAntigravityModelQuotaDisplayItems(ultra);
   assert.deepEqual(modelItems.map(({ key }) => key), [

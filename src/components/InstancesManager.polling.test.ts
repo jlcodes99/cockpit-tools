@@ -68,7 +68,11 @@ function renderInstances(shown: boolean, codex?: { restart: boolean }) {
     './SingleSelectFilterDropdown': {},
     'react-i18next': { useTranslation: () => ({ t, i18n: { language: 'en' } }) },
     '../hooks/useDurableUiSetting': { useDurableUiSetting: () => undefined },
-    '../hooks/useEscClose': { useEscClose: noop },
+    '../hooks/useEscClose': { useEscCloseTopmost: noop },
+    '../hooks/useModalFocusTrap': { useModalFocusTrap: noop },
+    '../hooks/useDialogFieldValidation': { useDialogFieldValidation: () => ({
+      dialog: { current: null }, clear: noop, report: noop, invalid: () => false, message: noop, description: noop,
+    }) },
     '../hooks/useEnterConfirm': { useEnterConfirm: noop },
     '../utils/durableUiSettings': {},
     '../utils/mainWindowContentVisibility': visibility.exports,
@@ -258,7 +262,7 @@ test('instance polling waits for both reads and leaves the account menu and edit
 
   view.click('instances.actions.create');
   assert.equal(view.timerCount, 0);
-  view.click('common.back');
+  view.click('common.close');
   await settlePromises();
   view.tick?.();
   assert.equal(view.calls.periodic, 2);

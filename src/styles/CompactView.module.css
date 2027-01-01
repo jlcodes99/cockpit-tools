@@ -129,6 +129,33 @@
   flex-wrap: wrap;
 }
 
+.compactCommands {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.compactCommands :is(.noteBtn, .switchBtn, :global(.quick-trigger.btn)) {
+  width: 27px;
+  min-width: 27px;
+  height: 27px;
+  min-height: 27px;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  padding: 0;
+  color: var(--ws-quiet);
+  background: transparent;
+}
+
+.compactCommands :is(.switchBtn, .noteBtnActive, .noteBtn:hover:not(:disabled), :global(.quick-trigger.btn):hover) {
+  background: var(--ws-active);
+  color: var(--ws-ink);
+}
+
+.compactCommands .noteBtn:disabled { color: var(--text-disabled); cursor: not-allowed; }
+
 .antigravityAccountMeta {
   display: flex;
   align-items: center;
@@ -393,8 +420,23 @@
 }
 
 /* Legend item with color picker */
+.legendDotWrapper,
+.colorOption {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
 .legendDotWrapper {
-  position: relative;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-inline: -4px;
+  flex: none;
+  padding: 0;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -402,40 +444,40 @@
 
 .legendDotWrapper:hover .legendDot {
   transform: scale(1.2);
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 0 0 2px var(--border);
 }
 
-/* Color picker dropdown */
-.colorPicker {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-top: 6px;
-  display: flex;
-  gap: 4px;
-  padding: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--compact-radius);
-  box-shadow: var(--shadow-md);
-  z-index: 100;
+.legendDotWrapper:focus-visible,
+.colorOption:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.legendDotWrapper:disabled,
+.colorOption:disabled {
+  cursor: not-allowed;
+  opacity: .55;
 }
 
 /* Portal version - rendered to body */
 .colorPickerPortal {
+  position: fixed;
+  z-index: 9999;
   display: flex;
-  gap: 4px;
-  padding: 6px;
+  max-width: calc(100vw - 16px);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--compact-radius);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
 }
 
 .colorOption {
-  width: 16px;
-  height: 16px;
+  padding: 0;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
@@ -500,7 +542,6 @@
   background: rgba(59, 130, 246, 0.12);
 }
 
-:global([data-theme="dark"]) .colorPicker,
 :global([data-theme="dark"]) .colorPickerPortal {
   background: var(--bg-tertiary);
   border-color: var(--border);

@@ -158,6 +158,45 @@ impl Repair {
         }
     }
 }
+fn rejects_restored_tools(event: &Value, original: &Value, added_parallel: bool) -> bool {
+    let error = super::diagnostics::error_object(event);
+    // A provider can acknowledge execution without returning output tokens.
+    for envelope in [event, &event["body"], &event["response"], &event["body"]["response"], error] {
+        if ["executed", "execution_started"].iter().any(|field| {
+            envelope.get(*field).is_some_and(|value| value != false)
+        }) {
+            return false;
+        }
+    }
+    let code = error["code"].as_str().unwrap_or_default();
+    if code == "unsupported_tool_choice" {
+        return original.get("tool_choice").is_none();
+    }
+    let message = error["message"].as_str().unwrap_or_default().to_ascii_lowercase();
+    let unsupported = matches!(code, "unsupported_parameter" | "unknown_parameter" | "unsupported_value")
+        || message.contains("unsupported parameter") || message.contains("unknown parameter")
+        || message.contains("not supported");
+    if !unsupported { return false; }
+    match parameter(error).as_deref() {
+        Some("tool_choice") => original.get("tool_choice").is_none(),
+        Some("parallel_tool_calls") => added_parallel && original.get("parallel_tool_calls").is_none(),
+        Some("tools") => true,
+        _ => false,
+    }
+}
+
+#[test]
+fn compaction_fallback_needs_a_rejection_of_the_injected_parameter() {
+    let error = json!({"error":{"code":"unsupported_value","param":"tool_choice"}});
+    assert!(rejects_restored_tools(&error, &json!({"tools":[]}), false));
+    assert!(!rejects_restored_tools(&error, &json!({"tool_choice":"none"}), false));
+    assert!(!rejects_restored_tools(&json!({"error":{"code":"unsupported_tool_choice","execution_started":true}}), &json!({}), false));
+    assert!(!rejects_restored_tools(&json!({"error":{"code":"unsupported_parameter","param":"other"}}), &json!({}), false));
+    let parallel = json!({"error":{"code":"unsupported_parameter","param":"parallel_tool_calls"}});
+    assert!(!rejects_restored_tools(&parallel, &json!({}), false));
+    assert!(rejects_restored_tools(&parallel, &json!({}), true));
+}
+
 fn parameter(error: &Value) -> Option<String> {
     let object = super::diagnostics::error_object(error);
     if let Some(param) = object["param"].as_str().filter(|v| !v.is_empty()) {
@@ -401,6 +440,26 @@ fn repair(body: &Value, error: &Value) -> Option<Repair> {
     {
         return Some(Repair::Remove(pointer));
     }
+    // Some upstream nodes intermittently reject the hosted web-search
+    // `indexed_web_access` declaration that other nodes accept. Only drop
+    // it after the upstream names it explicitly; pre-stripping would
+    // silently downgrade indexed search on every request.
+    if explicit {
+        if let Some(rest) = param.strip_prefix("tools[") {
+            if let Some((index, "indexed_web_access")) = rest.split_once("].") {
+                if let Ok(index) = index.parse::<usize>() {
+                    let tool = body["tools"].as_array().and_then(|tools| tools.get(index));
+                    if matches!(
+                        tool.and_then(|tool| tool["type"].as_str()),
+                        Some("web_search" | "web_search_preview" | "web_search_preview_2025_03_11")
+                    ) && tool.is_some_and(|tool| tool.get("indexed_web_access").is_some())
+                    {
+                        return Some(Repair::Remove(pointer));
+                    }
+                }
+            }
+        }
+    }
     let rest = param.strip_prefix("input[")?;
     let (index, field) = rest.split_once("].")?;
     let index = index.parse::<usize>().ok()?;
@@ -450,12 +509,16 @@ fn repair(body: &Value, error: &Value) -> Option<Repair> {
 #[derive(Default)]
 pub(super) struct Budget {
     attempts: u8,
+    restored_tools: bool,
+    rejected_tools: bool,
+    last_tools_fallback: bool,
     reasoning_repaired: bool,
     last_reasoning: bool,
     repairs: Vec<(String, String, Repair)>,
 }
 impl Budget {
     pub fn reason(&self) -> &'static str {
+        if self.last_tools_fallback { return "compaction_tools_fallback"; }
         match self.repairs.last() {
             Some((_, _, Repair::PersistentEffort)) => "persistent_effort_omitted_on_retry",
             Some((_, _, Repair::ReasoningEffortMax)) => "reasoning_effort_ultra_fallback_to_max",
@@ -484,6 +547,14 @@ impl Budget {
             }
         }
     }
+
+    pub fn attempt_body(&mut self, prepared: &super::mapping::Prepared) -> Value {
+        let mut body = prepared.body.clone();
+        self.restored_tools = !self.rejected_tools && prepared.compaction_tools.as_ref()
+            .is_some_and(|injection| injection.apply(prepared, &mut body));
+        body
+    }
+
     pub fn rejected_for(&mut self, prepared: &super::mapping::Prepared, body: &Value, status: u16, event: &Value) -> bool {
         if status != 400 || self.attempts >= 6 || super::bootstrap::http_execution_observed(event) {
             return false;
@@ -493,6 +564,15 @@ impl Budget {
             && prepared.image_route_request.is_none();
         let allow_reasoning = ordinary && !prepared.source_headers.contains_key("conversation_id");
         self.last_reasoning = false;
+        self.last_tools_fallback = false;
+        if self.restored_tools && !self.rejected_tools && prepared.compaction_tools.as_ref().is_some_and(|injection| {
+            rejects_restored_tools(event, &prepared.body, injection.adds_parallel_tool_calls())
+        }) {
+            self.attempts += 1;
+            self.last_tools_fallback = true;
+            self.rejected_tools = true;
+            return true;
+        }
         let reasoning = (allow_reasoning && !self.reasoning_repaired && route.wire_api == super::contract::WireApi::Responses && !route.chatgpt_plan)
             .then(|| super::encrypted_reasoning::Repair::rejected(body, event)).flatten();
         let reasoning_effort = (ordinary && native_astra(route))
@@ -571,6 +651,61 @@ mod tests {
             }
         });
         assert!(reasoning_effort_max_repair(&body, &error).is_none());
+    }
+
+    #[test]
+    fn removes_indexed_web_access_only_after_explicit_rejection() {
+        let body = json!({"tools":[
+            {"type":"function","name":"shell"},
+            {"type":"web_search","external_web_access":true,"indexed_web_access":true}
+        ]});
+        let error = json!({"error":{
+            "code":"unknown_parameter",
+            "param":"tools[1].indexed_web_access",
+            "message":"Unknown parameter: 'tools[1].indexed_web_access'."
+        }});
+        let repair = repair(&body, &error).expect("explicit rejection should be repairable");
+        let mut retry = body.clone();
+        assert!(repair.apply(&mut retry));
+        assert!(retry["tools"][1].get("indexed_web_access").is_none());
+        assert_eq!(retry["tools"][1]["external_web_access"], json!(true));
+        assert!(!repair.apply(&mut retry));
+    }
+
+    #[test]
+    fn grok_keeps_indexed_web_access_until_the_upstream_rejects_it() {
+        let (mut body, _) = super::super::grok_wire::prepare(json!({"tools":[{
+            "type":"web_search_preview","external_web_access":true,
+            "indexed_web_access":true,"search_context_size":"low"
+        }]})).unwrap();
+        assert_eq!(body["tools"][0], json!({"type":"web_search","indexed_web_access":true}));
+        let error = json!({"error":{"code":"unsupported_parameter","param":"tools[0].indexed_web_access"}});
+        assert!(repair(&body, &error).unwrap().apply(&mut body));
+        assert_eq!(body["tools"][0], json!({"type":"web_search"}));
+    }
+
+    #[test]
+    fn keeps_indexed_web_access_without_explicit_rejection() {
+        let body = json!({"tools":[
+            {"type":"web_search","external_web_access":true,"indexed_web_access":true}
+        ]});
+        for error in [
+            json!({"error":{"code":"rate_limit_exceeded","param":"tools[0].indexed_web_access","message":"slow down"}}),
+            json!({"error":{"code":"unknown_parameter","param":"tools[0].external_web_access","message":"Unknown parameter"}}),
+        ] {
+            assert!(repair(&body, &error).is_none());
+        }
+        // Same field name on a function tool is not the hosted declaration.
+        let function_body = json!({"tools":[{"type":"function","indexed_web_access":true}]});
+        let error = json!({"error":{
+            "code":"unknown_parameter",
+            "param":"tools[0].indexed_web_access",
+            "message":"Unknown parameter: 'tools[0].indexed_web_access'."
+        }});
+        assert!(repair(&function_body, &error).is_none());
+        // Field absent: nothing to repair.
+        let absent = json!({"tools":[{"type":"web_search"}]});
+        assert!(repair(&absent, &error).is_none());
     }
 
     #[test]

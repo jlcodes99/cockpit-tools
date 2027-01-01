@@ -1727,7 +1727,7 @@ fn sidecar_account_manifest_value_with_proxy(
         "chatgptAccountId": account.account_id.as_deref().unwrap_or_default(),
         "upstreamApiKey": account.openai_api_key.as_deref().unwrap_or_default(),
         "planRank": resolve_plan_rank(account),
-        "remainingQuota": resolve_remaining_quota(account),
+        "remainingQuota": resolve_remaining_quota(account, chrono::Utc::now().timestamp()),
         "quotaCooldown": account_quota_cooldown(account, now_ms()),
         "subscriptionExpiryMs": resolve_subscription_expiry_ms(account),
         "gptReserveAllowed": account_has_gpt_reserve_entitlement(account),
@@ -2156,10 +2156,29 @@ fn compact_json_for_log(value: &Value) -> String {
     let mut text = serde_json::to_string(value).unwrap_or_else(|_| value.to_string());
     const MAX_LEN: usize = 800;
     if text.len() > MAX_LEN {
-        text.truncate(MAX_LEN);
+        let mut end = MAX_LEN;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
         text.push_str("...");
     }
     text
+}
+
+#[cfg(test)]
+mod compact_json_for_log_tests {
+    use super::compact_json_for_log;
+    use serde_json::json;
+
+    #[test]
+    fn compact_json_for_log_truncates_on_utf8_char_boundary() {
+        let long_cjk = "中".repeat(400);
+        let value = json!({ "error": long_cjk });
+        let out = compact_json_for_log(&value);
+        assert!(out.ends_with("..."));
+        assert!(out.len() <= 803);
+    }
 }
 
 fn json_field_string(value: &Value, key: &str) -> Option<String> {

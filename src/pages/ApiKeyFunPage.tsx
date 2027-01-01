@@ -1,7 +1,8 @@
+import { DialogSurface } from '../components/DialogFrame';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WorkspaceSearch } from '../components/workspace/WorkspaceSearch';
 import { isTauri } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { useTranslation } from 'react-i18next';
 import {
   BookmarkPlus,
@@ -13,24 +14,24 @@ import {
   Trash2,
   Copy,
   Pencil,
+  RefreshCw,
+  Pin,
+  PinOff,
   X,
 } from 'lucide-react';
 import {
   listModelProviderModels,
-  queryModelProviderUsage,
-  type ModelProviderModel,
   type ModelProviderUsageSummary,
 } from '../services/modelProviderUsageService';
 import {
   APIKEY_FUN_GLOBAL_ENDPOINT, APIKEY_FUN_DIRECT_ENDPOINT, relayRoute,
-  APIKEY_FUN_SOURCE_TAG,
   buildApiKeyFunProviderBaseUrl,
 } from '../utils/apikeyFunLinks';
+import type { ApiKeyFunPrefillTarget } from '../utils/apiKeyFunPrefill';
 import {
-  dispatchApiKeyFunPrefillEvent,
-  getApiKeyFunPrefillPage,
-  type ApiKeyFunPrefillTarget,
-} from '../utils/apiKeyFunPrefill';
+  formatNumber, maskKey, prefillRelayTarget, savedRelayUsage, selectedRelayKey, useApiKeyFunReadings, useRelaySelection, usagePrimaryValue,
+} from '../components/apiKeyFun/useApiKeyFunReadings';
+import { usePlatformLayoutStore } from '../stores/usePlatformLayoutStore';
 import { isApiKeyFunGeminiModel, resolveApiKeyFunGrokModel } from '../utils/apikeyFunClientConfigs';
 import { ApiKeyFunKeyConfigModal } from '../components/apiKeyFun/ApiKeyFunKeyConfigModal';
 import { ApiKeyFunPromotionHeader } from '../components/apiKeyFun/ApiKeyFunPromotionHeader';
@@ -46,44 +47,8 @@ import {
   updateApiKeyFunVault,
   type ManagedApiKey,
 } from '../services/apiKeyFunVault';
+import { copyApiKey } from '../utils/copyApiKey';
 import './ApiKeyFunPage.css';
-
-const APIKEY_FUN_AUTO_QUERY_DELAY_MS = 650;
-
-function maskKey(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return '';
-  if (trimmed.length <= 10) return `${trimmed.slice(0, 3)}****`;
-  return `${trimmed.slice(0, 6)}****${trimmed.slice(-4)}`;
-}
-
-function formatNumber(value?: number | null, suffix = ''): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '--';
-  const formatted = new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: value >= 100 ? 0 : 4,
-  }).format(value);
-  return suffix ? `${formatted} ${suffix}` : formatted;
-}
-
-function usagePrimaryValue(summary: ModelProviderUsageSummary | null): string {
-  if (!summary) return '--';
-  const unit = summary.unit ?? '';
-  if (summary.quotaUnlimited) return 'Unlimited';
-  if (typeof summary.remaining === 'number') return formatNumber(summary.remaining, unit);
-  if (typeof summary.quotaRemaining === 'number') return formatNumber(summary.quotaRemaining, unit);
-  if (typeof summary.balance === 'number') return formatNumber(summary.balance, unit);
-  return '--';
-}
-
-function usageValidityTone(summary: ModelProviderUsageSummary | null): 'ok' | 'bad' | 'unknown' {
-  if (!summary || typeof summary.isValid !== 'boolean') return 'unknown';
-  return summary.isValid ? 'ok' : 'bad';
-}
-
-function providerErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error ?? 'UNKNOWN_ERROR');
-}
 
 function buildManagedKeyName(key: string): string {
   return maskKey(key);
@@ -100,19 +65,6 @@ function formatManagedKeyTime(timestamp: number): string {
   }).format(new Date(timestamp));
 }
 
-function normalizeModelCatalog(values: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const models: string[] = [];
-  values.forEach((value) => {
-    const model = value.trim();
-    const key = model.toLowerCase();
-    if (!model || seen.has(key)) return;
-    seen.add(key);
-    models.push(model);
-  });
-  return models;
-}
-
 function isClaudeModelId(value: string): boolean {
   const model = value.trim().toLowerCase();
   return model.startsWith('claude-') || model.startsWith('anthropic/claude-');
@@ -121,15 +73,13 @@ function isClaudeModelId(value: string): boolean {
 export function ApiKeyFunPage() {
   const { t } = useTranslation();
   useRemoteConfigStore(state => state.state.relayRoutes?.revision);
-  const [mainland, setMainland] = useState(false);
+  const [filterModel, setFilterModel] = useState('');
+  const { mainland, setMainland, keyId, choose } = useRelaySelection();
+  const pinned = usePlatformLayoutStore(state => state.apiRelaySidebarVisible);
+  const setPinned = usePlatformLayoutStore(state => state.setApiRelaySidebarVisible);
   const [apiKey, setApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
-  const [usage, setUsage] = useState<ModelProviderUsageSummary | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
-  const [queryingUsage, setQueryingUsage] = useState(false);
-  const [apiKeyModels, setApiKeyModels] = useState<ModelProviderModel[]>([]);
-  const [modelsError, setModelsError] = useState<string | null>(null);
-  const [queryingModels, setQueryingModels] = useState(false);
   const [saveFlash, setSaveFlash] = useState(false);
   const [managedKeys, setManagedKeys] = useState<ManagedApiKey[]>([]);
   const [vaultLoading, setVaultLoading] = useState(true);
@@ -151,7 +101,10 @@ export function ApiKeyFunPage() {
   const [editNameValue, setEditNameValue] = useState('');
 
   // 复制状态
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyResult, setCopyResult] = useState<{ id: string; ok: boolean } | null>(null);
+  const copyRequest = useRef(0);
+  const copiedId = copyResult?.ok ? copyResult.id : null;
+  const failedCopyId = copyResult && !copyResult.ok ? copyResult.id : null;
   const [configKey, setConfigKey] = useState<ManagedApiKey | null>(null);
   const [configModels, setConfigModels] = useState<string[]>([]);
   const configRequest = useRef(0);
@@ -169,23 +122,6 @@ export function ApiKeyFunPage() {
     () => managedKeys.find((item) => item.key === currentKey),
     [currentKey, managedKeys],
   );
-  const apiKeyFunModelCatalog = useMemo(
-    () => normalizeModelCatalog(apiKeyModels.map((model) => model.id)),
-    [apiKeyModels],
-  );
-  const modelCatalogText = useMemo(
-    () => apiKeyFunModelCatalog.join('\n').toLowerCase(),
-    [apiKeyFunModelCatalog],
-  );
-  const canAddCurrentKeyToCodex = modelCatalogText.includes('gpt');
-  const canAddCurrentKeyToClaude = apiKeyFunModelCatalog.some(isClaudeModelId);
-  const canAddCurrentKeyToGrok = Boolean(resolveApiKeyFunGrokModel(apiKeyFunModelCatalog));
-  const geminiModels = apiKeyFunModelCatalog.filter(isApiKeyFunGeminiModel);
-  const canAddCurrentKeyToGemini = geminiModels.length > 0;
-  const canShowTargetActions = canAddCurrentKeyToCodex || canAddCurrentKeyToClaude || canAddCurrentKeyToGrok || canAddCurrentKeyToGemini;
-  const canPrefillCurrentKey =
-    Boolean(currentSavedKey) && !queryingModels && apiKeyFunModelCatalog.length > 0;
-
   const loadSavedKeys = useCallback(async () => {
     setVaultLoading(true);
     setVaultLoadFailed(false);
@@ -245,12 +181,12 @@ export function ApiKeyFunPage() {
       initialManagedKeySelectedRef.current = true;
       return;
     }
-    const firstKey = managedKeys[0]?.key.trim();
+    const firstKey = selectedRelayKey(managedKeys, keyId)?.key.trim();
     if (firstKey) {
       initialManagedKeySelectedRef.current = true;
       setApiKey(firstKey);
     }
-  }, [apiKey, managedKeys]);
+  }, [apiKey, managedKeys, keyId]);
 
   const changeSavedKeys = useCallback(async (
     update: (keys: ManagedApiKey[]) => ManagedApiKey[],
@@ -276,115 +212,36 @@ export function ApiKeyFunPage() {
     return () => window.clearTimeout(timer);
   }, [saveFlash]);
 
-  const openExternal = useCallback((url: string) => {
-    try {
-      void openUrl(url).catch(() => {
-        window.location.href = url;
-      });
-    } catch {
-      window.location.href = url;
-    }
-  }, []);
-
-  // 自动额度查询
+  const unlimited = t('common.shared.quota.unlimited');
+  const saveUsage = useCallback((key: string, next: ModelProviderUsageSummary) => {
+    const reading = savedRelayUsage(next, unlimited);
+    void changeSavedKeys(items => items.map(item => item.key === key
+      ? { ...item, lastUsedAt: Date.now(), ...reading } : item));
+  }, [changeSavedKeys, unlimited]);
+  const { usage, queryingUsage, queryingModels, apiKeyFunModelCatalog, modelsError, queryError, retryAvailable, refresh } =
+    useApiKeyFunReadings(currentKey, providerBaseUrl, saveUsage);
   useEffect(() => {
-    const key = apiKey.trim();
-    if (!key) {
-      setUsage(null);
-      setUsageError(null);
-      setQueryingUsage(false);
-      setApiKeyModels([]);
-      setModelsError(null);
-      setQueryingModels(false);
-      return undefined;
-    }
-
-    let cancelled = false;
-    setUsage(null);
-    setUsageError(null);
-    setModelsError(null);
-    setApiKeyModels([]);
-    setQueryingUsage(true);
-    setQueryingModels(true);
-
-    const timer = window.setTimeout(() => {
-      void queryModelProviderUsage({
-        baseUrl: providerBaseUrl,
-        apiKey: key,
-        integrationType: 'sub2api',
-      })
-        .then((nextUsage) => {
-          if (cancelled) return;
-          const nextStatus = usageValidityTone(nextUsage);
-          const nextRemaining = usagePrimaryValue(nextUsage);
-          setUsage(nextUsage);
-          void changeSavedKeys((items) => items.map((item) => (
-            item.key === key
-              ? {
-                  ...item,
-                  lastUsedAt: Date.now(),
-                  lastStatus: nextStatus,
-                  lastRemaining: nextRemaining,
-                }
-              : item
-          )));
-        })
-        .catch((error) => {
-          if (cancelled) return;
-          setUsage(null);
-          setUsageError(
-            t('apiKeyFun.error.queryFailed', {
-              defaultValue: '额度查询失败：{{error}}',
-              error: providerErrorMessage(error),
-            }),
-          );
-          void changeSavedKeys((items) => items.map((item) => (
-            item.key === key
-              ? {
-                  ...item,
-                  lastUsedAt: Date.now(),
-                  lastStatus: 'bad',
-                  lastRemaining: '--',
-                }
-              : item
-          )));
-        })
-        .finally(() => {
-          if (!cancelled) setQueryingUsage(false);
-        });
-      void listModelProviderModels({
-        baseUrl: providerBaseUrl,
-        apiKey: key,
-      })
-        .then((result) => {
-          if (cancelled) return;
-          setApiKeyModels(result.models);
-          setModelsError(
-            result.models.length === 0
-              ? t('apiKeyFun.models.emptyFromKey', '当前 API Key 未返回模型列表。')
-              : null,
-          );
-        })
-        .catch((error) => {
-          if (cancelled) return;
-          setApiKeyModels([]);
-          setModelsError(
-            t('apiKeyFun.models.queryFailed', {
-              defaultValue: '模型列表读取失败：{{error}}',
-              error: providerErrorMessage(error),
-            }),
-          );
-        })
-        .finally(() => {
-          if (!cancelled) setQueryingModels(false);
-        });
-    }, APIKEY_FUN_AUTO_QUERY_DELAY_MS);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [apiKey, changeSavedKeys, providerBaseUrl, t]);
+    if (currentSavedKey && currentSavedKey.id !== keyId) choose(currentSavedKey.id);
+  }, [currentSavedKey, keyId, choose]);
+  const refreshBusy = !retryAvailable && (queryingUsage || queryingModels);
+  const refreshLabel = t(retryAvailable ? 'common.retry' : 'common.shared.refreshQuota');
+  const shownModels = useMemo(() => {
+    const needle = filterModel.toLowerCase().trim();
+    return needle ? apiKeyFunModelCatalog.filter(model => model.toLowerCase().includes(needle)) : apiKeyFunModelCatalog;
+  }, [apiKeyFunModelCatalog, filterModel]);
+  useEffect(() => setFilterModel(''), [currentKey]);
+  const modelCatalogText = useMemo(
+    () => apiKeyFunModelCatalog.join('\n').toLowerCase(),
+    [apiKeyFunModelCatalog],
+  );
+  const canAddCurrentKeyToCodex = modelCatalogText.includes('gpt');
+  const canAddCurrentKeyToClaude = apiKeyFunModelCatalog.some(isClaudeModelId);
+  const canAddCurrentKeyToGrok = Boolean(resolveApiKeyFunGrokModel(apiKeyFunModelCatalog));
+  const geminiModels = apiKeyFunModelCatalog.filter(isApiKeyFunGeminiModel);
+  const canAddCurrentKeyToGemini = geminiModels.length > 0;
+  const canShowTargetActions = canAddCurrentKeyToCodex || canAddCurrentKeyToClaude || canAddCurrentKeyToGrok || canAddCurrentKeyToGemini;
+  const canPrefillCurrentKey =
+    Boolean(currentSavedKey) && !queryingModels && apiKeyFunModelCatalog.length > 0;
 
   // 保存密钥
   const handleSaveCurrentKey = useCallback(async () => {
@@ -394,22 +251,11 @@ export function ApiKeyFunPage() {
       return;
     }
     const now = Date.now();
-    const nextStatus = usageValidityTone(usage);
-    const nextRemaining = usagePrimaryValue(usage);
+    const reading = savedRelayUsage(usage, unlimited);
     const saved = await changeSavedKeys((items) => {
       const existing = items.find((item) => item.key === key);
       if (existing) {
-        return items.map((item) => (
-          item.key === key
-            ? {
-                ...item,
-                name: buildManagedKeyName(key),
-                lastUsedAt: now,
-                lastStatus: nextStatus,
-                lastRemaining: nextRemaining,
-              }
-            : item
-        ));
+        return items.map(item => item.key === key ? { ...item, lastUsedAt: now, ...reading } : item);
       }
       return [
         {
@@ -418,8 +264,7 @@ export function ApiKeyFunPage() {
           name: buildManagedKeyName(key),
           createdAt: now,
           lastUsedAt: now,
-          lastStatus: nextStatus,
-          lastRemaining: nextRemaining,
+          ...reading,
         },
         ...items,
       ];
@@ -427,7 +272,7 @@ export function ApiKeyFunPage() {
     if (!saved) return;
     setUsageError(null);
     setSaveFlash(true);
-  }, [apiKey, changeSavedKeys, t, usage]);
+  }, [apiKey, changeSavedKeys, t, unlimited, usage]);
 
   const setManagedKeyAction = useCallback((
     id: string,
@@ -449,24 +294,12 @@ export function ApiKeyFunPage() {
       });
       return;
     }
-    const page = getApiKeyFunPrefillPage(target);
     const targetName = target === 'codex'
       ? 'Codex'
       : target === 'claude_desktop'
         ? 'Claude'
         : target === 'grok' ? 'Grok CLI' : 'Claude CLI';
-    window.dispatchEvent(new CustomEvent<typeof page>('app-request-navigate', { detail: page }));
-    window.setTimeout(() => {
-      dispatchApiKeyFunPrefillEvent({
-        target,
-        apiKey: key,
-        apiKeyName: item.name || buildManagedKeyName(key),
-        providerName: 'APIKEY.FUN',
-        baseUrl: target === 'codex' || target === 'grok' ? providerBaseUrl : claudeBaseUrl,
-        sourceTag: APIKEY_FUN_SOURCE_TAG,
-        modelCatalog: apiKeyFunModelCatalog,
-      });
-    }, 0);
+    prefillRelayTarget(target, item, target === 'codex' || target === 'grok' ? providerBaseUrl : claudeBaseUrl, apiKeyFunModelCatalog);
     setManagedKeyAction(item.id, {
       target,
       status: 'success',
@@ -503,6 +336,7 @@ export function ApiKeyFunPage() {
 
   // 切换密钥
   const handleUseManagedKey = useCallback((item: ManagedApiKey) => {
+    setShowApiKey(false);
     setApiKey(item.key);
     setUsageError(null);
     void changeSavedKeys((items) => items.map((nextItem) => (
@@ -529,7 +363,14 @@ export function ApiKeyFunPage() {
           ? 'apiKeyFun.keyManager.checkpointAvailable'
           : 'apiKeyFun.keyManager.vaultWriteFailed')),
       );
-      if (saved) setPendingDeleteKey(null);
+      if (saved) {
+      if (currentSavedKey?.id === targetId) {
+        choose(null);
+        setApiKey('');
+        setShowApiKey(false);
+      }
+      setPendingDeleteKey(null);
+    }
     } finally {
       deletingKeyRef.current = false;
       setDeletingKey(false);
@@ -537,8 +378,7 @@ export function ApiKeyFunPage() {
   };
 
   // 行内重命名密钥管理
-  const handleStartRename = useCallback((item: ManagedApiKey, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleStartRename = useCallback((item: ManagedApiKey) => {
     setEditingId(item.id);
     setEditNameValue(item.name);
   }, []);
@@ -557,35 +397,35 @@ export function ApiKeyFunPage() {
     setEditingId(null);
   }, []);
 
-  // 复制剪贴板逻辑
-  const handleCopyToClipboard = useCallback((text: string, id: string, e?: React.MouseEvent) => {
-    e?.stopPropagation();
+  useEffect(() => {
+    ++copyRequest.current;
+    setCopyResult(null);
+  }, [apiKey]);
+
+  useEffect(() => {
+    if (!copyResult?.ok) return;
+    const timer = window.setTimeout(() => setCopyResult(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copyResult]);
+
+  const handleCopyToClipboard = useCallback(async (text: string, id: string) => {
     if (!text) return;
-    navigator.clipboard.writeText(text)
-      .then(() => {
-        setCopiedId(id);
-        setTimeout(() => setCopiedId(null), 2000);
-      })
-      .catch(() => {
-        try {
-          const textarea = document.createElement('textarea');
-          textarea.value = text;
-          textarea.style.position = 'fixed';
-          document.body.appendChild(textarea);
-          textarea.select();
-          document.execCommand('copy');
-          document.body.removeChild(textarea);
-          setCopiedId(id);
-          setTimeout(() => setCopiedId(null), 2000);
-        } catch (err) {
-          console.error('Failed to copy key', err);
-        }
-      });
+    const request = ++copyRequest.current;
+    setCopyResult(null);
+    const ok = await copyApiKey(text);
+    if (request === copyRequest.current) setCopyResult({ id, ok });
   }, []);
 
+  const configured = managedKeys.length > 0;
+  const pinLabel = t(pinned ? 'workspaceUi.unpin' : 'workspaceUi.pin');
   return (
-    <div className="apikey-fun-page">
-      <ApiKeyFunPromotionHeader onOpen={openExternal} />
+    <div className={configured ? "apikey-fun-page is-configured" : "apikey-fun-page"}>
+      <ApiKeyFunPromotionHeader compact={configured}>
+        <button type="button" className="workspace-icon-btn apikey-fun-pin" title={pinLabel} aria-label={pinLabel}
+          aria-pressed={pinned} onClick={() => setPinned(!pinned)}>
+          {pinned ? <PinOff size={17} /> : <Pin size={17} />}
+        </button>
+      </ApiKeyFunPromotionHeader>
 
       <div className="apikey-fun-dashboard-grid">
         <main className="apikey-fun-main-col">
@@ -595,15 +435,15 @@ export function ApiKeyFunPage() {
                 <h2>{t('apiKeyFun.queryTitle', '密钥额度查询')}</h2>
               </div>
               <RelayRouteSelect value={claudeBaseUrl} root onChange={url => setMainland(relayRoute(url) === 'mainland')} />
-              <div className="apikey-fun-key-preview">
-                <KeyRound size={14} />
-                <span>{maskedApiKey || t('apiKeyFun.keyNotSet', '未输入秘钥')}</span>
-              </div>
+              {currentKey && <button type="button" className="workspace-icon-btn apikey-fun-refresh"
+                onClick={refresh} title={refreshLabel} aria-label={refreshLabel} disabled={refreshBusy}>
+                <RefreshCw size={16} className={refreshBusy ? 'spin' : ''} />
+              </button>}
             </div>
 
             <div className="apikey-fun-form-grid apikey-fun-form-grid-single">
               <label className="apikey-fun-field apikey-fun-field-wide">
-                <span>{t('apiKeyFun.apiKeyLabel', 'API Key')}</span>
+                <span>{t('apiKeyFun.apiKeyLabel', 'API Key')}{maskedApiKey && ' · ' + maskedApiKey}</span>
                 <div className="apikey-fun-secret-input">
                   <input
                     value={apiKey}
@@ -618,7 +458,7 @@ export function ApiKeyFunPage() {
                     <button
                       type="button"
                       className="apikey-fun-icon-button copy-btn"
-                      onClick={(e) => handleCopyToClipboard(apiKey, 'input', e)}
+                      onClick={() => void handleCopyToClipboard(apiKey, 'input')}
                       title={t('apiKeyFun.copyKey', '复制密钥')}
                     >
                       {copiedId === 'input' ? <CheckCircle2 size={16} className="success-icon" /> : <Copy size={16} />}
@@ -631,10 +471,6 @@ export function ApiKeyFunPage() {
                       onClick={() => {
                       setApiKey('');
                       setUsageError(null);
-                      setUsage(null);
-                      setApiKeyModels([]);
-                      setModelsError(null);
-                      setQueryingModels(false);
                     }}
                     title={t('apiKeyFun.clearKey', '清空输入')}
                   >
@@ -651,8 +487,14 @@ export function ApiKeyFunPage() {
                   </button>
                 </div>
               </label>
+              {failedCopyId === 'input' && (
+                <span className="apikey-fun-copy-error" role="alert">{t('common.shared.export.copyFailed')}</span>
+              )}
             </div>
 
+            {!configured && !currentKey && !vaultLoading && !vaultLoadFailed && !vaultNeedsRecovery && (
+              <p className="apikey-fun-connect-hint">{t('workspaceUi.relaySetup')}</p>
+            )}
             <div className="apikey-fun-action-row apikey-fun-key-actions">
               <div className="apikey-fun-primary-actions">
                 <button className="btn apikey-fun-save-btn" disabled={!currentKey} onClick={handleSaveCurrentKey}>
@@ -735,21 +577,20 @@ export function ApiKeyFunPage() {
               )}
             </div>
 
-            {usageError && (
-              <div className="apikey-fun-message error">
-                {usageError}
+            {(usageError || queryError) && (
+              <div className="apikey-fun-message error" role="alert">
+                {usageError || queryError}
               </div>
             )}
           </section>
 
-          {/* 数值卡片展示 */}
-          <div className="apikey-fun-usage-grid">
+          {currentKey && <div className="apikey-fun-usage-grid">
             <div className={`apikey-fun-usage-card primary ${queryingUsage ? 'loading' : ''}`}>
               <span>{t('apiKeyFun.usage.remaining', '剩余额度')}</span>
               {queryingUsage ? (
                 <div className="apikey-fun-skeleton-text" />
               ) : (
-                <strong>{usagePrimaryValue(usage)}</strong>
+                <strong>{usagePrimaryValue(usage, unlimited)}</strong>
               )}
             </div>
             <div className={`apikey-fun-usage-card ${queryingUsage ? 'loading' : ''}`}>
@@ -792,44 +633,7 @@ export function ApiKeyFunPage() {
                 <strong>{formatNumber(usage?.totalTotalTokens)}</strong>
               )}
             </div>
-          </div>
-
-          <section className="apikey-fun-dashboard-panel apikey-fun-models-panel">
-            <div className="apikey-fun-panel-head">
-              <div>
-                <h2>{t('apiKeyFun.models.title', '可用模型')}</h2>
-              </div>
-              <div className="apikey-fun-model-count">
-                {queryingModels
-                  ? t('apiKeyFun.models.loading', '读取中')
-                  : t('apiKeyFun.models.count', {
-                      defaultValue: '{{count}} 个模型',
-                      count: apiKeyFunModelCatalog.length,
-                    })}
-              </div>
-            </div>
-            {queryingModels ? (
-              <div className="apikey-fun-model-empty">
-                {t('apiKeyFun.models.loadingDesc', '正在从当前 API Key 读取模型列表...')}
-              </div>
-            ) : modelsError ? (
-              <div className="apikey-fun-model-empty">
-                {modelsError}
-              </div>
-            ) : apiKeyFunModelCatalog.length === 0 ? (
-              <div className="apikey-fun-model-empty">
-                {currentKey
-                  ? t('apiKeyFun.models.emptyFromKey', '当前 API Key 未返回模型列表。')
-                  : t('apiKeyFun.models.empty', '输入 API Key 后读取可用模型。')}
-              </div>
-            ) : (
-              <div className="apikey-fun-model-list">
-                {apiKeyFunModelCatalog.map((model) => (
-                  <span className="apikey-fun-model-chip" key={model}>{model}</span>
-                ))}
-              </div>
-            )}
-          </section>
+          </div>}
         </main>
 
         <aside className="apikey-fun-sidebar-col">
@@ -883,28 +687,22 @@ export function ApiKeyFunPage() {
                       {isEditing ? (
                         <form className="apikey-fun-rename-form" onSubmit={(e) => handleSaveRename(item.id, e)}>
                           <input
-                            ref={(el) => el?.focus()}
+                            autoFocus
+                            aria-label={t('apiKeyFun.keyManager.editAlias')}
                             className="apikey-fun-rename-input"
                             value={editNameValue}
                             placeholder={t('apiKeyFun.keyManager.renamePlaceholder', '输入新别名...')}
                             onChange={(e) => setEditNameValue(e.target.value)}
                             onBlur={() => handleSaveRename(item.id)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Escape') handleCancelRename();
+                              if (e.key === 'Escape' && !e.nativeEvent.isComposing) handleCancelRename();
                             }}
                           />
                         </form>
                       ) : (
                         <button className="apikey-fun-key-select" onClick={() => handleUseManagedKey(item)}>
                           <span className="apikey-fun-key-name-row">
-                            <span className="name-text">{item.name}</span>
-                            <span
-                              className="edit-icon-btn"
-                              title={t('apiKeyFun.keyManager.editAlias', '修改别名')}
-                              onClick={(e) => handleStartRename(item, e)}
-                            >
-                              <Pencil size={12} />
-                            </span>
+                            <span className="name-text" title={item.name}>{item.name}</span>
                           </span>
                           <span className="apikey-fun-key-meta">
                             <small>
@@ -921,6 +719,9 @@ export function ApiKeyFunPage() {
                                 time: formatManagedKeyTime(item.createdAt),
                               })}
                             </small>
+                            {failedCopyId === item.id && (
+                              <span className="apikey-fun-copy-error" role="alert">{t('common.shared.export.copyFailed')}</span>
+                            )}
                             {actionState?.message && (
                               <small className={`apikey-fun-key-action-state ${actionState.status}`}>
                                 {actionState.message}
@@ -931,6 +732,16 @@ export function ApiKeyFunPage() {
                       )}
                       
                       <div className="apikey-fun-key-item-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost apikey-fun-key-rename"
+                          title={t('apiKeyFun.keyManager.editAlias')}
+                          aria-label={t('apiKeyFun.keyManager.editAlias')}
+                          onClick={() => handleStartRename(item)}
+                          disabled={isEditing}
+                        >
+                          <Pencil size={14} />
+                        </button>
                         <button
                           type="button"
                           className="apikey-fun-key-copy"
@@ -945,7 +756,7 @@ export function ApiKeyFunPage() {
                         <button
                           type="button"
                           className="apikey-fun-key-copy"
-                          onClick={(e) => handleCopyToClipboard(item.key, item.id, e)}
+                          onClick={() => void handleCopyToClipboard(item.key, item.id)}
                           title={t('apiKeyFun.copyKey', '复制密钥')}
                         >
                           {copiedId === item.id ? (
@@ -977,6 +788,58 @@ export function ApiKeyFunPage() {
           </section>
         </aside>
       </div>
+      {currentKey && (
+        <section className="apikey-fun-dashboard-panel apikey-fun-models-panel">
+          <div className="apikey-fun-panel-head">
+            <div>
+              <h2>{t('apiKeyFun.models.title', '可用模型')}</h2>
+            </div>
+            <div className="apikey-fun-model-count">
+              {queryingModels
+                ? t('apiKeyFun.models.loading', '读取中')
+                : t('apiKeyFun.models.count', {
+                    defaultValue: '{{count}} 个模型',
+                    count: shownModels.length,
+                  })}
+            </div>
+            {apiKeyFunModelCatalog.length > 0 && (
+              <WorkspaceSearch label={t('workspaceUi.searchModels')} value={filterModel} onChange={setFilterModel} />
+            )}
+          </div>
+          {queryingModels ? (
+            <div className="apikey-fun-model-empty">
+              {t('apiKeyFun.models.loadingDesc', '正在从当前 API Key 读取模型列表...')}
+            </div>
+          ) : modelsError ? (
+            <div className="apikey-fun-model-empty">
+              {modelsError}
+            </div>
+          ) : apiKeyFunModelCatalog.length === 0 ? (
+            <div className="apikey-fun-model-empty">
+              {currentKey
+                ? t('apiKeyFun.models.emptyFromKey', '当前 API Key 未返回模型列表。')
+                : t('apiKeyFun.models.empty', '输入 API Key 后读取可用模型。')}
+            </div>
+          ) : (
+            <>
+              <div className="apikey-fun-model-list">
+                {shownModels.map(model => {
+                  const id = 'model:' + model;
+                  const label = t(copiedId === id ? 'common.copied' : 'common.copy') + ' · ' + model;
+                  return <button type="button" className="workspace-plain-btn workspace-relay-model"
+                    key={model} title={label} aria-label={label} onClick={() => void handleCopyToClipboard(model, id)}>
+                    <span className="workspace-truncate">{model}</span>
+                    {copiedId === id ? <CheckCircle2 size={14} /> : <Copy size={14} />}
+                  </button>;
+                })}
+                {!shownModels.length && <span role="status">{t('workspaceUi.noMatches')}</span>}
+              </div>
+              {failedCopyId?.startsWith('model:') &&
+                <span className="apikey-fun-copy-error" role="alert">{t('common.shared.export.copyFailed')}</span>}
+            </>
+          )}
+        </section>
+      )}
       {configKey && (
         <ApiKeyFunKeyConfigModal
           endpoint={claudeBaseUrl}
@@ -989,7 +852,7 @@ export function ApiKeyFunPage() {
       )}
       {pendingDeleteKey && (
         <div className="modal-overlay">
-          <div className="modal-content apikey-fun-delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="apikey-fun-delete-title" onClick={(e) => e.stopPropagation()}>
+          <DialogSurface onDismiss={deletingKey ? undefined : closeDeleteKeyDialog} className="modal-content apikey-fun-delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="apikey-fun-delete-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2 id="apikey-fun-delete-title">{t('common.delete', '删除')}</h2>
               <button
@@ -1030,7 +893,7 @@ export function ApiKeyFunPage() {
                 {deletingKey ? t('common.processing') : t('common.delete', '删除')}
               </button>
             </div>
-          </div>
+          </DialogSurface>
         </div>
       )}
     </div>

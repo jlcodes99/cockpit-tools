@@ -12,7 +12,6 @@ import {
 } from '../utils/userMemory';
 
 export type AccountsFilterType = AccountFilterType | typeof VALID_ACCOUNTS_FILTER_VALUE;
-export type ViewMode = 'grid' | 'list' | 'compact';
 
 export interface VerificationDetailRecord {
   status: string;
@@ -69,7 +68,6 @@ export const ANTIGRAVITY_TOKEN_BATCH_EXAMPLE = `[
   {"refreshToken":"1//0gTokenB..."}
 ]`;
 export const ANTIGRAVITY_FILTER_PERSISTENCE_SCOPE = normalizeAccountsOverviewScope('antigravity');
-export const ANTIGRAVITY_FILTER_FIELD_VIEW_MODE = 'view_mode';
 export const ANTIGRAVITY_FILTER_FIELD_SORT_BY = 'sort_by';
 export const ANTIGRAVITY_FILTER_FIELD_SORT_DIRECTION = 'sort_direction';
 export const ANTIGRAVITY_FILTER_FIELD_FILTER_TYPES = 'filter_types';
@@ -148,14 +146,6 @@ export function buildAntigravityAccountNoteUpdate(form: AntigravityAccountNoteFo
     phoneNumber: form.phoneNumber,
     mailUrl: form.mailUrl,
   };
-}
-
-export function oauthNoteChanges(form: AntigravityAccountNoteFormState, target?: Account | null) {
-  const original = buildAntigravityAccountNoteUpdate(buildAntigravityAccountNoteForm(target));
-  const changes = buildAntigravityAccountNoteUpdate(form);
-  // A cached row may not include sensitive fields. Never clear them on reauthorization.
-  return Object.fromEntries(Object.entries(changes).filter(([key, value]) =>
-    value !== original[key as keyof typeof original]));
 }
 
 export function isPendingAntigravityAccount(account?: Account | null): boolean {

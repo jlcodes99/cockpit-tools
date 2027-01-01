@@ -6,6 +6,7 @@ import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { useModalScrollLock } from '../../hooks/useModalScrollLock';
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { preflightCodexProxyEngine } from '../../services/codexProxyEngineService';
+import { proxyEnginePrerequisiteCode, proxyEnginePrerequisiteKey } from '../../utils/codexProxyEnginePrerequisite';
 import { useCodexProxyEngine } from './useCodexProxyEngine';
 import { CodexProxyEnginePanel } from './CodexProxyEngineCard';
 import '../../styles/pages/codex-proxy-engine-required.css';
@@ -17,7 +18,9 @@ export function CodexProxyEngineRequiredDialog({ reason, onClose }: { reason: st
   const root = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState('');
   const checkingRef = useRef(false);
+  useEffect(() => { setCheckError(''); }, [engine.action, reason]);
   const mounted = useRef(true);
   const installJob = useRef<string | null>(null);
   useModalFocusTrap(root, true);
@@ -30,12 +33,17 @@ export function CodexProxyEngineRequiredDialog({ reason, onClose }: { reason: st
   }, [engine.active, engine.phase, engine.status?.jobId, onClose]);
   const recheck = async () => {
     if (checkingRef.current) return;
-    checkingRef.current = true; setChecking(true);
+    checkingRef.current = true; setChecking(true); setCheckError('');
     try {
       await preflightCodexProxyEngine();
       if (mounted.current) { engine.clearPreflightFailure(); engine.refresh(); onClose(); }
-    } catch { /* The shared prerequisite handler preserves the failure and installer. */ }
-    finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
+    } catch (error) {
+      // Installer errors already appear on its panel. A transient timeout is
+      // local to this check and must not change the engine's readiness.
+      if (mounted.current && !proxyEnginePrerequisiteCode(error)) {
+        setCheckError(proxyEnginePrerequisiteKey(error) ?? 'codex.proxy.engine.statusUnavailable');
+      }
+    } finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
   const missing = reason === 'PROXY_ENGINE_MISSING';
   return createPortal(<div className="modal-overlay codex-proxy-engine-required-overlay">
@@ -45,6 +53,8 @@ export function CodexProxyEngineRequiredDialog({ reason, onClose }: { reason: st
       <div className="modal-body">
         <p className="codex-proxy-page-note">{t(`codex.proxy.engine.${missing ? 'requiredHint' : 'repairHint'}`)}</p>
         <CodexProxyEnginePanel engine={engine} />
+        {checkError && <p className="codex-proxy-engine-error" role="alert"
+          ref={(node) => node?.scrollIntoView({ block: 'nearest' })}>{t(checkError)}</p>}
         {checking && <p className="codex-proxy-page-note" role="status">{t('codex.proxy.engine.checkingPrerequisite')}</p>}
       </div>
       <footer className="modal-footer">

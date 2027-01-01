@@ -580,7 +580,7 @@ fn collect_running_process_exe_by_pid() -> HashMap<u32, String> {
                     Err(_) => continue,
                 };
                 // Extract exe path: for .app bundles, find Contents/MacOS/ boundary
-                let lower = cmdline.to_lowercase();
+                let lower = cmdline.to_ascii_lowercase();
                 let exe = if let Some(contents_pos) = lower.find(".app/contents/macos/") {
                     let after = contents_pos + ".app/contents/macos/".len();
                     let rest = &cmdline[after..];
@@ -853,8 +853,6 @@ fn focus_window_by_pid(pid: u32) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn focus_window_by_pid(pid: u32) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-
     let command = format!(
         r#"$targetPid={pid};$h=[IntPtr]::Zero;for($i=0;$i -lt 20;$i++){{$p=Get-Process -Id $targetPid -ErrorAction Stop;$h=$p.MainWindowHandle;if ($h -ne 0) {{ break }};Start-Sleep -Milliseconds 150}};if ($h -eq 0) {{ throw 'MAIN_WINDOW_HANDLE_EMPTY' }};Add-Type @'
 using System;
@@ -865,11 +863,15 @@ public class Win32 {{
 }}
 '@;[Win32]::ShowWindowAsync($h, 9) | Out-Null;[Win32]::SetForegroundWindow($h) | Out-Null;"#
     );
-    let output = Command::new("powershell")
-        .creation_flags(0x08000000)
-        .args(["-NoProfile", "-NonInteractive", "-Command", &command])
-        .output()
-        .map_err(|e| format!("调用 PowerShell 失败: {}", e))?;
+    let mut probe = crate::modules::process_timeout::build_powershell_command(
+        "powershell",
+        &["-Command", &command],
+    );
+    let output = crate::modules::process_timeout::output_with_timeout(
+        &mut probe,
+        std::time::Duration::from_secs(10),
+    )
+    .map_err(|e| format!("调用 PowerShell 失败: {}", e))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -976,7 +978,7 @@ fn detect_kiro_exec_path() -> Option<PathBuf> {
                 .output()
             {
                 let cmdline = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                let lower = cmdline.to_lowercase();
+                let lower = cmdline.to_ascii_lowercase();
                 if let Some(contents_pos) = lower.find(".app/contents/macos/") {
                     let after = contents_pos + ".app/contents/macos/".len();
                     let rest = &cmdline[after..];
@@ -1587,7 +1589,7 @@ fn write_local_auth_token_file(account: &KiroAccount) -> Result<(), String> {
 
     let content =
         serde_json::to_string_pretty(&raw).map_err(|e| format!("序列化本地 token 失败: {}", e))?;
-    fs::write(&token_path, content)
+    crate::modules::atomic_write::write_secret_string_atomic(&token_path, &content)
         .map_err(|e| format!("写入本地 token 文件失败({}): {}", token_path.display(), e))
 }
 
@@ -1645,7 +1647,7 @@ fn write_profile_file(profile_dir: &Path, account: &KiroAccount) -> Result<(), S
 
     let content = serde_json::to_string_pretty(&raw)
         .map_err(|e| format!("序列化 profile.json 失败: {}", e))?;
-    fs::write(&profile_path, content)
+    crate::modules::atomic_write::write_string_atomic(&profile_path, &content)
         .map_err(|e| format!("写入 profile.json 失败({}): {}", profile_path.display(), e))
 }
 

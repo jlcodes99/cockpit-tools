@@ -18,6 +18,10 @@ static ADDRESS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"']+"#).unwrap());
 static ACTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^([^:\n]+):\s*(https://\S+)$").unwrap());
+static PLAN_VERIFICATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:verification (?:is )?required|verify your account|validation_required)")
+        .unwrap()
+});
 
 #[derive(Debug, Default)]
 pub(super) struct CliError {
@@ -35,6 +39,7 @@ fn action_url(raw: &str, secrets: &[&str]) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
         && !raw.contains('\\')
+        && !CREDENTIAL.is_match(url.path())
         && !url.fragment().is_some_and(|part| CREDENTIAL.is_match(part))
         && !secrets.iter().any(|v| !v.is_empty() && raw.contains(v))
         && !url.query_pairs().any(|(key, value)| {
@@ -69,7 +74,8 @@ impl CliError {
                 if action_url(url, secrets) {
                     if matches!(
                         label.as_str(),
-                        "verify account"
+                        "verify"
+                            | "verify account"
                             | "verify your account"
                             | "verification"
                             | "validation url"
@@ -81,7 +87,20 @@ impl CliError {
                 }
                 continue;
             }
-            let mut safe = line.to_string();
+            // agy selectUnifiedPlan appends the action URL in parentheses.
+            // Separate it before redacting the text, just like "Verify account:".
+            let mut message = line;
+            if let Some((reason, url)) = line.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
+                if PLAN_VERIFICATION.is_match(reason)
+                    && url.starts_with("https://")
+                    && !url.contains(char::is_whitespace)
+                    && action_url(url, secrets)
+                {
+                    result.validation_url.get_or_insert_with(|| url.to_string());
+                    message = reason;
+                }
+            }
+            let mut safe = message.to_string();
             for secret in secrets.iter().filter(|s| !s.is_empty()) {
                 safe = safe.replace(*secret, "[REDACTED]");
             }
@@ -187,6 +206,38 @@ mod tests {
         ] {
             let err = CliError::parse(line, &[]);
             assert!(err.appeal_url.is_none() && err.validation_url.is_none());
+        }
+    }
+
+    #[test]
+    fn plan_verification_keeps_the_action_out_of_copied_error_text() {
+        let reason = "Error: Account verification is required for your personal Antigravity plan. Verify your account to continue.";
+        let url = "https://accounts.google.com/signin/v4/check?state=one&continue=a%2Fb";
+        for text in [
+            format!("{reason} ({url})"),
+            format!("{reason}\nVerify: {url}"),
+        ] {
+            let err = CliError::from_output(b"", text.as_bytes(), &[]).unwrap();
+            assert_eq!(err.message, reason);
+            assert_eq!(err.display(), format!("{reason}\nVerify account: {url}"));
+        }
+        assert!(
+            CliError::parse(&format!("Error: Network error ({url})"), &[])
+                .validation_url
+                .is_none()
+        );
+        for unsafe_url in [
+            "https://example.org/oauth-callback?state=private",
+            "https://accounts.google.com/o/oauth2/auth?state=private",
+            "https://example.org/check?code=private",
+            "https://example.org/check?token=ya29.private",
+            "https://example.org/4/private",
+            "https://example.org/check?flow=submitted",
+            "http://example.org/private",
+        ] {
+            let err = CliError::parse(&format!("{reason} ({unsafe_url})"), &["submitted"]);
+            assert!(err.validation_url.is_none());
+            assert!(!err.message.contains("private"));
         }
     }
 }

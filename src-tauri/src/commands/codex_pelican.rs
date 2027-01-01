@@ -1,7 +1,43 @@
 use crate::modules::codex_pelican::{
-    self, Artifact, Batch, CleanupSummary, FingerprintDataStatus, History, PreparedChallenge,
+    self, monitor, Artifact, Batch, CleanupSummary, FingerprintDataStatus, History, PreparedChallenge,
     RetentionSettings, StartRequest,
 };
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_list() -> Result<Vec<monitor::Schedule>, String> {
+    monitor::list().await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_set(settings: monitor::Settings) -> Result<monitor::Schedule, String> {
+    monitor::configure(settings).await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_set_many(
+    settings: Vec<monitor::Settings>,
+) -> Result<Vec<monitor::Schedule>, String> {
+    monitor::configure_many(settings).await
+}
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_release(
+    app: tauri::AppHandle,
+    account_id: String,
+) -> Result<monitor::Schedule, String> {
+    use tauri::Emitter;
+    let saved = monitor::release(account_id.clone()).await?;
+    let _ = app.emit("codex://pelican-monitor", &account_id);
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn codex_pelican_monitor_history(
+    account_id: String,
+    before: Option<i64>,
+) -> Result<monitor::History, String> {
+    monitor::history(account_id, before).await
+}
 
 #[tauri::command]
 pub async fn codex_pelican_start(
@@ -83,15 +119,18 @@ pub async fn codex_pelican_delete(batch_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn codex_pelican_fingerprint_data_status() -> Result<FingerprintDataStatus, String> {
-    codex_pelican::data_status().await
+pub async fn codex_pelican_fingerprint_data_status(
+    models: Option<Vec<String>>,
+) -> Result<FingerprintDataStatus, String> {
+    codex_pelican::data_status(&models.unwrap_or_default()).await
 }
 
 #[tauri::command]
 pub async fn codex_pelican_fingerprint_data_refresh(
     force: bool,
+    models: Option<Vec<String>>,
 ) -> Result<FingerprintDataStatus, String> {
-    codex_pelican::data_refresh(force).await
+    codex_pelican::data_refresh(force, &models.unwrap_or_default()).await
 }
 
 #[tauri::command]

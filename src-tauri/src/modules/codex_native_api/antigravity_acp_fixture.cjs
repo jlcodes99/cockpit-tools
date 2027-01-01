@@ -8,6 +8,9 @@ const failureFile = path.join(profile, 'fixture-rpc-error.json');
 const rpcFailure = fs.existsSync(failureFile) ? JSON.parse(fs.readFileSync(failureFile, 'utf8')) : null;
 const acpLog = path.join(profile, 'antigravity-acp', 'log');
 const sessionId = 'fixture-session';
+const fetchPlan = path.join(profile, 'fixture-catalog.json');
+const fetchEvents = path.join(profile, 'fixture-catalog-events');
+const simulateFetch = workbuddy && fs.existsSync(fetchPlan);
 let delegatedTools = [];
 let receivedImage = false;
 let waitingForImage;
@@ -96,8 +99,14 @@ async function callCodexTool(name, input) {
 }
 
 readline.createInterface({ input: process.stdin }).on('line', async (line) => {
-  const { id, method, params, result } = JSON.parse(line);
-  if (workbuddy && !method && !id) fullAccess = JSON.parse(line).fullAccess === true;
+  const message = JSON.parse(line);
+  const { id, method, params, result } = message;
+  if (workbuddy && !method && !id) {
+    fullAccess = message.fullAccess === true;
+    if (simulateFetch && message.accessToken === 'fixture-rotated-on-recheck') {
+      fs.appendFileSync(fetchEvents, 'updated-credential\n');
+    }
+  }
   if (rpcFailure && rpcFailure.method === method) return send({ id, error: rpcFailure.error });
   if (typeof id === 'string' && id.startsWith('fixture-delegate-') && !method) {
     pendingCalls.get(id)(result);
@@ -133,6 +142,19 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     case 'session/load':
     case 'session/resume': {
       sessionCwd = params.cwd;
+      if (simulateFetch) {
+        fs.appendFileSync(fetchEvents, method + '\n');
+        const plan = JSON.parse(fs.readFileSync(fetchPlan, 'utf8'));
+        if (plan.failures > 0) {
+          plan.failures--;
+          fs.writeFileSync(fetchPlan, JSON.stringify(plan));
+          fs.writeFileSync(path.join(profile, 'config-fetch-cooldown.json'),
+            JSON.stringify({ failedAt: Date.now() - plan.ageMs }));
+          const partial = settings();
+          partial.models.availableModels = [];
+          return answer(id, partial);
+        }
+      }
       if (method === 'session/new') writeState({ turns: 0, compactions: 0, toolCalls: 0 });
       if (method !== 'session/new' && (params.sessionId !== sessionId || !fs.existsSync(state))) {
         return send({ id, error: { code: -32002, message: 'Unknown session' } });
@@ -148,10 +170,14 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
       notify('config_option_update', { configOptions: settings().configOptions });
       return answer(id, settings());
     case 'session/prompt': {
+      if (simulateFetch) fs.appendFileSync(fetchEvents, method + '\n');
       const stored = readState();
       const text = params.prompt[0].text;
       if (text.includes('legacy-tool-sentinel')) throw new Error('Recovered duplicate tool commentary');
       const prompt = text.split('End of historical conversation.\n\n').at(-1);
+      if (simulateFetch && prompt.includes('verify selected settings') && !prompt.includes('first instruction')) {
+        throw new Error('Catalog retry dropped the first instruction or moved it to history');
+      }
       if (prompt.includes('ordinary question fixture') || prompt.includes('scheduled probe')) {
         const manual = prompt.includes('ordinary question fixture');
         const expected = manual
@@ -444,6 +470,15 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
         notify('agent_message_chunk', {content:{type:'text',text:'plete{title="已核对页面"}\n\nscreen checked'}});
         writeState(stored);
         return answer(id,{stopReason:'end_turn'});
+      }
+      if (prompt.includes('collaboration loopback fixture')) {
+        // Address only this isolated Codex CLI's own root. No child or remote model is needed.
+        const message = 'review fixture: compare main with origin/main\n保留未提交的文件';
+        const result = await callCodexTool('collaboration.send_message', {target: '/root', message});
+        const delivered = typeof result === 'string' && result.includes('Message Type: MESSAGE')
+          && result.split(message).length === 2;
+        notify('agent_message_chunk', {content: {type: 'text', text: delivered ? 'received task once' : 'missing or repeated task'}});
+        return answer(id, {stopReason: 'end_turn'});
       }
       if (prompt.includes('discovered agents fixture')) {
         const page = JSON.parse(await callCodexTool('tool_search', { query: 'spawn_agent' }));

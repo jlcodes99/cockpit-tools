@@ -41,7 +41,7 @@ export interface GrokQuota {
  * Sanitized account DTO returned to the UI. OAuth credentials remain in the
  * Rust backend; `access_token` is always empty for shared-view compatibility.
  */
-export type GrokAuthMode = "oauth" | "api_key";
+export type GrokAuthMode = "oauth" | "cursor" | "api_key";
 
 export interface GrokAccount {
   id: string;

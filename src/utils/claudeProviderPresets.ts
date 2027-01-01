@@ -576,6 +576,13 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
     baseUrl: 'https://aigrow.gg',
     website: 'https://aigrow.gg/ai-api',
     apiKeyUrl: 'https://aigrow.gg/dashboard/api',
+    modelCatalog: [
+      'claude-haiku-5.5',
+      'claude-sonnet-5.6',
+      'claude-sonnet-5.5',
+      'claude-opus-5.6',
+      'claude-opus-5.5',
+    ],
     extraEnv: modelEnv('claude-haiku-5.5', {
       ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5.5',
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
@@ -754,7 +761,22 @@ export const CLAUDE_API_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset[] = [
   },
   {
     id: 'volcengine_agentplan',
-    name: '火山Agentplan',
+    name: '火山 Agent Plan',
+    baseUrls: ['https://ark.cn-beijing.volces.com/api/plan'],
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+    website: 'https://ark.volcengine.com/region:cn-beijing/subscription/agent-plan',
+    isPartner: true,
+    modelCatalog: ['ark-code-latest'],
+    extraEnv: {
+      ANTHROPIC_MODEL: 'ark-code-latest',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'ark-code-latest',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'ark-code-latest',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'ark-code-latest',
+    },
+  },
+  {
+    id: 'volcengine_codingplan',
+    name: '火山 Coding Plan',
     baseUrls: ['https://ark.cn-beijing.volces.com/api/coding'],
     apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
     website: 'https://www.volcengine.com/product/ark',

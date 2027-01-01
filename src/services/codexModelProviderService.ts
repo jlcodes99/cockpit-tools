@@ -2,6 +2,7 @@ import { resolveCodexProviderCapabilityProfile } from "../utils/codexProviderGat
 import { normalizeCustomProviderUsage, type CustomProviderUsage } from '../utils/codexCustomProviderUsage';
 import { openAIUsageBinding, isOpenAIOfficialUsageUrl, OPENAI_OFFICIAL_USAGE_BASE_URL, resolveAccountUsageBaseUrl } from '../utils/openaiOfficialUsage';
 import { invoke } from '@tauri-apps/api/core';
+import type { TFunction } from 'i18next';
 import type { CodexAccount } from '../types/codex';
 import type {
   CodexProviderEnableModePreference,
@@ -25,11 +26,12 @@ import {
 } from '../utils/apikeyFunLinks';
 import {
   queryModelProviderUsage,
+  resolveModelProviderUsageMode,
   type ModelProviderUsageSummary,
 } from './modelProviderUsageService';
 import { moveCodexProviderApiKey } from '../utils/codexModelProviderApiKeyMove';
 import { migrateCodexModelProviderVisionCapabilities } from '../utils/codexModelProviderVisionMigration';
-import { cloneCodexProviderModelConfig, type CodexProviderModelConfig } from '../utils/codexModelProviderKeyConfig';
+import { cloneCodexProviderModelConfig, modelCapabilitiesFromAccount, type CodexProviderModelCapabilities, type CodexProviderModelConfig } from '../utils/codexModelProviderKeyConfig';
 
 export interface CodexModelProviderApiKey extends CodexProviderModelConfig {
   id: string;
@@ -52,8 +54,9 @@ export interface CodexModelProvider {
   modelCatalog?: string[];
   opencodeGoCatalogVersion?: number;
   modelContextWindows?: Record<string, number>;
+  responsesTools?: CodexProviderModelConfig['responsesTools'];
   supportsVision?: boolean;
-  modelCapabilities?: Record<string, { supportsVision?: boolean }>;
+  modelCapabilities?: CodexProviderModelCapabilities;
   visionRoutingModel?: string;
   boundInstanceId?: string;
   website?: string;
@@ -85,8 +88,9 @@ interface UpsertFromCredentialInput {
   sourceTag?: string | null;
   modelCatalog?: string[];
   modelContextWindows?: Record<string, number>;
+  responsesTools?: CodexProviderModelConfig['responsesTools'];
   supportsVision?: boolean;
-  modelCapabilities?: Record<string, { supportsVision?: boolean }>;
+  modelCapabilities?: CodexProviderModelCapabilities;
   visionRoutingModel?: string | null;
   website?: string | null;
   apiKeyUrl?: string | null;
@@ -99,6 +103,7 @@ interface UpsertFromCredentialInput {
 let providerIdCounter = 0;
 let keyIdCounter = 0;
 let cachedProviders: CodexModelProvider[] | null = null;
+let providersCacheRevision = 0;
 let providerMutationTail: Promise<unknown> = Promise.resolve();
 
 function serializeProviderMutation<T>(operation: () => Promise<T>): Promise<T> {
@@ -201,15 +206,18 @@ export function normalizeModelContextWindows(
 
 function normalizeModelCapabilities(
   value: unknown,
-): Record<string, { supportsVision?: boolean }> | undefined {
+): CodexProviderModelCapabilities | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const result: Record<string, { supportsVision?: boolean }> = {};
+  const result: CodexProviderModelCapabilities = {};
   for (const [rawModel, rawCapability] of Object.entries(value as Record<string, unknown>)) {
     const model = rawModel.trim().toLowerCase();
     if (!model || !rawCapability || typeof rawCapability !== 'object') continue;
-    const supportsVision = (rawCapability as { supportsVision?: unknown }).supportsVision;
-    if (typeof supportsVision === 'boolean') {
-      result[model] = { supportsVision };
+    const { supportsVision, supportsAudio } = rawCapability as Record<string, unknown>;
+    if (typeof supportsVision === 'boolean' || typeof supportsAudio === 'boolean') {
+      result[model] = {
+        ...(typeof supportsVision === 'boolean' ? { supportsVision } : {}),
+        ...(typeof supportsAudio === 'boolean' ? { supportsAudio } : {}),
+      };
     }
   }
   return Object.keys(result).length > 0 ? result : undefined;
@@ -350,7 +358,7 @@ function upgradeOpenCodeGoCatalog(provider: CodexModelProvider): boolean {
     const catalog = config.modelCatalog ?? inheritedCatalog;
     if (catalog?.some((model) => model.toLowerCase() === imageModel)
       && !Object.keys(config.modelCapabilities ?? {}).some((model) => model.toLowerCase() === imageModel)) {
-      config.modelCapabilities = { ...config.modelCapabilities, [imageModel]: { supportsVision: true } };
+      config.modelCapabilities = { ...config.modelCapabilities, [imageModel]: { ...config.modelCapabilities?.[imageModel], supportsVision: true } };
     }
   };
   upgrade(provider);
@@ -422,6 +430,9 @@ function normalizeApiKeyModelConfig(value: CodexProviderModelConfig): CodexProvi
   if (value.modelContextWindows !== undefined) {
     config.modelContextWindows = normalizeModelContextWindows(value.modelContextWindows, config.modelCatalog ?? []) ?? {};
   }
+  if (value.responsesTools === 'auto' || value.responsesTools === 'search' || value.responsesTools === 'code_mode_only') {
+    config.responsesTools = value.responsesTools;
+  }
   if (typeof value.supportsVision === 'boolean') config.supportsVision = value.supportsVision;
   if (value.modelCapabilities !== undefined) config.modelCapabilities = normalizeModelCapabilities(value.modelCapabilities) ?? {};
   if (value.visionRoutingModel !== undefined) config.visionRoutingModel = sanitizeName(value.visionRoutingModel ?? '') || null;
@@ -487,6 +498,7 @@ function toValidProviderList(raw: unknown): CodexModelProvider[] {
           presetModelCatalogForBaseUrl(baseUrl) ??
           [],
       ),
+      responsesTools: normalizeApiKeyModelConfig({ responsesTools: (item as CodexProviderModelConfig).responsesTools }).responsesTools,
       supportsVision: (item as { supportsVision?: unknown }).supportsVision === true,
       modelCapabilities: normalizeModelCapabilities(
         (item as { modelCapabilities?: unknown }).modelCapabilities,
@@ -563,7 +575,11 @@ async function saveProvidersToDisk(providers: CodexModelProvider[]): Promise<voi
 
 async function ensureProvidersLoaded(): Promise<CodexModelProvider[]> {
   if (cachedProviders !== null) return cloneProviders(cachedProviders);
+  const loadRevision = providersCacheRevision;
   const loadResult = await loadProvidersFromDisk();
+  if (loadRevision !== providersCacheRevision) {
+    return ensureProvidersLoaded();
+  }
   const loadedProviders = loadResult.providers;
   let loaded = loadedProviders.filter((provider) => {
     // 兼容清理：移除旧版本自动注入但未配置 API Key 的默认预设项
@@ -595,7 +611,12 @@ async function ensureProvidersLoaded(): Promise<CodexModelProvider[]> {
     loadResult.removedImageGenerationSetting ||
     loadResult.migratedSupportsWebsockets
   ) {
-    await saveProvidersToDisk(loaded).catch(() => { });
+    await saveProvidersToDisk(loaded).catch(() => {
+      console.warn('[Codex] Could not persist provider migration');
+    });
+  }
+  if (loadRevision !== providersCacheRevision) {
+    return ensureProvidersLoaded();
   }
   cachedProviders = loaded;
   return cloneProviders(cachedProviders);
@@ -603,8 +624,11 @@ async function ensureProvidersLoaded(): Promise<CodexModelProvider[]> {
 
 async function writeProviders(providers: CodexModelProvider[]): Promise<void> {
   const next = cloneProviders(providers);
+  const writeRevision = ++providersCacheRevision;
   await saveProvidersToDisk(next);
-  cachedProviders = next;
+  if (writeRevision === providersCacheRevision) {
+    cachedProviders = next;
+  }
 }
 
 export async function listCodexModelProviders(): Promise<CodexModelProvider[]> {
@@ -621,9 +645,23 @@ function providerCredentialForMerge(account: CodexAccount) {
 }
 
 /** Imports without provider credentials need neither the provider file nor its write queue. */
-export async function syncImportedCodexModelProviders(accounts: CodexAccount[]): Promise<void> {
-  if (!accounts.some(providerCredentialForMerge)) return;
-  await mergeCodexModelProviderApiKeysFromAccounts(accounts, { explicitImport: true });
+export async function syncImportedCodexModelProviders(accounts: CodexAccount[]): Promise<CodexAccount[]> {
+  const imported = new Map<string, CodexAccount>();
+  for (const account of accounts) {
+    if (providerCredentialForMerge(account)) imported.set(account.id, account);
+  }
+  const keys = [...imported.values()];
+  if (keys.length) await mergeCodexModelProviderApiKeysFromAccounts(keys, { explicitImport: true });
+  return keys;
+}
+
+export function formatCodexProviderImportError(error: unknown, t: TFunction): string {
+  // JSON.parse can include part of the file containing the keys.
+  return t('codex.import.providerSyncFailed', {
+    error: error instanceof SyntaxError
+      ? 'codex_model_providers.json · ' + t('common.shared.import.invalidJson')
+      : String(error).replace(/^Error:\s*/, '').trim() || t('common.failed'),
+  });
 }
 
 /** Every account entry path converges here; existing provider settings remain authoritative. */
@@ -648,9 +686,20 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
     if (!credential) continue;
     const { apiKey, baseUrl, endpoint } = credential;
     const candidates = byEndpoint.get(endpoint) ?? [];
-    const recordedId = account.api_provider_id?.trim() ?? '';
+    let recordedId = account.api_provider_id?.trim() ?? '';
+    const recorded = byId.get(recordedId);
+    // An ID from an imported file can already point at another endpoint here.
+    // Never add this credential to that endpoint or change its saved settings.
+    if (recorded && !candidates.includes(recorded)) {
+      if (!options?.explicitImport) continue;
+      recordedId = '';
+    }
     let provider = byId.get(recordedId) ?? (isManagedProviderId(recordedId)
       ? undefined : findProviderInEndpoint(candidates, apiKey) ?? undefined);
+    // Multiple owners are intentionally ambiguous. The key is already saved,
+    // so another import or background reconciliation must not create a third.
+    if (!provider && !isManagedProviderId(recordedId) &&
+        candidates.some(item => item.apiKeys.some(key => key.apiKey.trim() === apiKey))) continue;
     if (!provider && !options?.explicitImport && (isManagedProviderId(recordedId) || candidates.some(item => item.deletedAt))) continue;
     if (provider?.deletedAt && !options?.explicitImport) continue;
     if (!provider || provider.deletedAt) {
@@ -666,8 +715,9 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
         supportsVision: account.api_supports_vision === true,
         modelCatalog: normalizeModelCatalog(account.api_model_catalog) ?? presetModelCatalogForBaseUrl(baseUrl),
         modelContextWindows: normalizeModelContextWindows(account.api_model_context_windows, account.api_model_catalog ?? []),
-        modelCapabilities: account.api_model_vision_support ? Object.fromEntries(Object.entries(account.api_model_vision_support)
-          .map(([model, supportsVision]) => [model, { supportsVision }])) : undefined,
+        responsesTools: account.api_responses_tools ?? 'auto',
+        modelCapabilities: account.api_model_vision_support || account.api_model_audio_support
+          ? modelCapabilitiesFromAccount(account) : undefined,
         visionRoutingModel: account.api_vision_routing_model?.trim() || undefined,
         boundOauthAccountId: account.bound_oauth_account_id?.trim() || undefined,
         enableModePreference: 'auto', apiKeys: [], createdAt: now, updatedAt: now,
@@ -695,8 +745,9 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
       ...normalizeApiKeyModelConfig({
         modelCatalog: account.api_model_catalog, modelContextWindows: account.api_model_context_windows,
         supportsVision: account.api_supports_vision,
-        modelCapabilities: account.api_model_vision_support ? Object.fromEntries(Object.entries(account.api_model_vision_support)
-          .map(([model, supportsVision]) => [model, { supportsVision }])) : undefined,
+        responsesTools: account.api_responses_tools ?? 'auto',
+        modelCapabilities: account.api_model_vision_support || account.api_model_audio_support
+          ? modelCapabilitiesFromAccount(account) : undefined,
         visionRoutingModel: account.api_vision_routing_model,
       }),
       createdAt: now, updatedAt: now,
@@ -709,6 +760,7 @@ export const mergeCodexModelProviderApiKeysFromAccounts = serializedProviderMuta
 });
 
 export function invalidateCodexModelProviderCache(): void {
+  providersCacheRevision += 1;
   cachedProviders = null;
 }
 
@@ -746,6 +798,17 @@ export function findCodexModelProviderForAccount(
 ): CodexModelProvider | null {
   const id = account.api_provider_id?.trim() ?? '';
   const direct = findCodexModelProviderById(providers, id);
+  if (direct && account.openai_api_key) {
+    const baseUrl = resolveAccountUsageBaseUrl(account);
+    if (baseUrl && baseUrl !== direct.baseUrl &&
+        normalizeCodexModelProviderBaseUrl(baseUrl) !== normalizeCodexModelProviderBaseUrl(direct.baseUrl)) {
+      const key = account.openai_api_key.trim();
+      const imported = findCodexModelProviderByBaseUrl(providers, baseUrl, key);
+      if (imported?.apiKeys.some(item => item.apiKey.trim() === key)) return imported;
+      // A saved provider may be in the middle of propagating its own URL edit.
+      return direct.apiKeys.some(item => item.apiKey.trim() === key) ? direct : null;
+    }
+  }
   if (direct || isManagedProviderId(id)) return direct;
   return findCodexModelProviderByBaseUrl(providers, resolveAccountUsageBaseUrl(account), account.openai_api_key);
 }
@@ -779,8 +842,9 @@ export const createCodexModelProvider = serializedProviderMutation(async functio
   sourceTag?: string;
   modelCatalog?: string[];
   modelContextWindows?: Record<string, number>;
+  responsesTools?: CodexProviderModelConfig['responsesTools'];
   supportsVision?: boolean;
-  modelCapabilities?: Record<string, { supportsVision?: boolean }>;
+  modelCapabilities?: CodexProviderModelCapabilities;
   visionRoutingModel?: string;
   boundInstanceId?: string;
   website?: string;
@@ -821,6 +885,7 @@ export const createCodexModelProvider = serializedProviderMutation(async functio
         [],
     ),
     supportsVision: input.supportsVision === true,
+    responsesTools: input.responsesTools,
     modelCapabilities: normalizeModelCapabilities(input.modelCapabilities),
     visionRoutingModel: sanitizeName(input.visionRoutingModel ?? '') || undefined,
     boundInstanceId: normalizeBoundInstanceId(input.boundInstanceId),
@@ -856,8 +921,9 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
     sourceTag?: string | null;
     modelCatalog?: string[] | null;
     modelContextWindows?: Record<string, number> | null;
+    responsesTools?: CodexProviderModelConfig['responsesTools'];
     supportsVision?: boolean;
-    modelCapabilities?: Record<string, { supportsVision?: boolean }> | null;
+    modelCapabilities?: CodexProviderModelCapabilities | null;
     visionRoutingModel?: string | null;
     boundInstanceId?: string | null;
     website?: string;
@@ -889,6 +955,11 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
   if (!normalizedBaseUrl) throw new Error('PROVIDER_BASE_URL_INVALID');
 
   provider.name = nextName;
+  if (normalizeCodexModelProviderBaseUrl(provider.baseUrl) !== normalizeCodexModelProviderBaseUrl(nextBaseUrl)) {
+    // Declarations belong to the previous upstream, including per-key choices.
+    delete provider.responsesTools;
+    for (const key of provider.apiKeys) delete key.responsesTools;
+  }
   provider.baseUrl = nextBaseUrl;
   if (patch.sourceTag !== undefined) {
     provider.sourceTag =
@@ -913,6 +984,7 @@ export const updateCodexModelProvider = serializedProviderMutation(async functio
       provider.modelCatalog ?? [],
     );
   }
+  if (patch.responsesTools !== undefined) provider.responsesTools = patch.responsesTools;
   if (patch.supportsVision !== undefined) {
     provider.supportsVision = patch.supportsVision === true;
   }
@@ -1182,7 +1254,11 @@ export async function queryCodexModelProviderUsage(input: {
   customUsage?: CustomProviderUsage;
 }): Promise<CodexModelProviderUsageSummary> {
   if (!isOpenAIOfficialUsageUrl(input.baseUrl)) {
-    return queryModelProviderUsage({ ...input, respectRelayBalanceSwitch: true });
+    const summary = await queryModelProviderUsage({ ...input, respectRelayBalanceSwitch: true });
+    // Some /usage responses report the billing mode instead of the API type.
+    // Keep the original detail rows and use the same detection as account cards.
+    const mode = resolveModelProviderUsageMode(summary);
+    return mode === 'sub2api' || mode === 'new_api' ? { ...summary, mode } : summary;
   }
   if (!input.usageApiKey?.trim()) throw new Error('OPENAI_USAGE_NOT_CONFIGURED');
   const id = JSON.stringify([input.usageApiKey.trim(), input.accountId]);
@@ -1222,6 +1298,23 @@ export async function saveCodexModelProviderDetectedIntegrationType(
 ): Promise<CodexModelProvider> {
   return updateCodexModelProvider(providerId, { integrationType });
 }
+
+/** A delayed import query must not override a provider edited while it was running. */
+export const saveImportedCodexUsageTypes = serializedProviderMutation(async function (
+  detected: Map<string, { baseUrl: string; apiKey: string; mode: 'sub2api' | 'new_api' }>,
+): Promise<void> {
+  const providers = await ensureProvidersLoaded();
+  let changed = false;
+  for (const provider of providers) {
+    const result = detected.get(provider.id);
+    if (!result || provider.deletedAt || provider.integrationType || provider.customUsage ||
+        provider.baseUrl !== result.baseUrl || !provider.apiKeys.some(key => key.apiKey === result.apiKey)) continue;
+    provider.integrationType = result.mode;
+    provider.updatedAt = Date.now();
+    changed = true;
+  }
+  if (changed) await writeProviders(providers);
+});
 
 export const deleteCodexModelProvider = serializedProviderMutation(async function (providerId: string): Promise<void> {
   const providers = await ensureProvidersLoaded();
@@ -1264,6 +1357,7 @@ export const upsertCodexModelProviderFromCredential = serializedProviderMutation
         normalizeModelCatalog(input.modelCatalog) ??
         presetModelCatalogForBaseUrl(apiBaseUrl),
       supportsVision: input.supportsVision === true,
+      responsesTools: input.responsesTools,
       modelCapabilities: normalizeModelCapabilities(input.modelCapabilities),
       visionRoutingModel: sanitizeName(input.visionRoutingModel ?? '') || undefined,
       integrationType: normalizeIntegrationType(input.integrationType),

@@ -2,6 +2,12 @@ import type { ClaudeAccount } from '../types/claude';
 import { isCodexApiKeyAccount, isCodexNewApiAccount, type CodexAccount } from '../types/codex';
 import type { CodexApiKeyUsageState } from '../services/codexApiKeyUsageRefreshService';
 
+export interface AccountRefreshSummary {
+  succeeded: number;
+  failed: number;
+  firstError?: string;
+}
+
 export async function refreshAccountBatch<T>(
   targets: readonly T[],
   refresh: (target: T) => Promise<unknown>,

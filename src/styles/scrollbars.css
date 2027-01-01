@@ -6,6 +6,16 @@
   [data-overlayscrollbars-viewport] { overflow: revert-layer; }
 }
 
+/* WebKit can keep the globally styled native gutter even when it supports
+   scrollbar-width. The library only applies its pseudo-element reset without
+   that support. Limit this reset to viewports managed by OverlayScrollbars. */
+[data-overlayscrollbars-viewport]::-webkit-scrollbar,
+html[data-overlayscrollbars-viewport] > body::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
 .app-scrollbars {
   position: fixed;
   inset: 0;

@@ -117,6 +117,56 @@ class FallbackSwitchTest(unittest.TestCase):
         self.assertFalse((install / "install.lock.d").exists())
 
 
+    def test_only_the_running_servers_selected_marker_prevents_a_legacy_write(self):
+        from remote import ensure_file_storage
+        gemini = self.path.parent.resolve() / ".gemini"
+        gemini.mkdir()
+        self.path = self.path.rename(gemini / self.path.name)
+        for forced in (True, False):
+            marker = gemini / "jetski-standalone-oauth-token-unified-session"
+            other = gemini / "antigravity-unified-session"
+            if not forced:
+                marker, other = other, marker
+            env = (f"HOME={gemini.parent}\0XDG_RUNTIME_DIR={gemini}\0"
+                   f"AGY_CLI_FORCE_FILE_TOKEN_STORAGE={forced}\0").encode()
+            read = Path.read_bytes
+            def read_server(path):
+                return env if path.name == "environ" else read(path)
+            with self.subTest(forced=forced), patch.object(Path, "read_bytes", read_server):
+                other.touch()
+                self.assertIs(ensure_file_storage(123, self.path), forced)
+                marker.touch()
+                with self.assertRaisesRegex(SwitchError, "manualSignIn"):
+                    ensure_file_storage(123, self.path)
+                marker.unlink()
+                other.unlink()
+
+    def test_session_change_during_stop_keeps_original_and_unlocks(self):
+        home = self.path.parent
+        gemini = home / ".gemini"
+        install = home / ".antigravity-hub-server"
+        gemini.mkdir(mode=0o700)
+        (gemini / "antigravity").mkdir(mode=0o700)
+        install.mkdir(mode=0o700)
+        self.path = self.path.rename(gemini / self.path.name)
+        server = Server(123, "start", 1234, "fixture-csrf")
+        request = io.BytesIO(json.dumps(credential("new")).encode() + b"\n")
+        def changed(_):
+            (gemini / "antigravity-unified-session").touch()
+        with patch("remote.Path.home", return_value=home), \
+             patch("remote.running_server", return_value=server), \
+             patch("remote.ensure_file_storage", return_value=False), \
+             patch("remote.process_start", return_value="start"), \
+             patch("remote.stop_server", side_effect=changed), \
+             patch("remote.sys.argv", ["remote.py", "switch"]), \
+             patch("remote.sys.stdin", SimpleNamespace(buffer=request)), \
+             redirect_stdout(io.StringIO()), self.assertRaisesRegex(SwitchError, "interrupted"):
+            main()
+        self.assertEqual(self.read_credential(), credential("old"))
+        self.assertFalse((install / "install.lock.d").exists())
+        self.assertFalse(list(gemini.glob(".cockpit-antigravity-*")))
+
+
 class HostDirectoryTest(unittest.TestCase):
     def setUp(self):
         workspace = tempfile.TemporaryDirectory()
@@ -154,6 +204,22 @@ class HostDirectoryTest(unittest.TestCase):
         credential_file.write_text(json.dumps(credential("old")))
         credential_file.chmod(0o600)
         return home, credential_file
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux file attributes")
+    def test_libc_reads_attributes_when_python_omits_getxattr(self):
+        import ctypes
+        import errno
+        from remote import check_xattr
+        fd = os.open(self.workspace, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, fd)
+        with patch.object(os, "getxattr", None, create=True):
+            with self.assertRaises(OSError) as missing:
+                check_xattr(fd, "user.cockpit-test")
+            self.assertIn(missing.exception.errno, (errno.ENODATA, errno.ENOTSUP))
+            if missing.exception.errno != errno.ENOTSUP:
+                libc = ctypes.CDLL(None, use_errno=True)
+                self.assertEqual(libc.fsetxattr(fd, b"user.cockpit-test", b"x", 1, 0), 0)
+                check_xattr(fd, "user.cockpit-test")
 
     def test_running_server_matches_the_discovered_release(self):
         for version in ("2.36.0", "2.37.0", "3.9.1"):

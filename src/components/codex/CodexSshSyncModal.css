@@ -1,0 +1,174 @@
+/* This surface shares the SSH base classes with remote environments and Antigravity. */
+.modal-overlay.codex-ssh-settings { padding: 16px; }
+
+.codex-ssh-settings .modal-content.codex-ssh-sync-modal {
+  width: min(1000px, calc(100vw - 32px)) !important;
+  max-width: min(1000px, calc(100vw - 32px)) !important;
+  max-height: min(760px, calc(100dvh - 32px)) !important;
+  background: var(--bg-surface);
+  border-color: var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.codex-ssh-settings .codex-ssh-sync-modal__header {
+  padding-block: 12px;
+}
+
+.codex-ssh-settings .codex-ssh-sync-modal__subtitle {
+  margin-top: 4px;
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+
+.codex-ssh-settings .codex-ssh-sync-modal__icon {
+  width: 34px;
+  height: 34px;
+  background: var(--primary-light);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.codex-ssh-settings .codex-ssh-sync-modal__footer {
+  flex-direction: row;
+  align-items: center;
+  padding-block: 10px;
+  background: var(--bg-surface);
+}
+
+.codex-ssh-settings .codex-ssh-sync-modal__footer .btn {
+  width: auto;
+  flex-shrink: 0;
+}
+
+.codex-ssh-settings .codex-ssh-panel__layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 18px;
+  min-height: 0;
+}
+
+.codex-ssh-settings .codex-ssh-panel__layout.is-empty {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.codex-ssh-settings :is(.codex-ssh-panel__form, .codex-ssh-panel__list-wrap) {
+  gap: 10px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.codex-ssh-settings :is(.codex-ssh-panel__form-header, .codex-ssh-panel__list-header) {
+  min-width: 0;
+  min-height: 32px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.codex-ssh-settings .codex-ssh-panel__list-header > div { flex: 1; min-width: 0; }
+.codex-ssh-settings :is(.codex-ssh-panel__form-title, .codex-ssh-panel__list-title) {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.codex-ssh-settings .codex-ssh-panel__empty-label { font-size: 12px; color: var(--text-secondary); }
+.codex-ssh-settings .codex-ssh-panel__fields { gap: 10px; min-height: 0; }
+.codex-ssh-settings .codex-ssh-panel__field { gap: 4px; }
+.codex-ssh-settings .codex-ssh-panel__field .form-input { min-width: 0; width: 100%; }
+.codex-ssh-settings .codex-ssh-panel__field-grid--host { grid-template-columns: minmax(0, 1fr) 88px; }
+.codex-ssh-settings .codex-ssh-panel__auth { min-width: 0; gap: 4px; }
+.codex-ssh-settings .codex-ssh-panel__segmented button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+
+.codex-ssh-settings .codex-ssh-panel__switch-card {
+  min-width: 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-light);
+  border-radius: 0;
+  background: transparent;
+}
+
+.codex-ssh-settings .codex-ssh-panel__form-actions {
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.codex-ssh-settings .codex-ssh-panel__message,
+.codex-ssh-settings .codex-ssh-panel__footer {
+  flex-shrink: 0;
+  max-height: 16vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.codex-ssh-settings .codex-ssh-panel__list { min-height: 0; gap: 8px; }
+.codex-ssh-settings .codex-ssh-panel__item {
+  padding: 10px 12px;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+.codex-ssh-settings .codex-ssh-panel__item.is-selected {
+  background: color-mix(in srgb, var(--primary) 4%, var(--bg-surface));
+  box-shadow: none;
+}
+
+.codex-ssh-settings .codex-ssh-panel__item-main { gap: 6px; }
+.codex-ssh-settings :is(.codex-ssh-panel__item-meta, .codex-ssh-panel__item-title strong) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.codex-ssh-settings .codex-ssh-panel__item-actions { padding: 0; border: 0; gap: 6px; }
+.codex-ssh-settings .codex-ssh-panel__item-actions .btn:not(.icon-only) span { display: inline; }
+.codex-ssh-settings .codex-ssh-panel__item-actions .btn.codex-ssh-panel__delete { color: var(--danger); margin-inline-start: auto; }
+.codex-ssh-settings .codex-ssh-panel__item-actions .btn.codex-ssh-panel__delete:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-surface));
+}
+.codex-ssh-settings .codex-ssh-panel__sync-status { padding: 4px 8px; overflow-wrap: anywhere; }
+
+@media (min-width: 780px) {
+  .codex-ssh-settings .codex-ssh-panel__list-wrap {
+    padding-inline-start: 18px;
+    border-inline-start: 1px solid var(--border);
+  }
+  .codex-ssh-settings .is-empty .codex-ssh-panel__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+  .codex-ssh-settings .is-empty .codex-ssh-panel__auth + .codex-ssh-panel__field {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 780px) and (min-height: 500px) {
+  .codex-ssh-settings .codex-ssh-sync-modal__body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+  }
+  .codex-ssh-settings .codex-ssh-panel { min-height: 0; }
+  .codex-ssh-settings .codex-ssh-panel__layout { grid-template-rows: minmax(180px, 1fr); }
+  .codex-ssh-settings :is(.codex-ssh-panel__fields, .codex-ssh-panel__list) {
+    overflow-y: auto;
+    padding: 2px 6px 2px 2px;
+    scrollbar-width: thin;
+  }
+}
+
+@media (max-width: 779px) {
+  .codex-ssh-settings .codex-ssh-panel__layout { grid-template-columns: minmax(0, 1fr); }
+  .codex-ssh-settings .codex-ssh-panel__list-wrap { border-top: 1px solid var(--border); padding-top: 12px; }
+}

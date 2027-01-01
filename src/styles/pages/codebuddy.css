@@ -215,139 +215,80 @@
 }
 
 /* ===== 签到弹窗 ===== */
-.checkin-modal {
-  max-width: 600px;
-  width: 92vw;
-  max-height: 80vh;
+.modal-content.checkin-modal {
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  container: checkin / inline-size;
 }
 
-.checkin-modal .modal-header {
+.checkin-modal .modal-header h2,
+.checkin-modal-toolbar,
+.checkin-summary,
+.checkin-stat,
+.checkin-actions,
+.checkin-account-name-row {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 8px;
-}
-
-.checkin-modal .modal-header h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 16px;
 }
 
 .checkin-modal-toolbar {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
+  padding: 12px var(--dialog-pad, var(--ws-gutter));
+  border-bottom: 1px solid var(--ws-edge);
   flex-wrap: wrap;
-  gap: 8px;
 }
-
-.checkin-summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-}
-
-.checkin-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.checkin-stat.checked {
-  color: var(--color-success, #22c55e);
-}
-
-.checkin-stat.unchecked {
-  color: var(--color-warning, #f59e0b);
-}
-
-.checkin-stat.inactive {
-  color: var(--text-secondary, #94a3b8);
-}
-
-.checkin-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+.checkin-summary, .checkin-actions { flex-wrap: wrap; font-size: 12px; }
+.checkin-stat { gap: 4px; }
+.checkin-stat.checked, .checkin-modal .checkin-status-yes { color: var(--text-positive); }
+.checkin-stat.unchecked, .checkin-modal .checkin-status-no { color: var(--text-caution); }
+.checkin-stat.inactive, .checkin-modal .checkin-status-unknown { color: var(--ws-quiet); }
+.checkin-actions .btn { min-height: 32px; }
 .checkin-modal-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px 16px;
+  overscroll-behavior: contain;
+  padding: 0 var(--dialog-pad, var(--ws-gutter));
 }
-
 .checkin-empty {
   text-align: center;
   color: var(--text-secondary);
   padding: 32px 0;
   font-size: 14px;
 }
-
-.checkin-account-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .checkin-account-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(88px, auto);
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-secondary);
-  transition: border-color 0.2s;
-  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 62px;
+  padding-block: 12px;
+  font-variant-numeric: tabular-nums;
 }
-
-.checkin-account-row:hover {
-  border-color: var(--border-hover, var(--primary));
-}
-
-.checkin-account-row.checked {
-  opacity: 0.7;
-}
-
-.checkin-account-row.inactive {
-  opacity: 0.65;
-}
-
-.checkin-account-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 120px;
-}
-
-.checkin-account-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.checkin-account-name-row .checkin-account-name {
-  min-width: 0;
-}
-
+.checkin-account-row + .checkin-account-row { border-top: 1px solid var(--ws-edge); }
+.checkin-account-row > :nth-child(n+4) { grid-column: 1 / -1; overflow-wrap: anywhere; min-width: 0; }
+.checkin-account-info { min-width: 0; }
+.checkin-account-name-row .tier-badge { flex: none; max-width: 55%; }
 .checkin-account-name {
-  font-size: 13px;
-  font-weight: 500;
+  min-width: 0;
+  font: 590 13px/1.45 var(--font-sans);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-primary);
+}
+.checkin-account-action { justify-self: end; }
+.checkin-account-action .btn { min-height: 32px; min-width: 80px; }
+.checkin-account-action:empty { min-height: 32px; }
+@container checkin (max-width: 590px) {
+  .checkin-account-row { grid-template-columns: minmax(0,1fr) auto; }
+  .checkin-account-info { grid-column: 1 / -1; }
+  .checkin-account-action:empty { display: none; }
 }
 
 .checkin-streak-badge {
@@ -355,7 +296,7 @@
   align-items: center;
   gap: 3px;
   font-size: 11px;
-  color: var(--color-warning, #f59e0b);
+  color: var(--text-caution);
   font-weight: 500;
 }
 
@@ -364,7 +305,7 @@
   align-items: center;
   gap: 3px;
   font-size: 11px;
-  color: var(--color-success, #22c55e);
+  color: var(--text-positive);
   font-weight: 500;
 }
 
@@ -379,13 +320,8 @@
 .checkin-streak-reward.streak-today {
   color: var(--primary);
   font-weight: 600;
-  animation: checkin-pulse 1.5s ease-in-out infinite;
 }
 
-@keyframes checkin-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
 
 .checkin-dates {
   width: 100%;
@@ -410,23 +346,24 @@
 .checkin-account-status {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 6px 10px;
+  font-size: 12px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .checkin-status-yes {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--color-success, #22c55e);
+  color: var(--text-positive);
 }
 
 .checkin-status-no {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--color-warning, #f59e0b);
+  color: var(--text-caution);
 }
 
 .checkin-status-unknown {
@@ -445,7 +382,7 @@
   gap: 4px;
   font-size: 11px;
   color: var(--primary);
-  background: var(--primary-light, rgba(59, 130, 246, 0.1));
+  background: var(--ws-active);
   padding: 2px 8px;
   border-radius: 12px;
   max-width: 180px;
@@ -454,14 +391,10 @@
   white-space: nowrap;
 }
 
-.checkin-account-action {
-  flex-shrink: 0;
-}
-
 .checkin-account-error {
   width: 100%;
   font-size: 11px;
-  color: var(--color-error, #ef4444);
+  color: var(--text-negative);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -471,20 +404,17 @@
 .checkin-account-info-msg {
   width: 100%;
   font-size: 12px;
-  color: var(--color-warning, #f59e0b);
   display: flex;
   align-items: center;
   gap: 4px;
   padding-left: 4px;
-  background: rgba(245, 158, 11, 0.08);
-  border-radius: 4px;
-  padding: 4px 8px;
+  color: var(--ws-quiet);
 }
 
 .checkin-account-success {
   width: 100%;
   font-size: 11px;
-  color: var(--color-success, #22c55e);
+  color: var(--text-positive);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -528,11 +458,11 @@
 }
 
 .quota-category-item.critical {
-  border-left: 3px solid var(--color-error, #ef4444);
+  border-left: 3px solid var(--text-negative);
 }
 
 .quota-category-item.low {
-  border-left: 3px solid var(--color-warning, #f59e0b);
+  border-left: 3px solid var(--text-caution);
 }
 
 .quota-category-item.medium {
@@ -540,7 +470,7 @@
 }
 
 .quota-category-item.high {
-  border-left: 3px solid var(--color-success, #22c55e);
+  border-left: 3px solid var(--text-positive);
 }
 
 .quota-category-header {
@@ -644,11 +574,11 @@ button.quota-category-header:focus-visible {
 }
 
 .quota-category-progress-bar.critical {
-  background: var(--color-error, #ef4444);
+  background: var(--text-negative);
 }
 
 .quota-category-progress-bar.low {
-  background: var(--color-warning, #f59e0b);
+  background: var(--text-caution);
 }
 
 .quota-category-progress-bar.medium {
@@ -656,7 +586,7 @@ button.quota-category-header:focus-visible {
 }
 
 .quota-category-progress-bar.high {
-  background: var(--color-success, #22c55e);
+  background: var(--text-positive);
 }
 
 /* 详情列表 */
@@ -704,11 +634,11 @@ button.quota-category-header:focus-visible {
 }
 
 .quota-detail-value.critical {
-  color: var(--color-error, #ef4444);
+  color: var(--text-negative);
 }
 
 .quota-detail-value.low {
-  color: var(--color-warning, #f59e0b);
+  color: var(--text-caution);
 }
 
 .quota-detail-value.medium {
@@ -716,7 +646,7 @@ button.quota-category-header:focus-visible {
 }
 
 .quota-detail-value.high {
-  color: var(--color-success, #22c55e);
+  color: var(--text-positive);
 }
 
 .quota-detail-meta {
@@ -729,16 +659,6 @@ button.quota-category-header:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .checkin-modal-toolbar {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .checkin-account-row {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
   .quota-category-header {
     padding: 8px 10px;
   }
@@ -749,66 +669,26 @@ button.quota-category-header:focus-visible {
 }
 
 /* ===== 自动签到标识与配置弹窗 ===== */
-.checkin-modal-footer {
-  display: flex !important;
-  justify-content: space-between !important;
-  align-items: center !important;
-  width: 100%;
-}
-
-.checkin-modal-footer .btn.icon-only {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.checkin-modal-footer .btn.icon-only svg {
-  width: 14px;
-  height: 14px;
-}
-
+.checkin-modal-footer .btn:last-child { margin-inline-start: auto; }
 .checkin-stat.auto-checkin-badge {
-  padding: 2px 8px;
-  border-radius: 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  background: var(--ws-ground);
+  color: var(--ws-quiet);
   font-size: 12px;
-  font-weight: 500;
-  transition: all 0.2s ease;
   cursor: pointer;
-  user-select: none;
 }
-
-.checkin-stat.auto-checkin-badge:hover {
-  filter: brightness(1.08);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-}
-
-.checkin-stat.auto-checkin-badge.enabled {
-  background: rgba(34, 197, 94, 0.12);
-  color: var(--color-success, #22c55e);
-  border: 1px solid rgba(34, 197, 94, 0.25);
-}
-
-.checkin-stat.auto-checkin-badge.disabled {
-  background: rgba(148, 163, 184, 0.12);
-  color: var(--text-secondary, #94a3b8);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-}
+.checkin-stat.auto-checkin-badge.enabled { color: var(--text-positive); }
+.checkin-stat.auto-checkin-badge:is(:hover,:focus-visible) { color: var(--ws-ink); background: var(--ws-active); }
 
 .auto-checkin-config-overlay {
   z-index: 1100;
 }
 
-.modal.auto-checkin-config-modal {
-  max-width: min(480px, calc(100vw - 32px));
-  width: 90vw;
-  max-height: min(640px, calc(100vh - 32px));
-  border-radius: var(--radius-lg, 12px);
+.modal-content.auto-checkin-config-modal {
+  width: min(510px, 100%);
+  max-height: min(640px, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -848,53 +728,6 @@ button.quota-category-header:focus-visible {
   font-size: 12px;
   color: var(--text-secondary);
   line-height: 1.4;
-}
-
-/* Switch CSS */
-.toggle-switch {
-  position: relative;
-  display: inline-block;
-  width: 44px;
-  height: 24px;
-  flex-shrink: 0;
-}
-
-.toggle-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-switch .slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: var(--border, #cbd5e1);
-  transition: 0.3s;
-  border-radius: 24px;
-}
-
-.toggle-switch .slider:before {
-  position: absolute;
-  content: "";
-  height: 18px;
-  width: 18px;
-  left: 3px;
-  bottom: 3px;
-  background-color: white;
-  transition: 0.3s;
-  border-radius: 50%;
-}
-
-.toggle-switch input:checked + .slider {
-  background-color: var(--primary, #3b82f6);
-}
-
-.toggle-switch input:checked + .slider:before {
-  transform: translateX(20px);
 }
 
 .config-form-section {
@@ -1101,7 +934,16 @@ button.quota-category-header:focus-visible {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
-.history-log-header {
+.auto-checkin-config-modal .history-log-header {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1184,15 +1026,18 @@ button.quota-category-header:focus-visible {
   border: 1px solid rgba(239, 68, 68, 0.2);
 }
 
-.btn-icon-toggle {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px;
-  cursor: pointer;
+.auto-checkin-config-modal .history-log-header:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.auto-checkin-config-modal .history-log-header:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+
+.auto-checkin-config-modal .history-log-header:disabled {
+  cursor: default;
+  opacity: 1;
 }
 
 .history-log-details {

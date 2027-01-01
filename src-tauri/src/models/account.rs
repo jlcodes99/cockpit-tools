@@ -57,6 +57,9 @@ pub struct Account {
     pub quota_error: Option<QuotaErrorInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agy_quota_check: Option<AgyQuotaCheck>,
+    /// Local per-account choice. Absent on pre-existing accounts (official CLI).
+    #[serde(default)]
+    pub direct_quota: bool,
     /// Unix seconds of the last account-matched agy statusLine plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agy_plan_checked_at: Option<i64>,
@@ -102,6 +105,7 @@ impl Account {
             protected_models: HashSet::new(),
             quota_error: None,
             agy_quota_check: None,
+            direct_quota: false,
             agy_plan_checked_at: None,
             usage_updated_at: None,
             created_at: now,

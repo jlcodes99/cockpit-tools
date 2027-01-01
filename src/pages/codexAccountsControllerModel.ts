@@ -1,11 +1,13 @@
 import { previewDurableUiSetting, readDurableUiSetting } from "../utils/durableUiSettings";
+import { getCodexAccountAlias } from "../utils/codexAccountAlias";
 import { isCodexPendingOAuthAccount, type CodexApiProviderMode, type CodexBatchDeleteJobStatus } from "../types/codex";
 import type { CodexAccount } from "../types/codex";
 import type { CodexLocalAccessAddressKind, CodexLocalAccessAccountHealth, CodexLocalAccessCollection, CodexLocalAccessOAuthQuotaReserve } from "../types/codexLocalAccess";
 import { CODEX_OVERVIEW_FILTER_FIELDS, CODEX_OVERVIEW_FILTER_SCOPE } from "../utils/codexAccountOverview";
 import { CODEX_API_PROVIDER_CUSTOM_ID, findCodexApiProviderPresetById } from "../utils/codexProviderPresets";
 import { normalizeApiKeyFunOfficialUrl, resolveApiKeyFunWireApi } from "../utils/apikeyFunLinks";
-import { type CodexModelProvider, type CodexModelProviderUsageSummary } from "../services/codexModelProviderService";
+import { type CodexModelProvider } from "../services/codexModelProviderService";
+import { formatModelProviderUsageTokenCount } from "../services/modelProviderUsageService";
 import type { Sponsor } from "../types/sponsor";
 import { type MfaRecord } from "../utils/mfaVault";
 import { type MailVerificationCodePreview } from "../utils/mailVerificationCode";
@@ -105,8 +107,6 @@ export function inferCodexAccountProviderMode(
   }
   return "custom";
 }
-export const CODEX_OVERVIEW_LAYOUT_MODE_KEY =
-  "agtools.codex.accounts.overview_layout_mode";
 export const CODEX_HIDE_RELAY_QUOTA_LEGACY_KEY =
   "agtools.codex.accounts.hide_relay_quota.v1";
 export const CODEX_LOCAL_ACCESS_EXPANDED_KEY =
@@ -125,13 +125,13 @@ export const EXPIRY_FILTER_FIELD = CODEX_OVERVIEW_FILTER_FIELDS.expiryFilter;
 export const GROUP_FILTER_FIELD = CODEX_OVERVIEW_FILTER_FIELDS.groupFilter;
 export const OAUTH_BINDING_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
-export type CodexOverviewLayoutMode = "compact" | "list" | "grid";
 export type OAuthBindingTargetKind = "api_key_account" | "local_access";
 export type OAuthBindingQuotaReserveFieldErrors = {
   hourlyPercent?: string;
   weeklyPercent?: string;
 };
 export type CodexAccountNoteFormState = {
+  alias: string;
   switchThresholds?: [number, number];
   note: string;
   twoFactorSecret: string;
@@ -157,6 +157,7 @@ export type CodexAccountNoteFieldErrors = {
 };
 
 export const EMPTY_CODEX_ACCOUNT_NOTE_FORM: CodexAccountNoteFormState = {
+  alias: "",
   note: "",
   twoFactorSecret: "",
   accountPassword: "",
@@ -169,6 +170,7 @@ export function buildCodexAccountNoteForm(
   account?: CodexAccount | null,
 ): CodexAccountNoteFormState {
   return {
+    alias: account ? getCodexAccountAlias(account) : "",
     note: account?.account_note ?? "",
     twoFactorSecret: account?.two_factor_secret ?? "",
     accountPassword: account?.account_password ?? "",
@@ -353,16 +355,7 @@ export function formatCockpitApiInteger(value: number): string {
 }
 
 export function formatCockpitApiTokenCount(value: number): string {
-  const normalized = Math.max(0, value);
-  if (normalized >= 100_000_000) {
-    return `${(normalized / 100_000_000).toFixed(normalized >= 1_000_000_000 ? 1 : 2).replace(/\.?0+$/, "")}亿`;
-  }
-  if (normalized >= 10_000) {
-    return `${(normalized / 10_000).toFixed(normalized >= 100_000 ? 1 : 2).replace(/\.?0+$/, "")}万`;
-  }
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(
-    normalized,
-  );
+  return formatModelProviderUsageTokenCount(value);
 }
 
 export function getCockpitApiUsageRecord(
@@ -380,55 +373,11 @@ export function getCockpitApiStatsRecord(
   return toCockpitApiRecord(usage?.stats);
 }
 
-export function resolveApiKeyUsageMode(
-  summary?: CodexModelProviderUsageSummary,
-): "new_api" | "sub2api" | "deepseek" | "token_plan" | "openai_official" | "cockpit" | "custom" | null {
-  if (!summary) return null;
-  if (summary.cockpit) return "cockpit";
-  if (
-    summary.mode === "new_api" ||
-    summary.mode === "sub2api" ||
-    summary.mode === "deepseek" ||
-    summary.mode === "token_plan" ||
-    summary.mode === "custom" ||
-    summary.mode === "openai_official"
-  ) {
-    return summary.mode;
-  }
-  if (
-    typeof summary.todayRequests === "number" ||
-    typeof summary.todayTotalTokens === "number"
-  ) {
-    return "sub2api";
-  }
-  const detailKeys = new Set((summary.details ?? []).map((item) => item.key));
-  if (
-    detailKeys.has("todayRequests") ||
-    detailKeys.has("todayTokens") ||
-    detailKeys.has("remaining")
-  ) {
-    return "sub2api";
-  }
-  if (
-    detailKeys.has("totalGranted") ||
-    detailKeys.has("totalAvailable") ||
-    detailKeys.has("expiresAt")
-  ) {
-    return "new_api";
-  }
-  return null;
-}
+export { resolveModelProviderUsageMode as resolveApiKeyUsageMode } from "../services/modelProviderUsageService";
 
 export interface CodexOverviewGeneralConfig {
   codex_local_access_entry_visible?: boolean;
   codex_hide_relay_quota?: boolean;
-}
-
-export function normalizeCodexOverviewLayoutMode(
-  value: string | null,
-): CodexOverviewLayoutMode | null {
-  if (value === "compact" || value === "list" || value === "grid") return value;
-  return null;
 }
 
 export function isHttpLikeUrl(value: string): boolean {

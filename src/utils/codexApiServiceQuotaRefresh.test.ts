@@ -9,10 +9,11 @@ test('mixed pools keep Codex eligibility and refresh each platform identity once
     { id: 'team', plan_type: 'TEAM' },
     { id: 'new', auth_mode: 'apikey', api_provider_id: 'cockpit_api' },
     { id: 'plain', auth_mode: 'apikey' },
+    { id: 'pending', authorization_status: 'pending' },
     { id: 'unrelated' },
   ] as CodexAccount[];
   const result = await refreshCodexApiServiceQuotas(
-    ['team', 'plain', 'new', 'workbuddy-oauth:a', 'antigravity-oauth:a', 'workbuddy-oauth:a', 'team'],
+    ['team', 'pending', 'plain', 'new', 'workbuddy-oauth:a', 'antigravity-oauth:a', 'workbuddy-oauth:a', 'team'],
     accounts, {
       codex: async ids => { calls.push(ids.join(',')); return ids.length; },
       workbuddy: async id => { calls.push('wb:' + id); },
@@ -55,4 +56,28 @@ test('all failed refreshes preserve the error and reload the affected WorkBuddy 
     reloadWorkbuddy: async () => { reloaded = true; },
   }), /offline/);
   assert.equal(reloaded, true);
+});
+
+test('bound WorkBuddy service refresh waits for CLI results and only unbound members use desktop', async () => {
+  const calls: string[] = [];
+  const refresh = {
+    codex: async () => 0,
+    antigravity: async () => {},
+    workbuddy: async (id: string) => { calls.push('desktop:' + id); },
+    workbuddyCli: (id: string) => {
+      if (id === 'other') return undefined;
+      calls.push('cli:' + id);
+      return Promise.resolve(id === 'active');
+    },
+    reloadWorkbuddy: async () => { calls.push('reload'); },
+  };
+  const result = await refreshCodexApiServiceQuotas(
+    ['active', 'denied', 'active', 'other'].map(id => 'workbuddy-oauth:' + id), [], refresh,
+  );
+  assert.deepEqual(result, { success: 2, total: 3 });
+  assert.deepEqual(calls, ['cli:active', 'cli:denied', 'desktop:other', 'reload']);
+  calls.length = 0;
+  assert.deepEqual(await refreshCodexApiServiceQuotas(['workbuddy-oauth:denied'], [], refresh),
+    { success: 0, total: 1 });
+  assert.deepEqual(calls, ['cli:denied']);
 });

@@ -1,5 +1,6 @@
 use crate::models;
 use crate::modules;
+use crate::modules::antigravity_unified_oauth::{check_email, LoginMode};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use tauri::Emitter;
@@ -34,6 +35,20 @@ struct ExtensionCredential {
     pub refresh_token: Option<String>,
     #[serde(rename = "projectId", alias = "project_id")]
     pub project_id: Option<String>,
+    #[serde(flatten)]
+    grant: SyncedGrant,
+}
+
+/// Extension storage and WebSocket sync may provide the same optional
+/// client markers as a pasted export. Do not keep other unknown fields.
+#[derive(Debug, Clone, Copy)]
+pub struct SyncedGrant(pub(crate) Option<LoginMode>);
+
+impl<'de> Deserialize<'de> for SyncedGrant {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self(import_grant(&value)))
+    }
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -402,25 +417,198 @@ pub(crate) async fn import_from_system_credential(
     Ok(account)
 }
 
-// Bare refresh tokens have no reliable client marker. Only accept them after
-// agy has issued a fresh unified login and confirmed the same account.
-pub(crate) async fn unified_import_token(
+// Synced grants keep their CLI ownership check. Only a rejected, unmarked
+// grant can try the other client. Missing CLI or transport errors stay errors.
+pub(crate) async fn import_synced_token(
     refresh_token: String,
     expected: Option<&str>,
+    hint: Option<LoginMode>,
 ) -> Result<(models::TokenData, String), String> {
-    let stored = models::TokenData::new(String::new(), refresh_token, 0, None, None, None)
-        .with_oauth_metadata(Some(modules::oauth::UNIFIED_OAUTH_CLIENT_KEY.into()), None);
-    let mut token = modules::antigravity_unified_oauth::refresh_saved_token(
+    import_token_with_source(refresh_token, expected, hint, false).await
+}
+
+fn grant_rejected(error: &str) -> bool {
+    // Some agy builds report an unrecognized seeded grant only as a sign-in
+    // prompt. Match the specific usage error, never a generic renewal failure.
+    if error.lines().eq([
+        "ANTIGRAVITY_RENEWAL_FAILED",
+        "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.",
+    ]) {
+        return true;
+    }
+    matches!(
+        error.lines().next().unwrap_or_default().split(':').next(),
+        Some(
+            "error_code=invalid_grant"
+                | "error_code=unauthorized_client"
+                | "error_code=invalid_client"
+                | "error_code=invalid_token"
+                | "invalid_grant"
+        )
+    )
+}
+
+async fn detect_grant<F, Fut>(
+    hint: Option<LoginMode>,
+    mut refresh: F,
+) -> Result<models::TokenData, String>
+where
+    F: FnMut(LoginMode) -> Fut,
+    Fut: std::future::Future<Output = Result<models::TokenData, String>>,
+{
+    match refresh(hint.unwrap_or(LoginMode::Unified)).await {
+        Err(error) if hint.is_none() && grant_rejected(&error) => refresh(LoginMode::Legacy).await,
+        result => result,
+    }
+}
+
+pub(crate) async fn import_token(
+    refresh_token: String,
+    expected: Option<&str>,
+    hint: Option<LoginMode>,
+) -> Result<(models::TokenData, String), String> {
+    import_token_with_source(refresh_token, expected, hint, true).await
+}
+
+async fn import_token_with_source(
+    refresh_token: String,
+    expected: Option<&str>,
+    hint: Option<LoginMode>,
+    allow_direct_legacy: bool,
+) -> Result<(models::TokenData, String), String> {
+    let refreshed = detect_grant(hint, |mode| refresh_import(&refresh_token, mode)).await;
+    let (mut token, email) = match refreshed {
+        Ok(token) => {
+            let email = modules::antigravity_unified_oauth::check_import_login(&token).await?;
+            (token, email)
+        }
+        Err(error)
+            if allow_direct_legacy && hint != Some(LoginMode::Unified)
+                && matches!(
+                    error.as_str(),
+                    "ANTIGRAVITY_UNIFIED_CLI_REQUIRED" | "ANTIGRAVITY_UNIFIED_CLI_OUTDATED"
+                ) =>
+        {
+            // Without agy only the legacy OAuth client can verify a grant.
+            // A rejection here cannot distinguish a unified RT from an expired one.
+            let client = crate::utils::http::platform_client_builder("antigravity")?
+                .timeout(std::time::Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|_| "ANTIGRAVITY_PROXY_CLIENT_FAILED")?;
+            legacy_google_login(
+                &client,
+                modules::oauth::TOKEN_URL,
+                "https://www.googleapis.com/oauth2/v2/userinfo",
+                refresh_token,
+            )
+            .await
+            .map_err(|reason| {
+                if hint.is_none() && reason == "invalid_grant" {
+                    error
+                } else {
+                    reason
+                }
+            })?
+        }
+        Err(error) => return Err(error),
+    };
+    check_email(expected, &email)?;
+    token.email = Some(email.clone());
+    Ok((token, email))
+}
+
+async fn legacy_google_login(
+    client: &reqwest::Client,
+    token_url: &str,
+    user_url: &str,
+    refresh_token: String,
+) -> Result<(models::TokenData, String), String> {
+    #[derive(Deserialize)]
+    struct Grant {
+        access_token: String,
+        expires_in: i64,
+        refresh_token: Option<String>,
+        id_token: Option<String>,
+        scope: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Owner {
+        email: String,
+    }
+    let (id, secret, key) = modules::oauth::oauth_client_config(None)?;
+    let transport = |e| modules::oauth::format_refresh_transport_error("Google OAuth", e);
+    let response = client
+        .post(token_url)
+        .form(&[
+            ("client_id", id),
+            ("client_secret", secret),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token.as_str()),
+        ])
+        .send()
+        .await
+        .map_err(transport)?;
+    if !response.status().is_success() {
+        let status = response.status().as_u16();
+        if status == 400
+            && response
+                .json::<serde_json::Value>()
+                .await
+                .is_ok_and(|value| value["error"] == "invalid_grant")
+        {
+            return Err("invalid_grant".into());
+        }
+        return Err(format!("Google OAuth status={status}"));
+    }
+    let grant: Grant = response.json().await.map_err(transport)?;
+    if grant.access_token.trim().is_empty() || grant.expires_in <= 0 {
+        return Err("ANTIGRAVITY_RENEWAL_FAILED".into());
+    }
+    let owner: Owner = client
+        .get(user_url)
+        .bearer_auth(&grant.access_token)
+        .send()
+        .await
+        .map_err(transport)?
+        .error_for_status()
+        .map_err(transport)?
+        .json()
+        .await
+        .map_err(transport)?;
+    let email = owner.email.trim().to_owned();
+    if email.is_empty() {
+        return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
+    }
+    let token = models::TokenData::new(
+        grant.access_token,
+        grant
+            .refresh_token
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(refresh_token),
+        grant.expires_in,
+        Some(email.clone()),
+        None,
+        None,
+    )
+    .with_oauth_metadata(Some(key), grant.id_token)
+    .with_granted_scopes(grant.scope);
+    Ok((token, email))
+}
+
+async fn refresh_import(refresh_token: &str, mode: LoginMode) -> Result<models::TokenData, String> {
+    let client = match mode {
+        LoginMode::Unified => modules::oauth::UNIFIED_OAUTH_CLIENT_KEY,
+        LoginMode::Legacy => modules::oauth::DEFAULT_OAUTH_CLIENT_KEY,
+    };
+    let stored =
+        models::TokenData::new(String::new(), refresh_token.to_owned(), 0, None, None, None)
+            .with_oauth_metadata(Some(client.into()), None);
+    modules::antigravity_unified_oauth::refresh_saved_token(
         &stored,
         &modules::antigravity_proxy::LaunchProxy::Follow,
     )
-    .await?;
-    let email = modules::antigravity_unified_oauth::check_import_login(&token).await?;
-    if expected.is_some_and(|mail| !mail.trim().eq_ignore_ascii_case(email.trim())) {
-        return Err("ANTIGRAVITY_OAUTH_ACCOUNT_MISMATCH".into());
-    }
-    token.email = Some(email.clone());
-    Ok((token, email))
+    .await
 }
 
 fn nonempty_note_value(value: &str) -> Option<String> {
@@ -530,15 +718,32 @@ async fn import_delimited_account_line(
         .filter(|value| looks_like_google_refresh_token(value))
         .map(str::to_string)
     {
-        let (token, email) = unified_import_token(refresh_token, Some(&parsed.email)).await?;
-        let account = modules::upsert_account(email, None, token)?;
-        return modules::account::update_account_note(&account.id, parsed.note_update);
+        let (token, email) = import_token(refresh_token, Some(&parsed.email), None).await?;
+        return tokio::task::spawn_blocking(move || {
+            let account = modules::upsert_account(email, None, token)?;
+            modules::account::update_account_note(&account.id, parsed.note_update)
+        }).await.map_err(|error| error.to_string())?;
     }
     import_account_profile_only(parsed.email, parsed.note_update)
 }
 
+fn import_json_error(language: &str, error: serde_json::Error) -> String {
+    if error.line() == 0 {
+        // Decoding an already parsed value has no source offset. Keep the field error.
+        let message = modules::i18n::translate(language, "common.shared.import.invalidJson", &[]);
+        return format!("{message}\n{error}");
+    }
+    modules::i18n::translate(
+        language,
+        "common.shared.import.invalidJsonAt",
+        &[("line", &error.line().to_string()), ("column", &error.column().to_string())],
+    )
+}
+
 /// 每条记录分别解析和保存，成功项仍可入组，失败项带回具体原因。
-pub async fn import_from_json_logic(json_content: String) -> Result<FileImportResult, String> {
+pub async fn import_from_json_logic(
+    json_content: String,
+) -> Result<FileImportResult, String> {
     let trimmed = json_content.trim();
     let mut result = FileImportResult::default();
     if trimmed.contains("----") && !trimmed.starts_with('{') && !trimmed.starts_with('[') {
@@ -555,8 +760,8 @@ pub async fn import_from_json_logic(json_content: String) -> Result<FileImportRe
             result.record(index, account);
         }
     } else {
-        let value: serde_json::Value =
-            serde_json::from_str(trimmed).map_err(|error| format!("JSON 格式错误: {error}"))?;
+        let value: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|error| import_json_error(&modules::config::get_user_config().language, error))?;
         let entries = match value {
             serde_json::Value::Array(entries) => entries,
             value => vec![value],
@@ -651,7 +856,8 @@ async fn import_json_account(
                     || status.eq_ignore_ascii_case("pending_oauth")
             });
         let input = ImportEntry {
-            can_verify: can_verify_unified_import(&entry),
+            hint: import_grant(&entry),
+            project_id: import_project_id(&entry),
             email: simple.email,
             refresh_token: if simple.pending_oauth || pending {
                 None
@@ -665,8 +871,10 @@ async fn import_json_account(
         };
         return import_account_entry(input, failed).await;
     }
+    let hint = import_grant(&entry);
+    let project_id = import_project_id(&entry);
     let old = serde_json::from_value::<models::Account>(entry)
-        .map_err(|error| format!("JSON 格式错误: {error}"))?;
+        .map_err(|error| import_json_error(&modules::config::get_user_config().language, error))?;
     let note_update = modules::account::AccountNoteUpdate {
         note: old.notes,
         two_factor_secret: old.two_factor_secret,
@@ -675,7 +883,9 @@ async fn import_json_account(
         mail_url: old.mail_url,
         aux_email: old.aux_email,
     };
-    save_imported_account(old.email, old.name, old.token, old.tags, note_update, failed).await
+    let (mut token, email) = import_token(old.token.refresh_token, Some(&old.email), hint).await?;
+    keep_import_project(&mut token, project_id);
+    save_imported_account(email, old.name, token, old.tags, note_update, failed).await
 }
 
 // File and paste imports both accept the complete profile and compact export shapes.
@@ -686,40 +896,69 @@ fn import_refresh_token(entry: &serde_json::Value) -> Option<String> {
 }
 
 // A compact export may contain only email + refresh_token, just like the
-// paste box. Missing metadata is not proof of a legacy grant. agy must still
-// issue a unified token and confirm its owner before anything is saved.
-fn can_verify_unified_import(entry: &serde_json::Value) -> bool {
+// paste box. Missing metadata is not proof of a legacy grant.
+pub(crate) fn import_grant(entry: &serde_json::Value) -> Option<LoginMode> {
     let token = entry
         .get("token")
         .filter(|value| value.is_object())
         .unwrap_or(entry);
-    let client = token["oauth_client_key"]
-        .as_str()
-        .or_else(|| entry["oauth_client_key"].as_str());
+    let client = [token, entry].into_iter().find_map(|source| {
+        ["oauth_client_key", "oauthClientKey"].into_iter().find_map(|key|
+            source[key].as_str().map(str::trim).filter(|value| !value.is_empty()))
+    });
     if entry["unified"] == true
         || token["unified"] == true
         || modules::oauth::is_unified_oauth_metadata(
             client,
             token["granted_scopes"]
                 .as_str()
-                .or_else(|| token["scope"].as_str()),
+                .or_else(|| token["grantedScopes"].as_str())
+                .or_else(|| token["scope"].as_str())
+                .or_else(|| entry["granted_scopes"].as_str())
+                .or_else(|| entry["grantedScopes"].as_str())
+                .or_else(|| entry["scope"].as_str()),
             token["id_token"]
                 .as_str()
-                .or_else(|| entry["id_token"].as_str()),
+                .or_else(|| token["idToken"].as_str())
+                .or_else(|| entry["id_token"].as_str())
+                .or_else(|| entry["idToken"].as_str()),
         )
     {
-        return true;
+        return Some(LoginMode::Unified);
     }
-    client.is_none_or(|key| key.trim().is_empty())
-        && entry["unified"] != false
-        && token["unified"] != false
+    if client.is_some() || entry["unified"] == false || token["unified"] == false {
+        return Some(LoginMode::Legacy);
+    }
+    [token, entry].into_iter().find_map(|source| {
+        ["oauth_client", "oauthClient"].into_iter().find_map(|key| {
+            match source[key].as_str()?.trim().to_ascii_lowercase().as_str() {
+                "unified" => Some(LoginMode::Unified),
+                "consumer" | "legacy" => Some(LoginMode::Legacy),
+                _ => None,
+            }
+        })
+    })
+}
+
+fn import_project_id(entry: &serde_json::Value) -> Option<String> {
+    [&entry["token"], entry].into_iter().find_map(|source| {
+        ["project_id", "projectId"].into_iter().find_map(|key| {
+            source[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+        })
+    })
+}
+
+fn keep_import_project(token: &mut models::TokenData, project_id: Option<String>) {
+    if token.project_id.as_deref().is_none_or(|id| id.trim().is_empty()) {
+        token.project_id = project_id;
+    }
 }
 
 async fn import_account_entry(
     input: ImportEntry,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    let ImportEntry { can_verify, email, refresh_token, tags, note_update } = input;
+    let ImportEntry { hint, project_id, email, refresh_token, tags, note_update } = input;
     let Some(refresh_token) = refresh_token else {
         return tokio::task::spawn_blocking(move || {
             modules::account::create_pending_oauth_account_with_tags(
@@ -727,10 +966,8 @@ async fn import_account_entry(
             )
         }).await.map_err(|error| error.to_string())?;
     };
-    if !can_verify {
-        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
-    }
-    let (token, email) = unified_import_token(refresh_token, email.as_deref()).await?;
+    let (mut token, email) = import_token(refresh_token, email.as_deref(), hint).await?;
+    keep_import_project(&mut token, project_id);
     save_imported_account(email, None, token, tags, note_update, failed).await
 }
 
@@ -742,9 +979,6 @@ async fn save_imported_account(
     note_update: modules::account::AccountNoteUpdate,
     failed: &mut Vec<FileImportFailure>,
 ) -> Result<models::Account, String> {
-    if !token.is_unified_oauth() {
-        return Err("ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED".into());
-    }
     let (account, warnings) = tokio::task::spawn_blocking(move || {
         let mut account = modules::upsert_account(email, name, token)?;
         let mut warnings = Vec::new();
@@ -801,11 +1035,201 @@ pub struct FileImportFailure {
 
 #[cfg(test)]
 mod import_json_tests {
+    #[test]
+    fn extension_and_websocket_respect_explicit_grants_and_detect_unmarked_tokens() {
+        use crate::modules::websocket::WsMessage;
+        for (extra, expected) in [
+            (serde_json::json!({}), None),
+            (serde_json::json!({"oauthClientKey":"  "}), None),
+            (serde_json::json!({"oauthClientKey":"legacy_client"}), Some(LoginMode::Legacy)),
+            (serde_json::json!({"oauthClientKey":"antigravity_unified","token":{"oauth_client_key":" "}}), Some(LoginMode::Unified)),
+            (serde_json::json!({"unified":false}), Some(LoginMode::Legacy)),
+            (serde_json::json!({"oauthClientKey":"antigravity_enterprise"}), Some(LoginMode::Legacy)),
+            (serde_json::json!({"oauth_client_key":"antigravity_unified"}), Some(LoginMode::Unified)),
+        ] {
+            let mut payload = serde_json::json!({
+                "email":"test@example.invalid", "refresh_token":"fixture","request_id":"test"
+            });
+            payload.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            for source in [payload.clone(), serde_json::json!({"accounts":{"key":payload}})] {
+                let items = parse_extension_credentials_payload(&source.to_string()).unwrap();
+                assert_eq!(items.into_values().next().unwrap().grant.0, expected);
+            }
+            let msg = serde_json::json!({"type":"request.add_account","payload":payload});
+            let WsMessage::AddAccount { grant, .. } = serde_json::from_value(msg).unwrap() else {
+                panic!("expected account import");
+            };
+            assert_eq!(grant.0, expected);
+        }
+    }
+
+    #[test]
+    fn reimporting_a_login_preserves_the_other_grant_only_in_local_storage() {
+        use crate::models::{Account, TokenData};
+
+        let login = |client: &str, refresh: &str| {
+            let mut token = TokenData::new("fixture".into(), refresh.into(), 3600, None, None, None);
+            token.oauth_client_key = Some(client.to_owned());
+            token
+        };
+        let unified = crate::modules::oauth::UNIFIED_OAUTH_CLIENT_KEY;
+        let legacy = crate::modules::oauth::DEFAULT_OAUTH_CLIENT_KEY;
+        let mut account = Account::new("id".into(), "a@example.org".into(), login(unified, "unified-1"));
+        for (client, value, expected_other) in [
+            (legacy, "legacy-1", "unified-1"),
+            (unified, "unified-2", "legacy-1"),
+            (legacy, "legacy-2", "unified-2"),
+        ] {
+            let next = login(client, value);
+            account.select_login(next.is_unified_oauth());
+            account.replace_login(next);
+            let stored = crate::modules::account::storage_value(&account).unwrap();
+            account = serde_json::from_value(stored).unwrap();
+            assert_eq!(account.token.refresh_token, value);
+            assert_eq!(account.alternate_login.as_ref().unwrap().refresh_token, expected_other);
+            let public = serde_json::to_value(&account).unwrap();
+            assert!(public.get("alternate_login").is_none());
+            assert!(!public.to_string().contains(expected_other));
+            account.prefer_unified_login();
+            assert!(account.token.is_unified_oauth());
+        }
+    }
+
+    #[test]
+    fn json_import_errors_localize_the_actual_parse_location_without_echoing_input() {
+        let error = || serde_json::from_str::<serde_json::Value>("{\n  private: 1}").unwrap_err();
+        assert_eq!(super::import_json_error("en-US", error()), "Invalid JSON. Check line 2, column 3.");
+        assert_eq!(super::import_json_error("zh-cn", error()), "JSON 格式无效，请检查第 2 行第 3 列。");
+        let missing = serde_json::from_value::<u8>(serde_json::Value::Null).unwrap_err();
+        let text = super::import_json_error("en", missing);
+        assert!(text.contains("expected u8"));
+        assert!(!text.contains("line 0"));
+    }
+
     #[tokio::test]
-    async fn standard_export_cannot_replace_unified_credentials() {
-        let result = import_from_json_logic(r#"{"email":"a@example.org","oauth_client_key":"antigravity_enterprise","refresh_token":"old"}"#.into()).await.unwrap();
-        assert!(result.imported.is_empty());
-        assert_eq!(result.failed[0].error, "ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED");
+    async fn legacy_without_cli_refreshes_and_resolves_the_actual_owner() {
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
+        use serde_json::json;
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async {
+                    Json(json!({
+                        "access_token":"fresh", "refresh_token":"rotated", "expires_in":3600
+                    }))
+                }),
+            )
+            .route(
+                "/owner",
+                get(|headers: axum::http::HeaderMap| async move {
+                    assert_eq!(headers["authorization"], "Bearer fresh");
+                    Json(json!({"email":"owner@example.org"}))
+                }),
+            )
+            .route(
+                "/revoked",
+                post(|| async {
+                    (
+                        axum::http::StatusCode::BAD_REQUEST,
+                        Json(json!({"error":"invalid_grant"})),
+                    )
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let owner = format!("{root}/owner");
+        let (token, email) =
+            legacy_google_login(&client, &format!("{root}/token"), &owner, "old".into())
+                .await
+                .unwrap();
+        assert_eq!(email, "owner@example.org");
+        assert_eq!(token.refresh_token, "rotated");
+        assert!(!token.is_unified_oauth());
+        assert_eq!(
+            legacy_google_login(&client, &format!("{root}/revoked"), &owner, "old".into())
+                .await
+                .unwrap_err(),
+            "invalid_grant"
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn bare_token_only_changes_grant_on_refresh_rejection() {
+        use LoginMode::*;
+        let signed_out = "ANTIGRAVITY_RENEWAL_FAILED\nError: Please sign in to view account usage. Launch the CLI without arguments to sign in.";
+        for (hint, reason, expected) in [
+            (
+                None,
+                "error_code=invalid_grant: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE\ndetails",
+                vec![Unified, Legacy],
+            ),
+            (None, "[transient_transport]", vec![Unified]),
+            (None, signed_out, vec![Unified, Legacy]),
+            (None, "error_code=invalid_client: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE", vec![Unified, Legacy]),
+            (None, "error_code=access_denied: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE", vec![Unified]),
+            (None, "ANTIGRAVITY_RENEWAL_FAILED\nvalidation_required", vec![Unified]),
+            (None, "ANTIGRAVITY_RENEWAL_FAILED\nterms of service", vec![Unified]),
+            (None, "ANTIGRAVITY_UNIFIED_CLI_REQUIRED", vec![Unified]),
+            (None, "ANTIGRAVITY_UNIFIED_CLI_OUTDATED", vec![Unified]),
+            (Some(Unified), signed_out, vec![Unified]),
+            (Some(Legacy), signed_out, vec![Legacy]),
+            (None, "ANTIGRAVITY_RENEWAL_FAILED", vec![Unified]),
+            (None, "ANTIGRAVITY_RENEWAL_FAILED\nstatus=429", vec![Unified]),
+            (Some(Legacy), "invalid_grant", vec![Legacy]),
+            (Some(Unified), "invalid_grant", vec![Unified]),
+        ] {
+            let mut calls = Vec::new();
+            let result = detect_grant(hint, |mode| {
+                calls.push(mode);
+                std::future::ready(if calls.len() == 2 {
+                    Ok(models::TokenData::new(
+                        "fresh".into(),
+                        "rt".into(),
+                        60,
+                        None,
+                        None,
+                        None,
+                    ))
+                } else {
+                    Err(reason.to_owned())
+                })
+            })
+            .await;
+            assert_eq!(calls, expected);
+            assert_eq!(result.is_ok(), expected.len() == 2);
+        }
+        assert!(check_email(Some("A@example.org"), "a@example.org").is_ok());
+        assert!(check_email(Some("b@example.org"), "a@example.org").is_err());
+    }
+
+    #[test]
+    fn cpa_grant_aliases_and_project_hints_are_fallbacks() {
+        use serde_json::json;
+        for (row, mode) in [
+            (json!({"oauth_client":"consumer"}), Some(LoginMode::Legacy)),
+            (json!({"oauthClient":" legacy "}), Some(LoginMode::Legacy)),
+            (json!({"token":{"oauthClient":"Unified"}}), Some(LoginMode::Unified)),
+            (json!({"oauth_client":"other"}), None),
+            (json!({"oauth_client_key":"antigravity_unified","oauthClient":"legacy"}), Some(LoginMode::Unified)),
+            (json!({"oauthClientKey":"legacy_client","token":{"oauth_client":"unified"}}), Some(LoginMode::Legacy)),
+        ] {
+            assert_eq!(import_grant(&row), mode);
+        }
+        let row = json!({"projectId":"outer","token":{"project_id":" inner ","refresh_token":"fixture"}});
+        let input = extract_import_entry(&row, &None).unwrap();
+        assert_eq!(input.project_id.as_deref(), Some("inner"));
+        let mut token = models::TokenData::new(String::new(), String::new(), 0, None, None, None);
+        keep_import_project(&mut token, input.project_id);
+        assert_eq!(token.project_id.as_deref(), Some("inner"));
+        token.project_id = Some("verified".into());
+        keep_import_project(&mut token, import_project_id(&json!({"projectId":"other"})));
+        assert_eq!(token.project_id.as_deref(), Some("verified"));
     }
 
     #[test]
@@ -816,9 +1240,9 @@ mod import_json_tests {
             json!({"email":"a@example.org","token":{"refreshToken":"fixture"}}),
             json!({"email":"a@example.org","oauth_client_key":null,"refreshToken":"fixture"}),
         ] {
-            assert!(can_verify_unified_import(&row));
+            assert_eq!(import_grant(&row), None);
             let file = extract_import_entry(&row, &None).unwrap();
-            assert!(file.can_verify);
+            assert_eq!(file.hint, None);
             assert_eq!(file.email.as_deref(), Some("a@example.org"));
             assert_eq!(file.refresh_token.as_deref(), Some("fixture"));
         }
@@ -826,15 +1250,21 @@ mod import_json_tests {
             json!({"unified":false,"refresh_token":"fixture"}),
             json!({"token":{"oauth_client_key":"antigravity_enterprise","refresh_token":"fixture"}}),
         ] {
-            assert!(!can_verify_unified_import(&row));
-            assert!(!extract_import_entry(&row, &None).unwrap().can_verify);
+            assert_eq!(import_grant(&row), Some(LoginMode::Legacy));
+            assert_eq!(
+                extract_import_entry(&row, &None).unwrap().hint,
+                Some(LoginMode::Legacy)
+            );
         }
     }
 
     #[test]
     fn antigravity_export_roundtrips_active_channel_without_sending_the_other_token() {
-        let mut account = models::Account::new("test".into(), "a@example.org".into(),
-            models::TokenData::new("a".into(), "personal".into(), 60, None, None, None));
+        let mut account = models::Account::new(
+            "test".into(),
+            "a@example.org".into(),
+            models::TokenData::new("a".into(), "personal".into(), 60, None, None, None),
+        );
         let old = serialize_accounts_for_export(vec![account.clone()]).unwrap();
         assert!(!old.contains("oauth_client_key"));
         let mut next = account.token.clone();
@@ -845,9 +1275,12 @@ mod import_json_tests {
         assert!(!json.contains("personal"));
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let entry = extract_import_entry(&parsed[0], &None).unwrap();
-        assert!(entry.can_verify);
+        assert_eq!(entry.hint, Some(LoginMode::Unified));
         assert_eq!(entry.refresh_token.as_deref(), Some("new"));
-        assert!(can_verify_unified_import(&serde_json::json!({"unified":true, "token":{"refresh_token":"rt"}})));
+        assert_eq!(
+            import_grant(&serde_json::json!({"unified":true, "token":{"refresh_token":"rt"}})),
+            Some(LoginMode::Unified)
+        );
     }
 
     use super::*;
@@ -916,7 +1349,9 @@ mod import_json_tests {
 }
 
 /// 从本地文件导入账号（支持多种 JSON 格式）
-pub async fn import_from_files_logic(file_paths: Vec<String>) -> Result<FileImportResult, String> {
+pub async fn import_from_files_logic(
+    file_paths: Vec<String>,
+) -> Result<FileImportResult, String> {
     if file_paths.is_empty() {
         return Err("未选择任何文件".to_string());
     }
@@ -964,10 +1399,13 @@ pub async fn import_from_files_logic(file_paths: Vec<String>) -> Result<FileImpo
                 "email": entry.email.as_deref().unwrap_or(""),
             }));
         }
-        let email = entry.email.clone().unwrap_or(label);
+        let email = entry.email.clone().unwrap_or_else(|| label.clone());
         match import_account_entry(entry, &mut result.failed).await {
             Ok(account) => result.imported.push(account),
-            Err(error) => result.failed.push(FileImportFailure { email, error }),
+            Err(error) => {
+                modules::logger::log_error(&format!("导入账号失败 {label}: 授权或保存失败"));
+                result.failed.push(FileImportFailure { email, error });
+            }
         }
     }
     if !result.imported.is_empty() {
@@ -979,7 +1417,8 @@ pub async fn import_from_files_logic(file_paths: Vec<String>) -> Result<FileImpo
 fn read_import_file(path: &str) -> Result<(Vec<serde_json::Value>, Option<String>), String> {
     let path = std::path::Path::new(path);
     let content = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-    let value = serde_json::from_str(content.trim()).map_err(|error| error.to_string())?;
+    let value = serde_json::from_str(content.trim())
+        .map_err(|error| import_json_error(&modules::config::get_user_config().language, error))?;
     let entries = match value {
         serde_json::Value::Array(items) => items,
         item => vec![item],
@@ -991,7 +1430,8 @@ fn read_import_file(path: &str) -> Result<(Vec<serde_json::Value>, Option<String
 }
 
 struct ImportEntry {
-    can_verify: bool,
+    project_id: Option<String>,
+    hint: Option<LoginMode>,
     email: Option<String>,
     refresh_token: Option<String>,
     tags: Vec<String>,
@@ -1074,7 +1514,8 @@ fn extract_import_entry(
     ]);
 
     Some(ImportEntry {
-        can_verify: can_verify_unified_import(value),
+        hint: import_grant(value),
+        project_id: import_project_id(value),
         email,
         refresh_token,
         tags,
@@ -1125,7 +1566,7 @@ pub async fn import_from_extension_credentials(
             continue;
         }
 
-        match unified_import_token(refresh_token, Some(&email)).await {
+        match import_synced_token(refresh_token, Some(&email), item.grant.0).await {
             Ok((mut token, verified_email)) => {
                 token.project_id = item.project_id.clone();
                 match modules::add_account(verified_email, None, token) {

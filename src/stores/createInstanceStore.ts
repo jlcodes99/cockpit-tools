@@ -13,8 +13,9 @@ export type InstanceStoreState = {
   defaults: InstanceDefaults | null;
   loading: boolean;
   error: string | null;
+  defaultsError?: string | null;
   fetchInstances: () => Promise<void>;
-  refreshInstances: () => Promise<InstanceProfile[]>;
+  refreshInstances: (options?: { throwOnError?: boolean }) => Promise<InstanceProfile[]>;
   fetchDefaults: () => Promise<void>;
   createInstance: (payload: {
     name: string;
@@ -112,6 +113,8 @@ export function createInstanceStore(
 
   const cachedInstances = loadCachedInstances();
   let hasLoadedInstances = cachedInstances.loaded;
+  let listRequest = 0;
+  let latestList: Promise<InstanceProfile[]>;
 
   return create<InstanceStoreState>((set, get) => ({
     instances: cachedInstances.instances,
@@ -120,31 +123,49 @@ export function createInstanceStore(
     error: null,
 
     fetchInstances: async () => {
-      const showInitialLoading =
-        !hasLoadedInstances && get().instances.length === 0;
-      set(
-        showInitialLoading ? { loading: true, error: null } : { error: null },
-      );
-      try {
-        const instances = await service.listInstances();
-        hasLoadedInstances = true;
-        set({ instances, loading: false });
-        persistInstancesCache(instances);
-      } catch (e) {
-        set({ error: String(e), loading: false });
-      }
+      if (!hasLoadedInstances && get().instances.length === 0) set({ loading: true });
+      await get().refreshInstances();
     },
 
-    refreshInstances: async () => {
-      set({ error: null });
-      try {
-        const instances = await service.listInstances();
+    refreshInstances: async (options) => {
+      const request = ++listRequest;
+      const before = get().instances;
+      const read = async (): Promise<InstanceProfile[]> => {
+        let instances: InstanceProfile[];
+        try {
+          instances = await service.listInstances();
+        } catch (error) {
+          if (request !== listRequest) return latestList;
+          set({ error: String(error), loading: false });
+          throw error;
+        }
+        if (request !== listRequest) return latestList;
+        // Deferred bindings and launch previews patch individual rows without
+        // a second list read. Keep those edits, but still load the other rows.
+        const current = get().instances;
+        if (current !== before) {
+          const previous = new Map(before.map(row => [row.id, row]));
+          const edits = new Map(current.filter(row => previous.get(row.id) !== row)
+            .map(row => [row.id, row]));
+          instances = instances.map(row => {
+            const edited = edits.get(row.id);
+            edits.delete(row.id);
+            return edited ?? row;
+          });
+          instances.push(...edits.values());
+        }
         hasLoadedInstances = true;
-        set({ instances });
+        set({ instances, loading: false, error: null });
         persistInstancesCache(instances);
         return instances;
-      } catch (e) {
-        set({ error: String(e) });
+      };
+      // The list can be polled while an action is choosing a target. Both callers
+      // must agree on the latest result, even when one only wants cached data.
+      latestList = read();
+      try {
+        return await latestList;
+      } catch (error) {
+        if (options?.throwOnError) throw error;
         return get().instances;
       }
     },
@@ -152,9 +173,9 @@ export function createInstanceStore(
     fetchDefaults: async () => {
       try {
         const defaults = await service.getInstanceDefaults();
-        set({ defaults });
+        set({ defaults, defaultsError: null });
       } catch (e) {
-        set({ error: String(e) });
+        set({ defaultsError: String(e) });
       }
     },
 

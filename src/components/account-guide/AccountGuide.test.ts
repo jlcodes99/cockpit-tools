@@ -44,6 +44,14 @@ test('the tooltip fits a 600px window and never covers the selected button, incl
   }
 });
 
+test('the add guide prefers the empty area over the toolbar and keeps a short window usable', () => {
+  const rect = { top: 221, bottom: 281, left: 820, width: 36 };
+  const above = placeGuide(rect, 340, 164, 1280, 800, true);
+  assert.ok(above.top >= 12 && above.top + 164 < rect.top);
+  const below = placeGuide(rect, 340, 226, 900, 600, true);
+  assert.ok(below.top > rect.bottom && below.top + 226 < 600);
+});
+
 function fixture(globals: Record<string, unknown> = {}) {
   const values = new Map<string, string>();
   const localStorage = {
@@ -258,9 +266,19 @@ test('the highlight follows the saved account and yields to a real confirmation 
   let frame: (() => void) | undefined;
   const events: Record<string, () => void> = {};
   let confirmation = false;
+  const space = new Map<string, string>();
+  const toolbar = {
+    dataset: {},
+    getBoundingClientRect: () => ({ top: 20, bottom: 82 }),
+    style: {
+      setProperty: (key: string, value: string) => space.set(key, value),
+      removeProperty: (key: string) => space.delete(key),
+    },
+  };
   const element = (name: string, top: number) => ({
     name, style: {}, hidden: false, dataset: { guideUse: name },
     getClientRects: () => [1],
+    closest: (selector: string) => name === 'add' && selector === '.toolbar' ? toolbar : null,
     matches: () => false,
     contains: () => false,
     getBoundingClientRect: () => ({ left: 450, top, bottom: top + 32, right: 482, width: 32, height: 32 }),
@@ -302,8 +320,13 @@ test('the highlight follows the saved account and yields to a real confirmation 
   portal[1].props.ref.current = card;
   h.replayEffects();
   assert.equal(Reflect.get(ring.style, 'top'), '31px');
+  assert.equal(space.size, 0);
+  assert.deepEqual(toolbar.dataset, {});
+  assert.ok(Number.parseInt(Reflect.get(card.style, 'top'), 10) >= 82);
   props.open = true;
   h.flush();
+  assert.equal(space.size, 0);
+  assert.deepEqual(toolbar.dataset, {});
   model.guideAdded('cursor', { id: 'new' });
   props.open = false;
   props.accounts = accounts;

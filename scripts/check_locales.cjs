@@ -181,6 +181,8 @@ function isAllowedEnglishReuse(key, value) {
     'CodeBuddy CLI',
     'WorkBuddy',
     'WorkBuddy AI',
+    'WorkBuddy Code CN',
+    'Grok Build',
     'MiniMax Code',
     'GitHub Copilot',
     'Kiro',
@@ -256,8 +258,8 @@ function isAllowedEnglishReuse(key, value) {
   if (key === 'nav.toolLabels.mcp' && normalized === 'MCP') return true;
 
   // SI duration symbols are shared across languages.
-  if ((key === 'trae.checkin.durationMs' && normalized === '{{ms}} ms') ||
-      (key === 'trae.checkin.durationSeconds' && normalized === '{{seconds}} s')) {
+  if ((key === 'common.shared.checkin.durationMs' && normalized === '{{ms}} ms') ||
+      (key === 'common.shared.checkin.durationSeconds' && normalized === '{{seconds}} s')) {
     return true;
   }
 

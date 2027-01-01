@@ -1,7 +1,7 @@
 //! Bounded retries before response bytes are exposed to a caller.
 use super::{
     contract::{
-        recoverable_cooldown_wait_limit, ExecutionPolicy, OfficialFallbackFailure, Route,
+        recoverable_cooldown_wait_limit, ExecutionPolicy, OfficialFallbackFailure, ResponsesSearch, Route,
         ServiceError, WireApi,
     },
     events::retry_after_headers,
@@ -116,9 +116,39 @@ pub(super) fn stream_bootstrap_can_retry(
     policy: &ExecutionPolicy,
 ) -> bool {
     tracker.stream_bootstrap_retries < policy.bootstrap_retries && !tracker.stream_metadata_retry
+        && !tracker.delivery.as_ref().is_some_and(|d| d.protected)
+}
+
+fn confirmed_admission_rejection(value: &Value) -> bool {
+    let error = super::diagnostics::error_object(value);
+    [error.get("code"), error.get("type"), value.get("code")]
+        .into_iter().flatten().filter_map(Value::as_str)
+        .any(|code| matches!(code, "server_is_overloaded" | "server_overloaded"
+            | "model_is_at_capacity" | "model_at_capacity" | "queue_full" | "flex_unavailable"))
+}
+
+// A generic 429 does not establish that a different credential may be
+// used. A positive wait on a capacity rejection applies to this request.
+// A distinct, authenticated account with confirmed exhausted quota is
+// handled by quota_exhaustion, including that account's own reset timer.
+fn respect_throttle(status: u16, wait: Option<Duration>, quota: bool, model_capacity: bool) -> bool {
+    if quota {
+        return false;
+    }
+    let delayed = wait.is_some_and(|duration| !duration.is_zero());
+    match status {
+        429 => delayed || !model_capacity,
+        502..=504 => delayed,
+        _ => false,
+    }
 }
 
 fn responses_upstream_supports_search(route: &Route) -> bool {
+    match route.client_tool_search {
+        Some(ResponsesSearch::Native) => return true,
+        Some(ResponsesSearch::Disabled) => return false,
+        Some(ResponsesSearch::FunctionFallback) | None => {}
+    }
     let Some(value) = route
         .headers
         .get("authorization")
@@ -145,6 +175,45 @@ fn route_rejects_client_tool_search(route: &Route) -> bool {
         && !route.chatgpt_plan
         && !super::grok_errors::applies(route)
         && !responses_upstream_supports_search(route)
+}
+
+pub(super) fn prepare_responses_search(
+    route: &Route,
+    body: &mut Value,
+    deepseek: bool,
+) -> Result<Option<super::chatgpt_plan_tools::Context>, ServiceError> {
+    if !route_rejects_client_tool_search(route) {
+        return Ok(None);
+    }
+    prepare_fallback_search(
+        body,
+        route.client_tool_search == Some(ResponsesSearch::FunctionFallback) && !deepseek,
+    )
+}
+
+// Called only for Responses routes without negotiated native search.
+fn prepare_fallback_search(
+    body: &mut Value,
+    allow_function: bool,
+) -> Result<Option<super::chatgpt_plan_tools::Context>, ServiceError> {
+    use super::chatgpt_plan_tools as search;
+
+    if allow_function {
+        let replay = body.get("input").and_then(Value::as_array).is_some_and(|items| {
+            items.iter().any(|item| {
+                matches!(item["type"].as_str(), Some("tool_search_call" | "tool_search_output"))
+                    && item["execution"] == "client"
+            })
+        });
+        let hosted = body.get("tools").and_then(Value::as_array).is_some_and(|tools| {
+            tools.iter().any(|tool| tool["type"] == "tool_search" && !search::client_declaration(tool))
+        });
+        if !hosted && (search::has_client_declaration(body) || replay) {
+            return search::prepare_public(body).map(Some);
+        }
+    }
+    crate::modules::codex_protocol::strip_client_tool_search(body);
+    Ok(None)
 }
 
 async fn send_inner(
@@ -233,7 +302,7 @@ async fn send_inner(
             body["model"] = Value::String(prepared.route.model.clone());
             body
         } else {
-            let mut body = prepared.body.clone();
+            let mut body = tracker.field_compat.attempt_body(prepared);
             body = attempt_execution
                 .run(super::anthropic_compact::expand_wire(state, body))
                 .await?;
@@ -400,9 +469,9 @@ async fn send_inner(
         let deepseek_summary = deepseek_responses
             && deepseek_compaction::is_summary_request(&prepared.source_headers, &prepared.source_body)?;
         if path == "responses" && prepared.route.wire_api == WireApi::Responses {
-            if route_rejects_client_tool_search(&prepared.route) {
-                // A stale catalog can advertise search to an incompatible route.
-                crate::modules::codex_protocol::strip_client_tool_search(&mut body);
+            if !prepared.route.chatgpt_plan {
+                prepared.plan_tools_context =
+                    prepare_responses_search(&prepared.route, &mut body, deepseek_responses)?;
             }
             if deepseek_responses
                 || crate::modules::codex_protocol::is_deepseek_model(&prepared.route.model)
@@ -515,12 +584,14 @@ async fn send_inner(
         let mut quota = tracker.check_quota_before_send();
         if quota.is_ok() && tokio::time::Instant::now() < open_deadline {
             if let Some(upload) = tracker.large_upload.as_mut() {
+                if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::WireQueue); }
                 let (slot, waited) = match upload.reserve_send(&state.large_uploads, state.stop.clone(), deadline).await {
                     Ok(admission) => admission,
                     Err(error) if matches!(error.code, "large_upload_retry_busy" | "upstream_total_timeout") =>
                         return Err(last_upstream_failure.unwrap_or(error)),
                     Err(error) => return Err(error),
                 };
+                if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::Routing); }
                 if !waited.is_zero() {
                     open_deadline = deadline.cap(open_deadline + waited);
                     prepared.execution.open_deadline = open_deadline;
@@ -621,7 +692,11 @@ async fn send_inner(
                     let response = opening.run_if(progress_opening, async {
                         tracker.begin_attempt("http");
                         tracker.upstream_reasoning(reasoning);
-                        tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &next, reasoning);
+                        // Metadata is not proof that a dispatched turn was unexecuted.
+                        // Do not capture a replay body for guarded Responses calls.
+                        if !tracker.delivery.as_ref().is_some_and(|d| d.protected) {
+                            tracker.stream_recovery = super::stream_recovery::Candidate::capture(prepared, &body, &next, reasoning);
+                        }
                         tracker.upstream_request_bytes(request_bytes);
                         if first {
                             tracker.capability_fallback(prepared.capability_fallback.clone());
@@ -633,6 +708,10 @@ async fn send_inner(
                         }
                         opening.execute(&client, next).await
                     }).await.map_err(|_| OpenError::Timeout)?.map_err(OpenError::Transport)?;
+                    if let Some(d) = &mut tracker.delivery {
+                        d.progress(opening.progress());
+                        d.headers(response.status().as_u16());
+                    }
                     if let Some(slot) = send_slot.take() {
                         slot.finish(response.status().is_success(), false);
                     }
@@ -652,12 +731,14 @@ async fn send_inner(
                     if !safe { return Ok(response); }
                     tracker.network_recovery.check().map_err(OpenError::Local)?;
                     if let Some(upload) = tracker.large_upload.as_mut() {
+                        if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::WireQueue); }
                         let (slot, waited) = match upload.reserve_send(&state.large_uploads, state.stop.clone(), deadline).await {
                             Ok(admission) => admission,
                             Err(err) if matches!(err.code, "large_upload_retry_busy" | "upstream_total_timeout") => return Ok(response),
                             Err(err) => return Err(OpenError::Local(err)),
                         };
                         opening.pause_for_queue(waited, deadline);
+                        if let Some(d) = &mut tracker.delivery { d.enter(super::delivery::Stage::Routing); }
                         tracker.network_recovery.check().map_err(OpenError::Local)?;
                         if !waited.is_zero() && tracker.check_quota_before_send().is_err() {
                             return Ok(response);
@@ -694,6 +775,7 @@ async fn send_inner(
         let mut response = match result {
             Ok(value) => value,
             Err(error) => {
+                if let Some(d) = &mut tracker.delivery { d.progress(opening.progress()); }
                 if let Some(slot) = send_slot.take() {
                     slot.finish(false, error.transport_failure_kind().is_some());
                 }
@@ -721,6 +803,13 @@ async fn send_inner(
                 }
                 if tokio::time::Instant::now() >= deadline {
                     return Err(total_timeout());
+                }
+                // A body read timeout, reset or EOF before response headers
+                // is not proof that upstream never received the request.
+                // Continue only after the typed connect path really rolled back
+                // this dispatch. Explicit server rejections use their own logic.
+                if !discarded && tracker.delivery.as_ref().is_some_and(|d| d.protected) {
+                    return Err(error);
                 }
                 let unsent_recovery = recoverable_connect
                     && discarded
@@ -844,6 +933,7 @@ async fn send_inner(
         tracker.upstream_response_headers(response.headers());
         tracker.quota_headers(response.headers());
         let status = response.status();
+        tracker.upstream_header_status = Some(status.as_u16());
         if protocol == WireApi::Responses && status == StatusCode::BAD_REQUEST {
             tracker.responses_history_rejection(prepared, &body, compact);
         }
@@ -895,16 +985,25 @@ async fn send_inner(
         let mut failure_message = None;
         let mut model_unavailable = false;
         let mut request_scoped = false;
+        let mut pinned_rate_limit = false;
         let mut execution_observed = false;
         let mut capability_rejection = false;
         let mut audio_rejection = false;
         let mut official_failure = None;
         let mut explicit_capacity = false;
+        let mut confirmed_capacity = false;
         let mut model_capacity = false;
         let mut image_admission_rejected = false;
         let mut capacity_excluded = false;
         let mut exhausted = None;
         if !status.is_success() {
+            let audio_phase = if response.extensions().get::<super::bootstrap::StreamRejection>().is_some() {
+                "sse_bootstrap"
+            } else if tracker.upstream_header_status.is_some_and(|code| (200..300).contains(&code)) {
+                "http_body"
+            } else {
+                "http_error"
+            };
             let inspected = inspect_status_error(
                 state,
                 response,
@@ -937,8 +1036,21 @@ async fn send_inner(
                 tracker.capture_request_fault(true);
                 return Err(error);
             }
+            if let Some(event) = inspected.10.as_ref() {
+                super::diagnostics::trace_audio_error(tracker, audio_phase, event, wait, None);
+            }
             exhausted = inspected.10.as_ref().and_then(super::quota_exhaustion::code);
+            // A pre-execution rate-limit rejection of an opaque continuation
+            // may wait for its original owner. It cannot fan out to the pool.
+            pinned_rate_limit = inspected.0.status().as_u16() == 429
+                && prepared.source_body["previous_response_id"].is_string()
+                && prepared.request.preferred_account_id.as_deref() == Some(prepared.route.account_id.as_str())
+                && prepared.request.capability_fallback_from.is_none()
+                && !can_switch_account(prepared)
+                && inspected.10.as_ref().is_some_and(|value|
+                    super::diagnostics::error_object(value)["code"] == "rate_limit_exceeded");
             explicit_capacity = inspected.10.as_ref().is_some_and(super::overload::event);
+            confirmed_capacity = inspected.10.as_ref().is_some_and(confirmed_admission_rejection);
             model_capacity = inspected.10.as_ref().is_some_and(super::transient_rate_limit::applies);
             image_admission_rejected = prepared.image_route_request.is_some()
                 && inspected.10.as_ref().and_then(super::bootstrap::image_admission_status).is_some();
@@ -954,7 +1066,15 @@ async fn send_inner(
                 .with_error_details(serde_json::json!({"code":code,"message":message}))
                 .with_credential_scope(inspected.1)
                 .with_retry_after(wait));
-            if match prepared.route.wire_api {
+            let has_execution = inspected.9 || prepared.image_route_request.is_some()
+                && inspected.10.as_ref().is_some_and(super::bootstrap::image_execution_observed);
+            if has_execution {
+                if let Some(d) = &mut tracker.delivery {
+                    d.execution_observed = true;
+                }
+            }
+            if !(has_execution && tracker.delivery.as_ref().is_some_and(|d| d.protected))
+                && match prepared.route.wire_api {
                 WireApi::Responses => !prepared.route.chatgpt_plan,
                 WireApi::Chat => !prepared.route.chatgpt,
                 WireApi::Anthropic => false,
@@ -982,8 +1102,7 @@ async fn send_inner(
                 super::request_compat::audio_rejection(prepared, status.as_u16(), error)
             });
             official_failure = inspected.7;
-            execution_observed = inspected.9 || prepared.image_route_request.is_some()
-                && inspected.10.as_ref().is_some_and(super::bootstrap::image_execution_observed);
+            execution_observed = has_execution;
             tracker.capture_request_fault(request_scoped);
             tracker.attempt_result(status.as_u16(), false, Some(if audio_rejection {
                 "upstream_audio_unsupported"
@@ -1002,9 +1121,28 @@ async fn send_inner(
         if let Some(code) = exhausted {
             super::quota_exhaustion::record(state, tracker, &prepared.route, code, status.as_u16(), wait, deadline).await?;
         }
+        if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+            && (execution_observed || (matches!(status.as_u16(), 408 | 500..=599)
+                && !confirmed_capacity && !image_admission_rejected && exhausted.is_none()))
+        {
+            // Generic gateway errors and textual capacity hints do not prove
+            // non-execution. Return the original response, including Retry-After.
+            return Ok(response);
+        }
         if !status.is_success() {
             tracker.capture_transient_rate_limit(image_admission_rejected
                 || last_upstream_failure.as_ref().is_some_and(|error| error.transient_rate_limit));
+        }
+        if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+            && respect_throttle(status.as_u16(), wait, exhausted.is_some(), model_capacity)
+            && !(pinned_rate_limit && !request_scoped && !round_attempted
+                && !prepared.route.chatgpt_plan && wait.is_none_or(|delay| delay.is_zero()))
+        {
+            if !prepared.route.chatgpt_plan && !request_scoped {
+                note_failed(state, tracker, prepared, status.as_u16(), wait, credential_scope,
+                    failure_message.as_deref(), model_capacity, deadline).await?;
+            }
+            return Ok(response);
         }
         let official_fallback_considered =
             prepared.route.chatgpt_plan && official_failure.is_some();
@@ -1473,12 +1611,16 @@ pub(super) fn can_switch_account(prepared: &Prepared) -> bool {
     if prepared.request.capability_fallback_from.is_some() {
         return false;
     }
-    if prepared.rebuild_plan.is_some()
-        && prepared.raw_chat.is_none()
-        && prepared.image_route_request.is_none()
-        && prepared.route.wire_api == WireApi::Responses
+    if let Some(plan) = prepared
+        .rebuild_plan
+        .as_ref()
+        .filter(|_| prepared.raw_chat.is_none() && prepared.image_route_request.is_none())
     {
-        return true;
+        if prepared.route.wire_api == WireApi::Responses
+            || !super::capabilities::encrypted(&plan.body)
+        {
+            return true;
+        }
     }
     prepared.request.preferred_account_id.is_none()
         && prepared
@@ -1825,6 +1967,14 @@ pub(super) async fn recover_before_output(
     let recoverable_capacity = event_overload || model_capacity;
     let execution_observed = !super::bootstrap::pre_execution(event)
         || image_request && super::bootstrap::image_execution_observed(event);
+    // An indeterminate failure can arrive as an SSE event over HTTP 200.
+    // Do not use generic transport labels (or error text) as replay proof.
+    if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+        && matches!(status, 408 | 500..=599)
+        && exhausted.is_none() && !image_admission_rejected && !confirmed_admission_rejection(event)
+    {
+        return Ok(false);
+    }
     if (prepared.route.chatgpt_plan && exhausted.is_none() && !recoverable_capacity)
         || (!recoverable_capacity && (prepared.raw_chat.is_some() || prepared.route.wire_api != WireApi::Responses))
         || execution_observed
@@ -1853,6 +2003,15 @@ pub(super) async fn recover_before_output(
     tracker.attempt_result(status,false,Some(error.code));
     tracker.set_retry_after(wait);
     let (message,scope)=super::diagnostics::upstream_error_metadata_status(status,event);
+    if tracker.delivery.as_ref().is_some_and(|d| d.protected)
+        && respect_throttle(status, wait, exhausted.is_some(), model_capacity)
+    {
+        if !prepared.route.chatgpt_plan {
+            note_failed(state, tracker, prepared, status, wait, scope,
+                message.as_deref(), model_capacity, deadline).await?;
+        }
+        return Ok(false);
+    }
     let overload = (policy.continuous_overload_retry || !error.transient_rate_limit)
         && event_overload;
     let mut failed_route = prepared.route.clone();
@@ -2130,4 +2289,51 @@ fn provider_search_chat_adapter_roundtrips_client_tool_calls() {
     assert_eq!(call["type"], "tool_search_call");
     assert_eq!(call["execution"], "client");
     assert_eq!(call["arguments"]["query"], "weather");
+}
+
+#[cfg(test)]
+#[test]
+fn flash_responses_search_roundtrips_and_promotes_discovered_tools() {
+    use serde_json::json;
+    let mut body = json!({"tools":[
+        {"type":"tool_search","execution":"client","description":"Find fruit"},
+        {"type":"image_generation"}
+    ],"tool_choice":{"type":"tool_search"}});
+    let mut context = prepare_fallback_search(&mut body, true)
+        .unwrap()
+        .unwrap();
+    let tool = &body["tools"][0];
+    assert_eq!(tool["type"], "function");
+    assert_eq!(tool["description"], "Find fruit");
+    assert_eq!(body["tool_choice"]["name"], tool["name"]);
+    assert_eq!(body["tools"][1]["type"], "image_generation");
+
+    let reply = json!({"output":[{"type":"function_call","name":tool["name"],
+        "id":"fc_test","call_id":"call_test","arguments":r#"{"query":"fruit"}"#}]});
+    let restored = super::chatgpt_plan_tools::restore_event(&mut context, reply).unwrap();
+    let call = &restored[0]["output"][0];
+    assert_eq!(call["type"], "tool_search_call");
+    assert_eq!(call["execution"], "client");
+    assert_eq!(call["arguments"]["query"], "fruit");
+
+    let mut next = json!({"input":[call,{"type":"tool_search_output","call_id":"call_test",
+        "tools":[{"type":"function","name":"pick_fruit","defer_loading":true}]}]});
+    prepare_fallback_search(&mut next, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(next["input"][0]["type"], "function_call");
+    assert_eq!(next["input"][1]["type"], "function_call_output");
+    assert_eq!(next["input"][1]["call_id"], call["call_id"]);
+    assert_eq!(next["tools"][0]["name"], "pick_fruit");
+    assert!(next["tools"][0].get("defer_loading").is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn responses_search_fallback_respects_route_and_execution() {
+    for (allow, execution) in [(false, "client"), (true, "server")] {
+        let mut body = serde_json::json!({"tools":[{"type":"tool_search","execution":execution}]});
+        assert!(prepare_fallback_search(&mut body, allow).unwrap().is_none());
+        assert_eq!(body["tools"], serde_json::json!([]));
+    }
 }

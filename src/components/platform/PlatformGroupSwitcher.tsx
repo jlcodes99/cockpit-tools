@@ -1,6 +1,5 @@
 import { containsWithScrollbar } from '../../utils/scrollbarContainment';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useModernAccounts } from './AccountAppearance';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Pencil } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -42,7 +41,6 @@ export function PlatformGroupSwitcher({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const modern = useModernAccounts();
   const [dropdownPosition, setDropdownPosition] = useState<{ top: number; left: number } | null>(null);
 
   const updateDropdownPosition = useCallback(() => {
@@ -175,7 +173,7 @@ export function PlatformGroupSwitcher({
             ref={dropdownRef}
             style={{
               top: dropdownPosition.top,
-              maxHeight: modern ? `calc(100vh - ${dropdownPosition.top + 12}px)` : undefined,
+              maxHeight: `calc(100vh - ${dropdownPosition.top + 12}px)`,
               left: dropdownPosition.left,
             }}
           >

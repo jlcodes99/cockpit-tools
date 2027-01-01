@@ -49,6 +49,10 @@ export function openProxyManagement(request: ProxyNavigationRequest = {}) {
   window.dispatchEvent(new CustomEvent('app-request-navigate', { detail: 'proxy-management' }));
 }
 
+export function openCodexAccountProxies() {
+  openProxyManagement({ section: 'accounts', platform: 'codex' });
+}
+
 export function focusProxyAccount(button: HTMLButtonElement | null) {
   if (!button) return;
   button.focus({ preventScroll: true });

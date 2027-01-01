@@ -12,6 +12,9 @@ use crate::models::claude::{
 };
 use crate::modules::{claude_account, logger};
 
+#[path = "claude_login_ip.rs"]
+pub mod login_ip;
+
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn posix_shell_quote(value: &str) -> String {
     if value.is_empty() {
@@ -31,15 +34,14 @@ pub(crate) fn posix_shell_quote(value: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
+pub(crate) use super::codex_instance::terminal::powershell_quote;
 
 #[cfg(target_os = "macos")]
 fn escape_applescript(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
+        .replace('\r', "\\r")
         .replace('\n', "\\n")
 }
 
@@ -193,6 +195,7 @@ pub(crate) fn execute_claude_cli_command(
                 escape_applescript(command)
             )
         } else if is_ghostty {
+            let shell_command = format!("/bin/bash -lc '{}'", command.replace('\'', "'\\''"));
             format!(
                 "tell application \"Ghostty\"
                     activate
@@ -200,7 +203,7 @@ pub(crate) fn execute_claude_cli_command(
                     set command of cfg to \"{}\"
                     new window with configuration cfg
                 end tell",
-                escape_applescript(command)
+                escape_applescript(&shell_command)
             )
         } else {
             return Err(format!(
@@ -242,12 +245,13 @@ pub(crate) fn execute_claude_cli_command(
                 .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);
             command_process
         } else {
+            let encoded = super::codex_instance::terminal::encode_powershell_command(command);
             let mut command_process = Command::new("cmd");
             command_process
                 .creation_flags(CREATE_NO_WINDOW.0)
                 .args(["/C", "start", ""])
                 .arg(&shell)
-                .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command]);
+                .args(["-NoExit", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded]);
             command_process
         };
 
@@ -260,13 +264,14 @@ pub(crate) fn execute_claude_cli_command(
         use crate::commands::linux_terminal::command as terminal_command;
 
         let shell_command = format!("{}; exec bash", command);
-        let mut cmd = if terminal == "system" || terminal.is_empty() {
-            terminal_command("x-terminal-emulator")
-        } else {
-            terminal_command(&terminal)
-        };
+        let (program, args) =
+            super::codex_instance::terminal::resolve_linux_terminal_launch(
+                &terminal,
+                &shell_command,
+            );
+        let mut cmd = terminal_command(&program);
 
-        cmd.args(["-e", "bash", "-lc", &shell_command])
+        cmd.args(&args)
             .spawn()
             .or_else(|_| {
                 if terminal == "system" || terminal.is_empty() {
@@ -602,8 +607,15 @@ pub async fn claude_open_verification_window(account_id: String) -> Result<(), S
 }
 
 #[tauri::command]
-pub fn export_claude_accounts(account_ids: Vec<String>) -> Result<String, String> {
-    claude_account::export_accounts(&account_ids)
+pub async fn export_claude_accounts(
+    account_ids: Vec<String>,
+    include_report: Option<bool>,
+) -> Result<crate::modules::account_export::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        claude_account::export_accounts(&account_ids)?.response(include_report.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

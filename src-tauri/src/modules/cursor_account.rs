@@ -154,6 +154,7 @@ fn save_account_file(account: &CursorAccount) -> Result<(), String> {
 
 // Record credential-switch success separately from refresh activity.
 pub fn touch_last_used(account_id: &str) -> Result<(), String> {
+    let _lock = CURSOR_ACCOUNT_INDEX_LOCK.lock().map_err(|_| "获取账号写入锁失败")?;
     let mut account = load_account(account_id)
         .ok_or_else(|| format!("Cursor account not found: {}", account_id))?;
     account.last_switched_at = Some(now_ts());
@@ -624,33 +625,45 @@ fn upsert_account_with_source(
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
-    let _lock = CURSOR_ACCOUNT_INDEX_LOCK
-        .lock()
-        .map_err(|_| "获取 Cursor 账号锁失败".to_string())?;
-    let path = resolve_account_file_path(account_id)?;
-    let _file_lock = crate::modules::account_file_crypto::lock_account_file_for_write(&path)?;
-    let mut index = load_account_index_checked()?;
-    index.accounts.retain(|item| item.id != account_id);
-    index_store()?.replace_with_removals(&index, &[account_id.to_string()])?;
-    crate::modules::atomic_write::remove_file_locked(&path)
-        .map_err(|error| format!("删除账号文件失败: {error}"))?;
-    Ok(())
+    remove_accounts(&[account_id.to_string()])
 }
 
 pub fn remove_accounts(account_ids: &[String]) -> Result<(), String> {
-    for id in account_ids {
-        remove_account(id)?;
-    }
-    Ok(())
+    let account_ids = account_ids
+        .iter()
+        .map(|id| normalize_account_id(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    crate::modules::provider_account_deletion::remove(
+        &CURSOR_ACCOUNT_INDEX_LOCK,
+        index_store()?,
+        &account_ids,
+        |ids| {
+            let mut index = load_account_index_checked()?;
+            index
+                .accounts
+                .retain(|item| !ids.contains(item.id.as_str()));
+            Ok(index)
+        },
+    )
 }
 
 pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<CursorAccount, String> {
-    let mut account = load_account(account_id).ok_or_else(|| "账号不存在".to_string())?;
-    account.tags = Some(tags);
-    account.last_used = now_ts();
-    let updated = account.clone();
-    upsert_account_record(account)?;
-    Ok(updated)
+    let _lock = CURSOR_ACCOUNT_INDEX_LOCK
+        .lock()
+        .map_err(|_| "获取账号写入锁失败")?;
+    let mut index = load_account_index_checked()?;
+    if !index.accounts.iter().any(|row| row.id == account_id) {
+        return Err("账号不存在".into());
+    }
+    let account: CursorAccount = crate::modules::secure_account_storage::update_stored_tags(
+        &resolve_account_file_path(account_id)?,
+        "cursor",
+        account_id,
+        Some(tags),
+    )?;
+    refresh_summary(&mut index, &account);
+    save_account_index(&index)?;
+    Ok(account)
 }
 
 // ---------------------------------------------------------------------------
@@ -818,12 +831,12 @@ pub fn import_from_json(json_content: &str) -> Result<Vec<CursorAccount>, String
     Err("无法解析 JSON 内容".to_string())
 }
 
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<CursorAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account(id))
-        .collect();
-    serde_json::to_string_pretty(&accounts).map_err(|e| format!("序列化失败: {}", e))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account, |account| {
+        (&account.id, true)
+    })
 }
 
 // ---------------------------------------------------------------------------

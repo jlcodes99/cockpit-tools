@@ -23,27 +23,58 @@ use super::{
 mod pre_business;
 
 pub(super) async fn responses(State(state): State<Arc<AppState>>, request: Request) -> Response {
-    handle(state, request, false)
-        .await
-        .unwrap_or_else(IntoResponse::into_response)
+    handle(state, request, false).await
 }
 
 pub(super) async fn compact(State(state): State<Arc<AppState>>, request: Request) -> Response {
-    handle(state, request, true)
-        .await
-        .unwrap_or_else(IntoResponse::into_response)
+    handle(state, request, true).await
 }
 
 async fn handle(
     state: Arc<AppState>,
     request: Request,
     compact: bool,
+) -> Response {
+    let mut id = String::new();
+    let mut response = handle_ingress(state, request, compact, &mut id).await
+        .unwrap_or_else(IntoResponse::into_response);
+    // Always replace, never trust client or provider correlation headers.
+    if !id.is_empty() {
+        if let Ok(local) = HeaderValue::from_str(&id) {
+            response.headers_mut().insert("x-cockpit-request-id", local);
+        }
+    }
+    response
+}
+
+async fn handle_ingress(
+    state: Arc<AppState>,
+    request: Request,
+    compact: bool,
+    id: &mut String,
 ) -> Result<Response, ServiceError> {
-    let mut input = read_request_impl(&state, request, true).await?;
+    let mut input = read_request_impl(&state, request, Some(id)).await?;
     if !compact {
         input.tracker.start_response_clock();
     }
-    dispatch(state, input, compact).await
+    let protected = input.tracker.delivery.as_ref().is_some_and(|d| d.protected);
+    match dispatch(state, input, compact).await {
+        // Also cover a transparent upstream HTTP error, not only ServiceError.
+        // Preserve the original status, Retry-After and body.
+        Ok(mut response) if protected && matches!(response.status().as_u16(), 408 | 500..=599) => {
+            response.headers_mut().insert("x-should-retry", HeaderValue::from_static("false"));
+            Ok(response)
+        }
+        Err(error) if protected && matches!(error.code,
+            "upstream_connect_timeout" | "upstream_total_timeout" | "upstream_unavailable"
+            | "upstream_stream_error" | "upstream_idle_timeout" | "incomplete_upstream_stream"
+              | "upstream_timeout" | "empty_incomplete_stream" | "network_recovery_exhausted") => {
+            let mut response = error.into_response();
+            response.headers_mut().insert("x-should-retry", HeaderValue::from_static("false"));
+            Ok(response)
+        }
+        result => result,
+    }
 }
 
 pub(super) struct Input {
@@ -58,15 +89,24 @@ pub(super) async fn read_request(
     state: &AppState,
     request: Request,
 ) -> Result<Input, ServiceError> {
-    read_request_impl(state, request, false).await
+    read_request_impl(state, request, None).await
 }
 
 async fn read_request_impl(
     state: &AppState,
     request: Request,
-    responses_ingress: bool,
+    mut correlation: Option<&mut String>,
 ) -> Result<Input, ServiceError> {
-    let mut tracker = state.begin_with_peer(super::server::request_peer(request.extensions()))?;
+    let responses_ingress = correlation.is_some();
+    let mut tracker = state.begin_with_peer(super::server::request_peer(request.extensions()))
+        .map_err(|e| {
+            if let Some(id) = correlation.as_deref_mut() {
+                *id = uuid::Uuid::now_v7().to_string();
+                tracing::info!(target: "codex_api",request_id=%id,phase="Ingress",
+                    result=e.code,status=e.status,attempts=0,"[NativeAPI][delivery_v1]");
+            }
+            e
+        })?;
     let (mut parts, body) = request.into_parts();
     parts.headers.remove("x-cockpit-compat-source");
     parts.headers.remove(super::compat_http::CLAUDE_CACHE_SCOPE);
@@ -83,15 +123,37 @@ async fn read_request_impl(
         &parts.headers,
         capture,
     );
+    if let Some(id) = correlation {
+        id.push_str(tracker.diagnostic_request_id());
+    }
     let result=async {
         let caller = state.authorize(&parts.headers).await?;
         tracker.authorized(&caller,"");
+        if responses_ingress {
+            let compact = parts.uri.path().trim_end_matches('/').ends_with("/compact");
+            let declared = parts.headers.get(header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+            let d = tracker.delivery.insert(super::delivery::Delivery::new(compact, declared));
+            d.claim = match state.request_keys.claim(&caller.id, compact, &parts.headers) {
+                Ok(claim) => claim,
+                Err(error) => {
+                    if !parts.headers.contains_key(header::EXPECT) {
+                        super::delivery::discard_rejected_tail(body.into_data_stream(), state.stop.clone()).await;
+                    }
+                    return Err(error);
+                }
+            };
+            d.protected |= d.claim.is_some() || super::output_error::is_codex_client(&parts.headers)
+                || parts.headers.contains_key("x-codex-turn-metadata");
+            d.enter(super::delivery::Stage::Reading);
+        }
         tracker.admit(&caller).await?;
         let bytes = if responses_ingress {
             Box::pin(super::large_upload::read(state, &mut tracker, body, &parts.headers)).await?
         } else {
             read_buffered(state, body, &parts.headers).await?
         };
+        if let Some(d) = &mut tracker.delivery { d.body(bytes.len() as u64); }
         tracker.request_size(super::diagnostics::RequestSize {
             total_bytes: bytes.len() as u64,
             ..Default::default()
@@ -118,6 +180,15 @@ async fn read_request_impl(
     }.await;
     match result {
         Ok((caller, body, headers)) => {
+            if let Some(d) = &mut tracker.delivery {
+                // Conservatively protect tool-bearing, stateful and background turns,
+                // even below the queue threshold and without an idempotency key.
+                d.protected |= body.get("tools").is_some_and(|v| !v.as_array().is_some_and(Vec::is_empty))
+                    || body["previous_response_id"].is_string() || body["background"] == true
+                    || body.get("conversation").is_some()
+                    || body["input"].as_array().is_some_and(|items| items.iter().any(|i|
+                        i["type"].as_str().is_some_and(|t| t.contains("call"))));
+            }
             tracker.authorized(&caller, body["model"].as_str().unwrap_or(""));
             tracker.payload_with("client_request", "http", &parts.headers, || body.to_string());
             Ok(Input {
@@ -173,32 +244,35 @@ async fn dispatch_inner(
             }
         }
     } else { None };
-    let choice = if acp {
-        let thread = match &continuation {
-            Some(entry) => Some(entry.thread_id.clone()),
-            None => super::identity::acp_ids(&input.headers, &input.body)?.0,
-        };
-        if let Some(thread) = thread {
+    let (choice, prediction) = if acp {
+        let resolved = async {
+            let (thread, origin, inherit, is_prediction) = super::identity::acp_choice_context(
+                &input.headers, &input.body, continuation.as_ref().map(|entry| entry.thread_id.as_str()),
+            )?;
+            if thread.is_none() && !is_prediction { return Ok((None, None)); }
             let identity = state.identity.clone();
             let caller = input.caller.id.clone();
-            let resolved = async {
-                let saved = super::blocking::run_tracked(&state, move || identity.acp_thread_choice(&caller, &thread)).await?;
-                super::identity::thread_choice::resolve(&state, &input.caller, saved).await
-            }.await;
-            match resolved {
-                Ok(value) => value,
-                Err(error) => {
-                    input.tracker.fail(&error).await;
-                    return Err(error);
-                }
+            let (saved, prediction) = super::blocking::run_tracked(&state, move || {
+                identity.acp_thread_choice(&caller, thread.as_deref(), origin.as_deref(), inherit, is_prediction)
+            }).await?;
+            let choice = super::identity::thread_choice::resolve(&state, &input.caller, saved).await?;
+            Ok::<_, ServiceError>((choice, prediction))
+        }.await;
+        match resolved {
+            Ok(value) => value,
+            Err(error) => {
+                input.tracker.fail(&error).await;
+                return Err(error);
             }
-        } else { None }
-    } else { None };
+        }
+    } else { (None, None) };
     let member = choice.as_deref().or_else(|| continuation.as_ref().and_then(|entry| entry.preferred.as_deref()));
     // A native compaction acts on an existing upstream session. A different
     // member can take the next prompt, but has no such session to compact.
-    let require_member = choice.is_some() || (compact && continuation.as_ref()
-        .is_some_and(|entry| member == Some(entry.account_id.as_str())));
+    let require_member = choice.is_some() || continuation.as_ref().is_some_and(|entry| {
+        member == Some(entry.account_id.as_str())
+            && (compact || entry.source_generation.starts_with(super::workbuddy_cli::GENERATION_PREFIX))
+    });
     super::desktop_effort::map_workbuddy_desktop_effort(&input.headers, &mut input.body);
     let effort = input.body.pointer("/reasoning/effort").and_then(Value::as_str);
     let mut native_stop = state.stop.clone();
@@ -209,6 +283,12 @@ async fn dispatch_inner(
             state.host.workbuddy_delegate_route(&input.caller, public_model, member, require_member, effort, &[]),
         ) => selected.unwrap_or_else(|_| Err(ServiceError::new(504, "workbuddy_grant_timeout", "Dedicated native grant lookup timed out"))),
     };
+    if let (Some(prediction), Ok(Some(selection))) = (&prediction, &selected) {
+        if let Err(error) = prediction.check(&state, &selection.route).await {
+            input.tracker.fail(&error).await;
+            return Err(error);
+        }
+    }
     if let (Some(requested), Ok(route)) = (&choice, &selected) {
         if route.as_ref().is_none_or(|v| &v.route.account_id != requested) {
             let error = mapping::choice_unavailable();
@@ -228,7 +308,9 @@ async fn dispatch_inner(
         Ok(Some(selection)) => {
             // This delegate owns a separate transport and a potentially long-lived actor.
             input.tracker.large_upload = None;
-            return Box::pin(super::workbuddy_delegate::dispatch(state, input, selection, compact, local, choice.is_some())).await;
+            return Box::pin(super::workbuddy_delegate::dispatch(
+                state, input, selection, compact, local, choice.is_some(), prediction,
+            )).await;
         }
         Err(error) => {
             input.tracker.fail(&error).await;
@@ -547,7 +629,7 @@ pub(super) async fn forward(
             }
         }
     };
-    let mut policy =
+    let policy =
         if prepared.request.image_generation_requested || prepared.image_route_request.is_some() {
             policy.for_images()
         } else {
@@ -741,6 +823,11 @@ async fn forward_with_policy(
                 };
                 match outcome {
                     Ok(bytes) => {
+                        if !bytes.is_empty() {
+                            if let Some(d) = &mut current.tracker.delivery {
+                                d.enter(super::delivery::Stage::Streaming);
+                            }
+                        }
                         if current.observation.terminal {
                             current.complete().await;
                         }
@@ -851,7 +938,13 @@ async fn forward_with_policy(
             let event = serde_json::json!({"type":"response.failed","response":response});
             let error =
                 super::output_error::event_failure(&event, observation.http_status.unwrap_or(502));
+            let started = tracker.delivery.as_ref().is_some_and(|d| d.protected && d.execution_observed);
             tracker.fail(&error).await;
+            if started {
+                let mut response = error.into_response();
+                response.headers_mut().insert("x-should-retry", HeaderValue::from_static("false"));
+                return Ok(response);
+            }
             return Err(error);
         }
         if inline_compaction {
@@ -945,7 +1038,8 @@ async fn forward_with_policy(
         if status.is_success() {
             if !compact && prepared.source_body["generate"] != false
                 && super::response_product::empty_completion(value) {
-                let error = ServiceError::new(502, super::response_product::CODE, super::response_product::MESSAGE);
+                let error = ServiceError::new(502, super::response_product::CODE, super::response_product::MESSAGE)
+                    .with_error_details(super::response_product::empty_output_error(value));
                 tracker.capture_usage(&value.get("response").unwrap_or(value).get("usage").cloned());
                 tracker.fail(&error).await;
                 return Err(error);
@@ -1298,6 +1392,18 @@ impl StreamingResponse {
                 if super::events::response_terminal_kind(&event) == Some("response.incomplete")
                     && super::events::silent_incomplete_termination(&event)
                 {
+                    if self.tracker.delivery.as_ref().is_some_and(|d| d.protected) {
+                        // Report the genuine failure instead of forcing a socket
+                        // reset to encourage a blind client-side reconnect.
+                        let error = empty_incomplete_error();
+                        self.observation.http_status = Some(error.status);
+                        self.observation.error = Some(error.code.into());
+                        self.observation.succeeded = false;
+                        let codex = super::output_error::is_codex_client(&self.prepared.source_headers);
+                        bytes.extend_from_slice(&super::output_error::event_sse(
+                            &self.wire.failure(&error, codex, event_sequence)));
+                        break;
+                    }
                     // An unexplained zero-token `response.incomplete` is an
                     // upstream glitch, not a semantic terminal: forwarding it
                     // makes Codex clients abort the turn as a non-retryable

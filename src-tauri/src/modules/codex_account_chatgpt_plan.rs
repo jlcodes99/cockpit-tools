@@ -1,10 +1,6 @@
 // API-service-only references to independently stored ChatGPT plan registrations.
-pub const CHATGPT_PLAN_PROVIDER_ID: &str = "cockpit_chatgpt_plan";
+pub use crate::modules::codex_client_policy::{is_chatgpt_plan_account, CHATGPT_PLAN_PROVIDER_ID};
 pub const CHATGPT_PLAN_ACCOUNT_PREFIX: &str = "chatgpt_plan_";
-
-pub fn is_chatgpt_plan_account(account: &CodexAccount) -> bool {
-    account.api_provider_id.as_deref() == Some(CHATGPT_PLAN_PROVIDER_ID)
-}
 
 pub fn chatgpt_plan_projection_id(registration_id: &str) -> Result<String, String> {
     uuid::Uuid::parse_str(registration_id).map_err(|_| "CHATGPT_PLAN_INVALID_ID".to_string())?;

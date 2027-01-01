@@ -1,0 +1,109 @@
+.modal.codex-resume-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: min(85vh, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.codex-resume-dialog .modal-header,
+.codex-resume-dialog .modal-footer {
+  flex: 0 0 auto;
+  padding: 16px 22px;
+  gap: 12px;
+}
+
+.codex-resume-dialog .modal-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codex-resume-dialog .modal-close {
+  flex-shrink: 0;
+}
+
+.codex-resume-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.codex-resume-dialog .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.codex-resume-dialog .modal-body > * {
+  flex: none;
+  min-width: 0;
+}
+
+.codex-resume-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.codex-resume-field .form-input {
+  min-width: 0;
+  width: 100%;
+}
+
+.codex-resume-field textarea.form-input {
+  min-height: 84px;
+  resize: vertical;
+}
+
+.codex-resume-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.codex-resume-field > label,
+.codex-resume-option > label[for] {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codex-resume-option > label[for] {
+  cursor: pointer;
+}
+
+.codex-resume-dialog .modal-body p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.codex-resume-field [role="alert"] {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.codex-resume-dialog .modal-footer {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.codex-resume-dialog .modal-footer [role="status"] {
+  margin-right: auto;
+  color: var(--success);
+  font-size: 13px;
+}

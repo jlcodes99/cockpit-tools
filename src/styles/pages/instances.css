@@ -334,8 +334,10 @@
 .instances-list.instances-list-codex .instances-list-header,
 .instances-list.instances-list-codex .instance-item {
   display: grid;
-  grid-template-columns: 160px 90px minmax(320px, 1fr) 76px 72px 204px;
-  min-width: 1120px;
+  grid-template-columns: 156px 84px minmax(248px, 1fr) 84px 62px 210px;
+  min-width: 904px;
+  gap: 8px;
+  padding-inline: 10px;
   justify-content: stretch;
 }
 
@@ -367,10 +369,99 @@
 
 .instances-list.instances-list-codex .instances-list-header > div:nth-child(7),
 .instances-list.instances-list-codex .instance-item > div:nth-child(7) {
-  /* Scroll actions with the other columns so narrow lists never cover account,
-     speed, or PID content. The row supplies the normal and hover background. */
+  position: sticky;
+  right: 0;
+  z-index: 1;
   width: 100%;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--border-light);
+  background: var(--bg-secondary);
 }
+
+.instances-list.instances-list-codex .instances-list-header > div:nth-child(7) {
+  background: var(--bg-tertiary);
+}
+
+.instances-list.instances-list-codex .instance-item:hover > .instance-actions {
+  background: var(--bg-hover);
+}
+
+.instances-list-codex {
+  container: codex-instances-list / inline-size;
+}
+
+.codex-instances-scroll-hint {
+  display: none;
+}
+
+@container codex-instances-list (max-width: 925px) {
+  .instances-list.instances-list-codex :is(.instances-list-header, .instance-item) {
+    grid-template-columns: 125px 78px minmax(202px, 1fr) 80px 52px 102px;
+    gap: 6px;
+    min-width: 689px;
+  }
+
+  .instances-list-codex .instance-pid .pid-value {
+    padding-inline: 4px;
+    min-width: 0;
+  }
+
+  .instances-list-codex .instance-actions .responsive-disclosure--row,
+  .instances-list-codex .instance-actions .responsive-disclosure-trigger {
+    display: inline-flex;
+  }
+
+  .instances-list-codex .instance-actions .responsive-disclosure-trigger {
+    width: 30px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .instances-list-codex .instance-actions .responsive-disclosure-panel {
+    display: none;
+  }
+}
+
+@container codex-instances-list (max-width: 688px) {
+  .codex-instances-scroll-hint {
+    display: block;
+    color: var(--text-secondary);
+    font-size: 12px;
+    padding: 8px 10px;
+  }
+}
+
+.responsive-disclosure-row-popup > .icon-button[title] {
+  appearance: none;
+  font: inherit;
+  font-size: 13px;
+  border: 0;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline: 8px;
+  gap: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.responsive-disclosure-row-popup > .icon-button[title]::after {
+  content: attr(title);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.responsive-disclosure-row-popup > .icon-button > svg { flex: none; }
+.responsive-disclosure-row-popup > .icon-button.danger { color: var(--danger); }
+.responsive-disclosure-row-popup > .icon-button:hover:not(:disabled) { background: var(--bg-hover); }
+.responsive-disclosure-row-popup > .icon-button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .instances-list.instances-list-no-pid .instances-list-header > div:nth-child(5),
 .instances-list.instances-list-no-pid .instance-item > div:nth-child(5) {

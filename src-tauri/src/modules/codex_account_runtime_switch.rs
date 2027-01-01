@@ -790,6 +790,9 @@ async fn activate_provider_gateway_after_switch_if_needed(
     account: &CodexAccount,
     prepared_oauth: Option<&CodexAccount>,
 ) -> Result<(), String> {
+    if crate::modules::codex_config_format::client_initializes_config(base_dir) {
+        return Ok(());
+    }
     if crate::modules::codex_local_access::account_requires_provider_gateway(account) {
         logger::log_info(&format!(
             "[Codex切号] 准备实例供应商网关配置: account_id={}, target_dir={}",
@@ -826,7 +829,7 @@ async fn activate_provider_gateway_after_switch_if_needed(
 
 // The account list can retain A after the default instance was switched to B
 // from the provider manager. Importing A must not undo that explicit switch.
-fn imported_account_owns_default_profile(home: &Path, account: &CodexAccount) -> Result<bool, String> {
+pub(crate) fn imported_account_owns_default_profile(home: &Path, account: &CodexAccount) -> Result<bool, String> {
     use crate::modules::{codex_instance, codex_local_access};
     let settings = codex_instance::load_default_settings()?;
     if !settings.follow_local_account {
@@ -935,12 +938,7 @@ async fn prepare_account_switch_locked(
 ) -> Result<PreparedCodexAccountSwitch, String> {
     let account = load_account_after_index_repair(account_id)
         .ok_or_else(|| format!("账号不存在: {}", account_id))?;
-    if account.is_agent_identity_auth() {
-        return Err("Agent Identity 账号仅支持 API 服务，无法作为普通账号切换".to_string());
-    }
-    if account.is_web_session_auth() {
-        return Err("Web Session 账号仅支持查看额度，无法作为普通账号切换或启动".to_string());
-    }
+    crate::modules::codex_client_policy::validate_switch(&account)?;
     if account.is_api_key_auth() {
         if normalize_optional_ref(account.bound_oauth_account_id.as_deref()).is_none() {
             return Ok(PreparedCodexAccountSwitch::Account(account));

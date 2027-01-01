@@ -128,6 +128,7 @@ fn start_windows_codex_default(
     let configured = config::get_user_config().codex_app_path;
     let initial = normalize_custom_path(Some(&configured)).map(PathBuf::from);
     let default_home_path = resolve_codex_default_launch_home(prepared_home)?;
+    launch_proxy.prepare_windows_cua(&default_home_path, &launch_proxy.windows_desktop_env());
     let standard_home = dirs::home_dir().map(|home| home.join(".codex"));
     let codex_home_override =
         codex_default_home_env_override(&default_home_path, standard_home.as_deref());

@@ -126,13 +126,36 @@ fn sanitize_auto_backup_file_name(file_name: &str) -> Result<String, String> {
     if trimmed.is_empty() {
         return Err("备份文件名不能为空".to_string());
     }
-    if trimmed.contains('/') || trimmed.contains('\\') {
+    if trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.contains('\0')
+    {
         return Err("备份文件名不合法".to_string());
+    }
+    let mut components = std::path::Path::new(trimmed).components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(_)), None) => {}
+        _ => return Err("备份文件名不合法".to_string()),
     }
     if !trimmed.ends_with(".json") && !trimmed.ends_with(".zip") {
         return Err("自动备份文件必须为 JSON 或 ZIP".to_string());
     }
     Ok(trimmed.to_string())
+}
+
+#[cfg(test)]
+mod backup_file_name_tests {
+    use super::sanitize_auto_backup_file_name;
+
+    #[test]
+    fn rejects_drive_relative_and_nested_backup_names() {
+        assert_eq!(sanitize_auto_backup_file_name("auto-backup.json").unwrap(), "auto-backup.json");
+        assert_eq!(sanitize_auto_backup_file_name("auto-backup.zip").unwrap(), "auto-backup.zip");
+        for bad in ["", "../backup.json", "sub/backup.json", "sub\\backup.json", "D:target.json", "a\0b.json", "backup.txt"] {
+            assert!(sanitize_auto_backup_file_name(bad).is_err(), "expected rejection for {bad:?}");
+        }
+    }
 }
 
 fn resolve_auto_backup_file_path(file_name: &str) -> Result<PathBuf, String> {
@@ -473,7 +496,9 @@ fn open_path_in_system(path: &Path) -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         std::process::Command::new("explorer")
+            .creation_flags(CREATE_NO_WINDOW)
             .arg(path)
             .spawn()
             .map(crate::modules::process::background_child_pid)
@@ -541,12 +566,28 @@ pub async fn set_data_directory(path: Option<String>) -> Result<DataDirectorySet
 }
 
 #[tauri::command]
-pub fn open_local_path(path: String) -> Result<(), String> {
-    let p = std::path::PathBuf::from(path.trim());
-    if !p.exists() {
-        return Err(format!("路径不存在: {}", p.display()));
-    }
-    open_path_in_system(p.as_path())
+pub async fn open_local_path(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path).canonicalize().map_err(|e| e.to_string())?;
+        if path.is_dir() {
+            #[cfg(target_os = "macos")]
+            {
+                // Ask Finder to browse the directory, never launch an application bundle.
+                return std::process::Command::new("open")
+                    .args(["-a", "Finder", "--"])
+                    .arg(path)
+                    .spawn()
+                    .map(crate::modules::process::background_child_pid)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+            }
+            #[cfg(not(target_os = "macos"))]
+            return open_path_in_system(&path);
+        }
+        tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -558,10 +599,53 @@ pub async fn windows_elevated_close_processes(pids: Vec<u32>) -> Result<u32, Str
     .map_err(|error| format!("WINDOWS_ELEVATION_TASK_FAILED: {}", error))?
 }
 
-/// 保存文本文件
+// The native dialog grants the chosen file (Save) or directory (batch export)
+// to the filesystem plugin. Resolve the parent before checking even for new files.
+fn export_destination(path: &Path, allowed: impl FnOnce(&Path) -> bool) -> Result<PathBuf, String> {
+    let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied).to_string();
+    if !path.is_absolute() || path.is_symlink() {
+        return Err(denied());
+    }
+    let parent = path.parent().ok_or_else(denied)?.canonicalize().map_err(|e| e.to_string())?;
+    let target = parent.join(path.file_name().ok_or_else(denied)?);
+    if !allowed(&target) || target.is_dir() {
+        return Err(denied());
+    }
+    Ok(target)
+}
+
 #[tauri::command]
-pub async fn save_text_file(path: String, content: String) -> Result<(), String> {
-    modules::atomic_write::write_string_atomic(std::path::Path::new(&path), &content)
+pub async fn save_text_file(app: tauri::AppHandle, path: String, content: String) -> Result<(), String> {
+    use tauri_plugin_fs::FsExt;
+    let scope = app.fs_scope();
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = export_destination(Path::new(&path), |p| scope.is_allowed(p))?;
+        modules::atomic_write::write_string_atomic(&target, &content)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[test]
+fn export_destination_checks_new_files_and_batch_directories() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let dir = root.join("selected");
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("account.json");
+    assert_eq!(export_destination(&file, |path| path == file).unwrap(), file);
+    assert!(export_destination(&file, |_| false).is_err());
+    assert!(export_destination(&dir, |_| true).is_err());
+    let batch = |p: &Path| p.parent() == Some(dir.as_path());
+    assert!(export_destination(&file, batch).is_ok());
+    assert!(export_destination(&dir.join("../other.json"), batch).is_err());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&root, dir.join("link")).unwrap();
+        assert!(export_destination(&dir.join("link/escaped.json"), batch).is_err());
+        std::os::unix::fs::symlink(root.join("missing"), &file).unwrap();
+        assert!(export_destination(&file, batch).is_err());
+    }
 }
 
 /// 获取下载目录
@@ -654,22 +738,28 @@ pub fn read_auto_backup_file(file_name: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn copy_auto_backup_file(file_name: String, target_path: String) -> Result<String, String> {
-    let source_path = resolve_auto_backup_file_path(&file_name)?;
-    if !source_path.exists() {
-        return Err("备份文件不存在".to_string());
-    }
-    let target = PathBuf::from(target_path.trim());
-    if target.as_os_str().is_empty() {
-        return Err("目标路径不能为空".to_string());
-    }
-    if let Some(parent) = target.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|err| format!("创建下载目录失败: {}", err))?;
+pub async fn copy_auto_backup_file(
+    app: tauri::AppHandle,
+    file_name: String,
+    target_path: String,
+) -> Result<String, String> {
+    use tauri_plugin_fs::FsExt;
+    let scope = app.fs_scope();
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = resolve_auto_backup_file_path(&file_name)?;
+        let target = export_destination(Path::new(&target_path), |p| scope.is_allowed(p))?;
+        if source.is_symlink() || !source.is_file() {
+            return Err("备份文件不存在".into());
         }
-    }
-    fs::copy(&source_path, &target).map_err(|err| format!("复制备份文件失败: {}", err))?;
-    Ok(target.to_string_lossy().to_string())
+        let mut input = fs::File::open(source).map_err(|e| e.to_string())?;
+        let parent = target.parent().ok_or("无法定位目标目录")?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        std::io::copy(&mut input, &mut temp).map_err(|e| e.to_string())?;
+        temp.persist(target).map_err(|e| e.to_string())?;
+        Ok(target_path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

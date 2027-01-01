@@ -386,6 +386,9 @@ async fn restore_instance_gateways_after_failed_update(
     let targets = collect_instance_gateway_targets()?;
     let mut errors = Vec::new();
     for target in targets {
+        if crate::modules::codex_config_format::client_initializes_config(&target.profile_dir) {
+            continue;
+        }
         let key = provider_gateway_runtime_key(&target.profile_dir, &target.runtime_id);
         if !runtime_keys.contains(&key) || !instance_target_is_running(&target, process_entries) {
             continue;
@@ -436,6 +439,9 @@ pub async fn restore_instance_gateways_on_startup() {
     let process_entries = crate::modules::process::collect_codex_process_entries();
 
     for target in targets {
+        if crate::modules::codex_config_format::client_initializes_config(&target.profile_dir) {
+            continue;
+        }
         if target.kind == INSTANCE_GATEWAY_KIND_MIXED_MODEL {
             continue;
         }

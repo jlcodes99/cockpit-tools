@@ -1,6 +1,7 @@
 import {
   isCodexApiKeyAccount,
   isCodexNewApiAccount,
+  isCodexPendingOAuthAccount,
   isStandardCodexOAuthAccount,
   type CodexAccount,
 } from '../types/codex.ts';
@@ -71,6 +72,11 @@ export function isCodexPlanEnabledForAutoRefresh(
   return selected.has(resolveCodexAutoRefreshPlanKey(account.plan_type));
 }
 
+export function supportsCodexQuotaRefresh(account: CodexAccount): boolean {
+  return !isCodexPendingOAuthAccount(account)
+    && (!isCodexApiKeyAccount(account) || isCodexNewApiAccount(account));
+}
+
 export function isCodexAccountEligibleForAutomaticQuotaRefresh(
   account: CodexAccount,
   selectedPlanTypes: readonly string[] | null | undefined,
@@ -85,8 +91,8 @@ export function createCodexAutomaticQuotaRefreshPredicate(
 
   return (account) => {
     // Cockpit/New API 账号沿用原有刷新链路；普通 API Key 用量由专用任务处理。
-    if (isCodexNewApiAccount(account)) return true;
-    if (isCodexApiKeyAccount(account)) return false;
+    if (!supportsCodexQuotaRefresh(account)) return false;
+    if (isCodexApiKeyAccount(account)) return true;
 
     // 套餐筛选仅约束标准 OAuth 会员账号，避免影响 Web Session 等独立账号类型。
     if (!isStandardCodexOAuthAccount(account)) return true;

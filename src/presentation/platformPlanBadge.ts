@@ -154,6 +154,20 @@ export function getSnapshotPlanBadge(
   }
 }
 
+/** Carry the platform's existing badge styling into cross-platform account surfaces. */
+export function preservePlanBadgeText(platform: string) {
+  return ['cursor', 'windsurf', 'qoder', 'qoder_cn', 'grok'].includes(platform) || platform.startsWith('trae');
+}
+
+export function platformPlanBadgeClasses(platform: PlatformId | undefined, planClass: string) {
+  const base = `tier-badge ${planClass}`;
+  if (platform === 'codex') return base + ' codex-account-plan-badge';
+  if (platform === 'antigravity' || platform === 'antigravity_ide') return base + ' antigravity-account-plan-badge';
+  if (platform === 'gemini_desktop') return base;
+  const raw = platform && preservePlanBadgeText(platform);
+  return base + ' account-picker-plan' + (raw ? ' raw-value' : '');
+}
+
 export function planFields({ label, className, title }: PlanBadge) {
   return { planLabel: label, planClass: className, ...(title ? { planTitle: title } : {}) };
 }

@@ -18,6 +18,7 @@ use uuid::Uuid;
 mod quota;
 use quota::{quota_from_payload, user_payload, user_subscription};
 
+const CURSOR_SESSION: &str = "cursor::session";
 const INDEX_FILE: &str = "grok_accounts.json";
 const ACCOUNTS_DIR: &str = "grok_accounts";
 const PROFILES_DIR: &str = "grok_profiles";
@@ -558,6 +559,10 @@ fn official_auth_object(account: &GrokAccount) -> Value {
         "key".to_string(),
         Value::String(account.access_token.clone()),
     );
+    // Preserve the unified CLI's own authority, expiry and refresh fields verbatim.
+    if account.is_cursor_session() {
+        return Value::Object(object);
+    }
     object.insert("auth_mode".to_string(), Value::String("oidc".to_string()));
     object.insert("email".to_string(), Value::String(account.email.clone()));
     insert_optional(
@@ -652,6 +657,9 @@ fn auth_registry_key(issuer: Option<&str>, client_id: Option<&str>) -> String {
 }
 
 fn account_auth_registry_key(account: &GrokAccount) -> String {
+    if account.is_cursor_session() {
+        return CURSOR_SESSION.into();
+    }
     auth_registry_key(
         account.oidc_issuer.as_deref(),
         account.oidc_client_id.as_deref(),
@@ -666,6 +674,14 @@ fn split_xai_auth_registry_key(key: &str) -> Option<(&str, &str)> {
     Some((issuer, client_id))
 }
 
+fn registry_key_matches_source(key: &str, account: &GrokAccount) -> bool {
+    match account.auth_mode {
+        GrokAuthMode::Cursor => key == CURSOR_SESSION,
+        GrokAuthMode::Oauth => split_xai_auth_registry_key(key).is_some(),
+        GrokAuthMode::ApiKey => false,
+    }
+}
+
 fn auth_registry_for(account: &GrokAccount, existing: Option<Value>) -> Value {
     let mut registry = existing
         .and_then(|value| value.as_object().cloned())
@@ -673,7 +689,7 @@ fn auth_registry_for(account: &GrokAccount, existing: Option<Value>) -> Value {
     let matching_keys = registry
         .iter()
         .filter(|(key, value)| {
-            split_xai_auth_registry_key(key).is_some() && auth_entry_matches_account(value, account)
+            registry_key_matches_source(key, account) && auth_entry_matches_account(value, account)
         })
         .map(|(key, _)| key.clone())
         .collect::<Vec<_>>();
@@ -704,7 +720,42 @@ fn read_auth_registry(path: &Path) -> Result<Option<Value>, String> {
     Ok(Some(registry))
 }
 
+// The official installers share auth.json. The unified installer selects
+// the unified channel, while the original stable installer writes only
+// cli.installer. A leftover Cursor slot must not shadow an explicit legacy
+// installation. This projection is for local reads only, never for writes.
+fn local_registry_view(path: &Path, mut registry: Value) -> Value {
+    if registry.get(CURSOR_SESSION).is_none() {
+        return registry;
+    }
+    let Some(config) = fs::read_to_string(path.with_file_name(CONFIG_FILE))
+        .ok()
+        .and_then(|s| s.parse::<Document>().ok())
+    else {
+        return registry;
+    };
+    let Some(cli) = config.get("cli") else { return registry };
+    let legacy = match cli.get("channel").and_then(|item| item.as_str()) {
+        Some("stable" | "alpha" | "enterprise") => true,
+        None => cli.get("installer").and_then(|item| item.as_str()) == Some("internal"),
+        _ => false,
+    };
+    if legacy && registry.as_object().is_some_and(|entries| {
+        entries.keys().any(|key| split_xai_auth_registry_key(key).is_some())
+    }) {
+        if let Some(entries) = registry.as_object_mut() {
+            entries.remove(CURSOR_SESSION);
+        }
+    }
+    registry
+}
+
 fn auth_registry_entry(registry: &Value) -> Option<&Map<String, Value>> {
+    if let Some(session) = registry.get(CURSOR_SESSION) {
+        let entry = session.as_object()?;
+        string_field(entry, "key")?;
+        return Some(entry);
+    }
     if let Some(entry) = registry
         .get(grok_oauth::AUTH_REGISTRY_KEY)
         .and_then(Value::as_object)
@@ -719,12 +770,13 @@ fn auth_registry_entry(registry: &Value) -> Option<&Map<String, Value>> {
 
 fn unique_account_match<'a, F>(
     accounts: &'a [GrokAccount],
+    source: GrokAuthMode,
     mut predicate: F,
 ) -> Option<&'a GrokAccount>
 where
     F: FnMut(&GrokAccount) -> bool,
 {
-    let mut matches = accounts.iter().filter(|account| predicate(account));
+    let mut matches = accounts.iter().filter(|account| account.auth_mode == source && predicate(account));
     let first = matches.next()?;
     matches.next().is_none().then_some(first)
 }
@@ -767,9 +819,10 @@ fn compare_strong_identity(
 
 fn resolve_account_id_from_registry(accounts: &[GrokAccount], registry: &Value) -> Option<String> {
     let auth = auth_registry_entry(registry)?;
+    let source = if registry.get(CURSOR_SESSION).is_some() { GrokAuthMode::Cursor } else { GrokAuthMode::Oauth };
     if let Some(access_token) = string_field(auth, "key") {
         if let Some(account) =
-            unique_account_match(accounts, |account| account.access_token == access_token)
+            unique_account_match(accounts, source, |account| account.access_token == access_token)
         {
             return Some(account.id.clone());
         }
@@ -777,7 +830,7 @@ fn resolve_account_id_from_registry(accounts: &[GrokAccount], registry: &Value) 
     let principal_id = string_field(auth, "principal_id");
     let user_id = string_field(auth, "user_id");
     if principal_id.is_some() || user_id.is_some() {
-        return unique_account_match(accounts, |account| {
+        return unique_account_match(accounts, source, |account| {
             compare_strong_identity(
                 principal_id.as_deref(),
                 user_id.as_deref(),
@@ -788,7 +841,7 @@ fn resolve_account_id_from_registry(accounts: &[GrokAccount], registry: &Value) 
         .map(|account| account.id.clone());
     }
     if let Some(email) = string_field(auth, "email") {
-        if let Some(account) = unique_account_match(accounts, |account| {
+        if let Some(account) = unique_account_match(accounts, source, |account| {
             account.email.eq_ignore_ascii_case(&email)
         }) {
             return Some(account.id.clone());
@@ -799,7 +852,7 @@ fn resolve_account_id_from_registry(accounts: &[GrokAccount], registry: &Value) 
 
 fn reconcile_current_account_id() -> Result<Option<String>, String> {
     let auth_path = default_grok_home()?.join(AUTH_FILE);
-    let registry = read_auth_registry(&auth_path)?;
+    let registry = read_auth_registry(&auth_path)?.map(|value| local_registry_view(&auth_path, value));
     let resolved = if let Some(registry) = registry.as_ref() {
         let accounts = load_index()?
             .accounts
@@ -830,7 +883,11 @@ fn write_account_to_auth_path_if_token_matches(
     let Some(existing) = read_auth_registry(auth_path)? else {
         return Ok(false);
     };
-    let matches_expected = auth_registry_entry(&existing)
+    let active = local_registry_view(auth_path, existing.clone());
+    if account.is_cursor_session() != active.get(CURSOR_SESSION).is_some() {
+        return Ok(false);
+    }
+    let matches_expected = auth_registry_entry(&active)
         .and_then(|auth| auth.get("key"))
         .and_then(Value::as_str)
         .map(|token| token == expected_access_token)
@@ -925,12 +982,7 @@ pub fn write_account_to_profile(account: &GrokAccount, profile_dir: &Path) -> Re
         write_empty_auth_file(&auth_path)?;
         return write_api_key_profile_config(account, profile_dir);
     }
-    let existing = fs::read_to_string(&auth_path)
-        .ok()
-        .and_then(|content| serde_json::from_str::<Value>(&content).ok());
-    let content = serde_json::to_string_pretty(&auth_registry_for(account, existing))
-        .map_err(|error| format!("序列化 Grok 官方凭据失败: {}", error))?;
-    write_secret_atomic(&auth_path, &content)
+    write_account_to_official_auth_path(account, &auth_path).map(|_| ())
 }
 
 /// 准备账号独立运行目录（GROK_HOME），不写官方默认 `~/.grok`，也不维护「当前账号」。
@@ -1148,6 +1200,9 @@ fn accounts_match_for_upsert(candidate: &GrokAccount, existing: &GrokAccount) ->
             _ => false,
         };
     }
+    if candidate.is_cursor_session() && candidate.access_token == existing.access_token {
+        return true;
+    }
     if let Some(matches) = compare_strong_identity(
         candidate.principal_id.as_deref(),
         candidate.user_id.as_deref(),
@@ -1169,6 +1224,9 @@ fn resolve_reauth_target(
     let target_account_id = normalize_id(target_account_id)?;
     let target = load_account(&target_account_id)
         .ok_or_else(|| format!("Grok 重新授权目标账号不存在: {}", target_account_id))?;
+    if target.is_cursor_session() != candidate.is_cursor_session() {
+        return Err(cursor_session_help());
+    }
     if !target.email.trim().is_empty()
         && target.email != "unknown@grok.local"
         && !target.email.eq_ignore_ascii_case(&candidate.email)
@@ -1204,37 +1262,39 @@ fn upsert_candidate(
     let existing = resolve_reauth_target(&candidate, reauth_target_account_id)?
         .or_else(|| find_existing_account(&candidate));
     if let Some(existing) = existing {
-        if candidate.refresh_token.is_none() {
-            candidate.refresh_token = existing.refresh_token.clone();
+        if !candidate.is_cursor_session() {
+            if candidate.refresh_token.is_none() {
+                candidate.refresh_token = existing.refresh_token.clone();
+            }
+            if candidate.id_token.is_none() {
+                candidate.id_token = existing.id_token.clone();
+            }
+            if candidate.token_type.is_none() {
+                candidate.token_type = existing.token_type.clone();
+            }
+            if candidate.expires_at.is_none() {
+                candidate.expires_at = existing.expires_at;
+            }
+            if candidate.token_endpoint.is_none() {
+                candidate.token_endpoint = existing.token_endpoint.clone();
+            }
+            if candidate.oidc_issuer.is_none() {
+                candidate.oidc_issuer = existing.oidc_issuer.clone();
+            }
+            if candidate.oidc_client_id.is_none() {
+                candidate.oidc_client_id = existing.oidc_client_id.clone();
+            }
+            let mut merged_auth = existing
+                .auth_raw
+                .as_ref()
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            if let Some(incoming) = candidate.auth_raw.as_ref().and_then(Value::as_object) {
+                merged_auth.extend(incoming.clone());
+            }
+            candidate.auth_raw = (!merged_auth.is_empty()).then_some(Value::Object(merged_auth));
         }
-        if candidate.id_token.is_none() {
-            candidate.id_token = existing.id_token.clone();
-        }
-        if candidate.token_type.is_none() {
-            candidate.token_type = existing.token_type.clone();
-        }
-        if candidate.expires_at.is_none() {
-            candidate.expires_at = existing.expires_at;
-        }
-        if candidate.token_endpoint.is_none() {
-            candidate.token_endpoint = existing.token_endpoint.clone();
-        }
-        if candidate.oidc_issuer.is_none() {
-            candidate.oidc_issuer = existing.oidc_issuer.clone();
-        }
-        if candidate.oidc_client_id.is_none() {
-            candidate.oidc_client_id = existing.oidc_client_id.clone();
-        }
-        let mut merged_auth = existing
-            .auth_raw
-            .as_ref()
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        if let Some(incoming) = candidate.auth_raw.as_ref().and_then(Value::as_object) {
-            merged_auth.extend(incoming.clone());
-        }
-        candidate.auth_raw = (!merged_auth.is_empty()).then_some(Value::Object(merged_auth));
         candidate.id = existing.id;
         candidate.auth_mode = existing.auth_mode;
         if candidate.api_key.is_none() {
@@ -1382,6 +1442,16 @@ pub fn upsert_api_key(
 }
 
 fn parse_auth_registry(value: &Value) -> Result<GrokAccount, String> {
+    // An older xAI entry can remain after the unified CLI signs in through Cursor.
+    // Do not silently fall back to that old identity if the current slot is broken.
+    if let Some(session) = value.get(CURSOR_SESSION) {
+        let mut account = account_from_auth_object(session)?;
+        account.auth_mode = GrokAuthMode::Cursor;
+        account.oidc_issuer = None;
+        account.oidc_client_id = None;
+        account.token_endpoint = None;
+        return Ok(account);
+    }
     if let Some(auth) = value.get(grok_oauth::AUTH_REGISTRY_KEY) {
         return account_from_auth_object(auth);
     }
@@ -1416,6 +1486,11 @@ fn parse_auth_registry(value: &Value) -> Result<GrokAccount, String> {
 
 /// 是否具备可恢复的登录凭据（OAuth access/refresh 或 API Key）。
 fn account_has_importable_credentials(account: &GrokAccount) -> bool {
+    if account.is_cursor_session() {
+        return !account.access_token.trim().is_empty()
+            && account.auth_raw.as_ref().and_then(|raw| raw.get("key")).and_then(Value::as_str)
+                == Some(account.access_token.as_str());
+    }
     if account.is_api_key_auth() {
         return account.resolved_api_key().is_some();
     }
@@ -1506,14 +1581,17 @@ pub fn import_from_local() -> Result<Vec<GrokAccountView>, String> {
     }
     let content = fs::read_to_string(&path)
         .map_err(|error| format!("读取本机 Grok auth.json 失败: {}", error))?;
-    let accounts = import_from_json(&content)?;
-    Ok(accounts)
+    let registry = serde_json::from_str(&content)
+        .map_err(|error| format!("解析 Grok JSON 失败: {}", error))?;
+    import_from_value(local_registry_view(&path, registry))
 }
 
 pub fn import_from_json(content: &str) -> Result<Vec<GrokAccountView>, String> {
-    let value: Value =
-        serde_json::from_str(content).map_err(|error| format!("解析 Grok JSON 失败: {}", error))?;
+    let value = serde_json::from_str(content).map_err(|error| format!("解析 Grok JSON 失败: {}", error))?;
+    import_from_value(value)
+}
 
+fn import_from_value(value: Value) -> Result<Vec<GrokAccountView>, String> {
     // 1) Cockpit 导出的完整账号（含凭据）— 与文件导入 / Token 粘贴共用
     if let Some(result) = try_import_cockpit_export(&value) {
         return result;
@@ -1540,16 +1618,12 @@ pub fn import_from_json(content: &str) -> Result<Vec<GrokAccountView>, String> {
 }
 
 /// 导出完整账号 JSON（含凭据），可再导入恢复；与 Codex / WorkBuddy 等平台一致。
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts: Vec<GrokAccount> = account_ids
-        .iter()
-        .filter_map(|id| load_account(id))
-        .collect();
-    if accounts.is_empty() {
-        return Err("没有可导出的 Grok 账号".to_string());
-    }
-    serde_json::to_string_pretty(&accounts)
-        .map_err(|error| format!("序列化 Grok 导出失败: {}", error))
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    crate::modules::account_export::collect(account_ids, load_account, |account| {
+        (&account.id, true)
+    })
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
@@ -1643,8 +1717,7 @@ fn remove_matching_auth_scope(
     let matching_keys = registry
         .iter()
         .filter(|(key, current)| {
-            split_xai_auth_registry_key(key).is_some()
-                && auth_entry_matches_account(current, account)
+            registry_key_matches_source(key, account) && auth_entry_matches_account(current, account)
         })
         .map(|(key, _)| key.clone())
         .collect::<Vec<_>>();
@@ -1918,8 +1991,9 @@ fn find_matching_auth_entry_in_registry<'a>(
     let mut matches: Vec<&Map<String, Value>> = object
         .iter()
         .filter_map(|(key, value)| {
-            // 只认 xAI OIDC registry 键，避免误读其它字段
-            split_xai_auth_registry_key(key)?;
+            if !registry_key_matches_source(key, account) {
+                return None;
+            }
             let entry = value.as_object()?;
             auth_entry_matches_account(value, account).then_some(entry)
         })
@@ -2076,6 +2150,20 @@ fn apply_live_credential_candidate(
     candidate: &LiveCredentialCandidate,
 ) -> bool {
     let mut changed = false;
+    if account.is_cursor_session() {
+        if let Some(entry) = &candidate.entry {
+            let raw = Value::Object(entry.clone());
+            if account.auth_raw.as_ref() != Some(&raw) {
+                account.access_token = candidate.access_token.clone();
+                account.refresh_token = candidate.refresh_token.clone();
+                account.expires_at = candidate.expires_at;
+                account.expires_at_raw = candidate.expires_at_raw.clone();
+                account.auth_raw = Some(raw);
+                return true;
+            }
+        }
+        return false;
+    }
     if !candidate.access_token.is_empty() && candidate.access_token != account.access_token {
         account.access_token = candidate.access_token.clone();
         changed = true;
@@ -2526,6 +2614,32 @@ async fn refresh_account_inner(
     }).await
 }
 
+pub(crate) fn cursor_session_help() -> String {
+    i18n::translate(&config::get_user_config().language, "grok.cursorSession", &[])
+}
+
+// Cursor sessions are renewed by Grok CLI. Read a newer matching record locally
+// without calling xAI's token or billing endpoints or writing back into the CLI.
+async fn sync_cursor_session(account_id: &str) -> Result<GrokAccount, String> {
+    let id = account_id.to_owned();
+    tokio::task::spawn_blocking(move || sync_cursor_session_blocking(&id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn sync_cursor_session_blocking(id: &str) -> Result<GrokAccount, String> {
+    let _guard = ACCOUNT_LOCK.lock().map_err(|_| "获取 Grok 账号锁失败")?;
+    let _store_guard = acquire_store_lock()?;
+    let mut current = load_account(id).ok_or_else(|| format!("Grok 账号不存在: {id}"))?;
+    if !current.is_cursor_session() {
+        return Err(cursor_session_help());
+    }
+    if adopt_best_live_credentials(&mut current)? {
+        save_account_locked(&current)?;
+    }
+    Ok(current)
+}
+
 async fn refresh_account_inner_with_io(
     account_id: &str,
     force_credentials: bool,
@@ -2537,6 +2651,9 @@ async fn refresh_account_inner_with_io(
     let _file_guard = acquire_token_refresh_file_lock(account_id)?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("Grok 账号不存在: {}", account_id))?;
+    if account.is_cursor_session() {
+        return sync_cursor_session(account_id).await.map(|saved| GrokAccountView::from(&saved));
+    }
     if account.is_api_key_auth() {
         if account.resolved_api_key().is_none() {
             account.status = Some("error".to_string());
@@ -2602,6 +2719,9 @@ pub async fn prepare_account_for_injection(account_id: &str) -> Result<GrokAccou
     let _file_guard = acquire_token_refresh_file_lock(account_id)?;
     let mut account =
         load_account(account_id).ok_or_else(|| format!("Grok 账号不存在: {}", account_id))?;
+    if account.is_cursor_session() {
+        return sync_cursor_session(account_id).await;
+    }
     if account.is_api_key_auth() {
         if account.resolved_api_key().is_none() {
             return Err("Grok API Key 账号缺少 api_key".to_string());
@@ -2846,3 +2966,7 @@ pub fn run_quota_alert_if_needed() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "grok_auth_registry_tests.rs"]
+mod auth_registry_tests;

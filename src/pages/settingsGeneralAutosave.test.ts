@@ -88,11 +88,8 @@ async function settingsFixture(scope?: {
           moreMenuEntries: [{ targetPlatformId: 'codex', platformIds: ['codex'] }],
         }),
       },
-      '../stores/useSideNavLayoutStore': {
-        useSideNavLayoutStore: (select: (state: { mode: string; setMode: () => void }) => unknown) =>
-          select({ mode: 'classic', setMode: () => {} }),
-      },
       '../utils/claudeQuotaDisplayPreference': { setClaudeQuotaDisplayRemainingEnabled() {} },
+      '../components/AccountRefreshSettings': {},
       './SettingsPageView': {},
       './settings/PlatformSettingsSection': {},
       './settings/SettingsPresetDropdowns': {},
@@ -401,7 +398,11 @@ test('Codex switch priorities save only the chosen order and restore the origina
   const fixture = await settingsFixture();
   const menu = fixture.controls().platformSettingsOrder;
   assert.ok(menu.t3code < menu.codex && menu.codex < menu.antigravity);
-  const order = { rules: ['expiry', 'remaining', 'plan'] as const, plans: ['plus', 'pro'] };
+  const order = {
+    rules: ['expiry', 'reset_credit', 'remaining', 'plan'] as const,
+    plans: ['plus', 'pro'],
+    reset_credit_preference: 'without_credit_first' as const,
+  };
   fixture.controls().setCodexSwitchOrder({ ...order, rules: [...order.rules] });
   fixture.controls();
   await fixture.flushDebounce();

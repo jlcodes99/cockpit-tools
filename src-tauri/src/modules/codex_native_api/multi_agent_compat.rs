@@ -120,7 +120,8 @@ pub(super) fn prepare(
         ..Default::default()
     };
     if enabled {
-        context.restored_flat_tools = restored_flat_tools(body);
+        let (restored, standalone) = flat_tool_names(body);
+        context.restored_flat_tools = restored;
         rewrite_agent_content(body);
         let conflict = has_namespace_conflict(body);
         let markdown = if options.tools_prepared || conflict {
@@ -130,9 +131,14 @@ pub(super) fn prepare(
         };
         visit_tool_roots(body, &mut |tools| prepare_tools(tools, &markdown));
         if !conflict {
+            let mut renamed = HashSet::new();
             visit_tool_roots(body, &mut |tools| {
-                context.optimized_namespace |= optimize_namespaces(tools);
+                optimize_namespaces(tools, &mut renamed);
             });
+            context.optimized_namespace = !renamed.is_empty();
+            if context.optimized_namespace {
+                optimize_call_history(body, &renamed, &standalone);
+            }
         }
     }
     if options.is_compat {
@@ -265,34 +271,42 @@ fn prepare_tools(tools: &mut [Value], model_list: &str) {
     }
 }
 
+fn optimized_name(value: &Value) -> bool {
+    let name = field(value, "name").trim();
+    name == OPTIMIZED || name.starts_with("collaboration-optimize__")
+        || name.starts_with("collaboration-optimize.")
+        || field(value, "namespace").trim() == OPTIMIZED
+}
+
 fn tools_conflict(tools: &Value) -> bool {
     tools.as_array().is_some_and(|tools| {
         tools.iter().any(|tool| {
-            let name = field(tool, "name").trim();
-            name == OPTIMIZED
-                || name.starts_with("collaboration-optimize__")
-                || name.starts_with("collaboration-optimize.")
-                || (field(tool, "type").trim() == "namespace"
-                    && tool.get("tools").is_some_and(tools_conflict))
+            optimized_name(tool) || (field(tool, "type").trim() == "namespace"
+                && tool.get("tools").is_some_and(tools_conflict))
         })
+    })
+}
+
+fn tool_choice_conflicts(choice: &Value) -> bool {
+    optimized_name(choice) || ["tools", "allowed_tools"].iter().any(|key| {
+        choice.get(*key).and_then(Value::as_array)
+            .is_some_and(|tools| tools.iter().any(tool_choice_conflicts))
     })
 }
 
 pub(super) fn has_namespace_conflict(body: &Value) -> bool {
     body.get("tools").is_some_and(tools_conflict)
-        || body
-            .get("input")
-            .and_then(Value::as_array)
-            .is_some_and(|input| {
-                input.iter().any(|item| {
-                    field(item, "type").trim() == "additional_tools"
-                        && item.get("tools").is_some_and(tools_conflict)
-                })
+        || body.get("tool_choice").is_some_and(tool_choice_conflicts)
+        || body.get("input").and_then(Value::as_array).is_some_and(|input| {
+            input.iter().any(|item| match field(item, "type").trim() {
+                "additional_tools" => item.get("tools").is_some_and(tools_conflict),
+                "function_call" | "custom_tool_call" => optimized_name(item),
+                _ => false,
             })
+        })
 }
 
-fn optimize_namespaces(tools: &mut [Value]) -> bool {
-    let mut optimized = false;
+fn optimize_namespaces(tools: &mut [Value], renamed: &mut HashSet<String>) {
     for tool in tools {
         if field(tool, "type").trim() != "namespace" {
             continue;
@@ -303,14 +317,73 @@ fn optimize_namespaces(tools: &mut [Value]) -> bool {
                 field(child, "type").trim() == "function"
                     && field(child, "name").trim() == "spawn_agent"
             });
-            optimized |= optimize_namespaces(children);
+            optimize_namespaces(children, renamed);
             if collaboration && has_spawn {
+                for child in children {
+                    if matches!(field(child, "type").trim(), "function" | "custom") {
+                        let name = field(child, "name").trim();
+                        if !name.is_empty() {
+                            renamed.insert(name.to_owned());
+                        }
+                    }
+                }
                 tool["name"] = json!(OPTIMIZED);
-                optimized = true;
             }
         }
     }
-    optimized
+}
+
+// Responses validates historical calls against this request's tool declarations.
+// Rewrite only the wire envelope, never arguments, results or unrelated tools.
+fn optimize_reference(item: &mut Value, renamed: &HashSet<String>, standalone: &HashSet<String>) {
+    let name = field(item, "name").trim();
+    let namespace = field(item, "namespace").trim();
+    if namespace == COLLABORATION && renamed.contains(name) {
+        item["namespace"] = json!(OPTIMIZED);
+    } else if namespace.is_empty() && !standalone.contains(name) {
+        for separator in [".", "__"] {
+            if let Some(short) = name.strip_prefix(COLLABORATION)
+                .and_then(|s| s.strip_prefix(separator))
+                .filter(|s| renamed.contains(*s))
+            {
+                let replacement = format!("{OPTIMIZED}{separator}{short}");
+                item["name"] = json!(replacement);
+                break;
+            }
+        }
+    }
+}
+
+fn optimize_choice(choice: &mut Value, renamed: &HashSet<String>, standalone: &HashSet<String>) {
+    match field(choice, "type").trim() {
+        "namespace" if field(choice, "name").trim() == COLLABORATION => {
+            choice["name"] = json!(OPTIMIZED);
+        }
+        "function" | "custom" => optimize_reference(choice, renamed, standalone),
+        "allowed_tools" => {
+            for key in ["tools", "allowed_tools"] {
+                if let Some(entries) = choice.get_mut(key).and_then(Value::as_array_mut) {
+                    for entry in entries {
+                        optimize_choice(entry, renamed, standalone);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn optimize_call_history(body: &mut Value, renamed: &HashSet<String>, standalone: &HashSet<String>) {
+    if let Some(choice) = body.get_mut("tool_choice") {
+        optimize_choice(choice, renamed, standalone);
+    }
+    if let Some(input) = body.get_mut("input").and_then(Value::as_array_mut) {
+        for item in input {
+            if matches!(field(item, "type").trim(), "function_call" | "custom_tool_call") {
+                optimize_reference(item, renamed, standalone);
+            }
+        }
+    }
 }
 
 fn rewrite_agent_content(body: &mut Value) {
@@ -415,7 +488,7 @@ fn rewrite_orphans(headers: &HeaderMap, body: &mut Value, enabled: bool) {
 /// A chained CPA may already have changed an optimized flat call back to
 /// `collaboration__tool`. Only recover identities declared by this request;
 /// an explicitly declared flat tool with the same name remains authoritative.
-fn restored_flat_tools(body: &Value) -> HashSet<String> {
+fn flat_tool_names(body: &Value) -> (HashSet<String>, HashSet<String>) {
     let mut names = HashSet::new();
     let mut conflicts = HashSet::new();
     let mut roots = Vec::new();
@@ -442,14 +515,14 @@ fn restored_flat_tools(body: &Value) -> HashSet<String> {
                     }
                 }
             } else if matches!(field(tool, "type"), "function" | "custom") {
-                conflicts.insert(field(tool, "name"));
+                conflicts.insert(field(tool, "name").to_owned());
             }
         }
     }
     names.retain(|name| {
         !name.is_empty() && !conflicts.contains(format!("collaboration__{name}").as_str())
     });
-    names
+    (names, conflicts)
 }
 
 fn restore_value(value: &mut Value, restored_flat_tools: &HashSet<String>) {
@@ -520,5 +593,338 @@ fn restore_value(value: &mut Value, restored_flat_tools: &HashSet<String>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codex_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("user-agent", "Codex Desktop/1.0".parse().unwrap());
+        headers
+    }
+
+    fn request() -> Value {
+        json!({
+            "tools": [{"type":"namespace", "name":COLLABORATION, "tools":[
+                {"type":"function","name":"spawn_agent"},
+                {"type":"custom","name":"delegate"}
+            ]}],
+            "input": [
+                {"type":"function_call","namespace":COLLABORATION,"name":"spawn_agent",
+                 "call_id":"c1","arguments":"{\"namespace\":\"collaboration\"}"},
+                {"type":"custom_tool_call","namespace":COLLABORATION,"name":"delegate",
+                 "call_id":"c2","input":"collaboration"},
+                {"type":"function_call_output","call_id":"c1","output":{
+                    "type":"function_call","namespace":COLLABORATION,"name":"spawn_agent"
+                }},
+                {"type":"custom_tool_call_output","call_id":"c2","output":"collaboration"},
+                {"type":"function_call","namespace":"other","name":"spawn_agent"},
+                {"type":"function_call","name":"spawn_agent"},
+                {"type":"function_call","namespace":COLLABORATION,"name":"not_declared"}
+            ]
+        })
+    }
+
+    #[test]
+    fn native_responses_history_follows_the_declaration_and_restores_client_calls() {
+        let headers = codex_headers();
+        let mut body = request();
+        let original = body.clone();
+        let mut options = Options { optimize: true, ..Options::default() };
+        options.tools_prepared = prepare_ingress(&headers, &mut body, options, &[]);
+        assert_eq!(body, original);
+        let context = prepare(&headers, &mut body, options, &[]);
+        assert_eq!(body["tools"][0]["name"], OPTIMIZED);
+        for i in 0..2 {
+            assert_eq!(body["input"][i]["namespace"], body["tools"][0]["name"]);
+        }
+        assert_eq!(&body["input"].as_array().unwrap()[2..], &original["input"].as_array().unwrap()[2..]);
+        let mut event = json!({"type":"response.completed","response":{"output": body["input"]}});
+        context.restore(&mut event);
+        assert_eq!(event["response"]["output"], original["input"]);
+        let mut streamed = json!({"type":"response.output_item.added","item":body["input"][1]});
+        context.restore(&mut streamed);
+        assert_eq!(streamed["item"], original["input"][1]);
+    }
+
+    #[test]
+    fn additional_tools_update_history_only_for_the_renamed_namespace() {
+        let mut body = request();
+        let tools = body["tools"].take();
+        body["tools"] = json!([]);
+        body["input"].as_array_mut().unwrap().insert(0, json!({"type":"additional_tools","tools":tools}));
+        let opts = Options { optimize: true, ..Options::default() };
+        let context = prepare(&codex_headers(), &mut body, opts, &[]);
+        assert!(context.optimized_namespace);
+        assert_eq!(body["input"][0]["tools"][0]["name"], OPTIMIZED);
+        assert_eq!(body["input"][1]["namespace"], OPTIMIZED);
+        assert_eq!(body["input"][2]["namespace"], OPTIMIZED);
+    }
+
+    #[test]
+    fn conflicting_or_unoptimized_declarations_leave_history_untouched() {
+        let opts = Options { optimize: true, ..Options::default() };
+        let mut collision = request();
+        collision["tools"].as_array_mut().unwrap().push(json!({"type":"namespace","name":OPTIMIZED}));
+        let mut other = request();
+        other["tools"][0]["tools"][0]["name"] = json!("another");
+        for (headers, options, original) in [
+            (codex_headers(), opts, collision),
+            (codex_headers(), opts, other),
+            (HeaderMap::new(), opts, request()),
+            (codex_headers(), Options::default(), request()),
+        ] {
+            let mut body = original.clone();
+            let context = prepare(&headers, &mut body, options, &[]);
+            assert!(!context.optimized_namespace);
+            assert_eq!(body, original);
+        }
+    }
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    fn codex_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("user-agent", HeaderValue::from_static("Codex Desktop/1.0"));
+        headers
+    }
+
+    fn collaboration_tools() -> Value {
+        json!([
+            {
+                "type": "namespace",
+                "name": "collaboration",
+                "tools": [
+                    {
+                        "type": "function",
+                        "name": "spawn_agent",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                "message": { "type": "string" }
+                            }
+                        }
+                    },
+                    {
+                        "type": "custom",
+                        "name": "custom_collab"
+                    }
+                ]
+            },
+            {
+                "type": "namespace",
+                "name": "codex_app",
+                "tools": [
+                    { "type": "function", "name": "read_thread" }
+                ]
+            }
+        ])
+    }
+
+    #[test]
+    fn namespace_optimization_keeps_history_calls_and_tool_choice_consistent() {
+        let mut body = json!({
+            "tools": collaboration_tools(),
+            "tool_choice": {
+                "type": "allowed_tools",
+                "mode": "auto",
+                "tools": [
+                    { "type": "function", "name": "spawn_agent", "namespace": "collaboration" },
+                    { "type": "function", "name": "read_thread", "namespace": "codex_app" }
+                ]
+            },
+            "input": [
+                {
+                    "type": "function_call",
+                    "call_id": "call-1",
+                    "name": "spawn_agent",
+                    "namespace": "collaboration",
+                    "arguments": "{\"namespace\":\"collaboration\"}"
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call-1",
+                    "output": "{\"namespace\":\"collaboration\"}"
+                },
+                {
+                    "type": "custom_tool_call",
+                    "call_id": "call-2",
+                    "name": "custom_collab",
+                    "namespace": "collaboration",
+                    "input": "collaboration payload"
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call-3",
+                    "name": "collaboration.spawn_agent",
+                    "arguments": "{}"
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call-4",
+                    "name": "collaboration__spawn_agent",
+                    "arguments": "{}"
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call-5",
+                    "name": "read_thread",
+                    "namespace": "codex_app",
+                    "arguments": "{}"
+                }
+            ]
+        });
+
+        let context = prepare(
+            &codex_headers(),
+            &mut body,
+            Options {
+                optimize: true,
+                ..Default::default()
+            },
+            &[],
+        );
+        assert!(context.optimized_namespace);
+        assert_eq!(body["tools"][0]["name"], OPTIMIZED);
+        assert_eq!(body["tools"][1]["name"], "codex_app");
+        assert_eq!(body["tool_choice"]["tools"][0]["namespace"], OPTIMIZED);
+        assert_eq!(body["tool_choice"]["tools"][1]["namespace"], "codex_app");
+
+        assert_eq!(body["input"][0]["namespace"], OPTIMIZED);
+        assert_eq!(body["input"][0]["name"], "spawn_agent");
+        assert_eq!(
+            body["input"][0]["arguments"],
+            "{\"namespace\":\"collaboration\"}"
+        );
+        assert_eq!(
+            body["input"][1]["output"],
+            "{\"namespace\":\"collaboration\"}"
+        );
+        assert_eq!(body["input"][2]["namespace"], OPTIMIZED);
+        assert_eq!(body["input"][2]["input"], "collaboration payload");
+        assert_eq!(
+            body["input"][3]["name"],
+            "collaboration-optimize.spawn_agent"
+        );
+        assert_eq!(
+            body["input"][4]["name"],
+            "collaboration-optimize__spawn_agent"
+        );
+        assert_eq!(body["input"][5]["namespace"], "codex_app");
+
+        // Response path restores collaboration-optimize back to collaboration.
+        let mut response = json!({
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "call_id": "call-6",
+                "name": "spawn_agent",
+                "namespace": OPTIMIZED,
+                "arguments": "{\"namespace\":\"collaboration-optimize\"}"
+            }
+        });
+        context.restore(&mut response);
+        assert_eq!(response["item"]["namespace"], COLLABORATION);
+        assert_eq!(
+            response["item"]["arguments"],
+            "{\"namespace\":\"collaboration-optimize\"}"
+        );
+    }
+
+    #[test]
+    fn namespace_optimization_skips_when_history_has_optimized_conflict() {
+        let mut body = json!({
+            "tools": collaboration_tools(),
+            "input": [
+                {
+                    "type": "function_call",
+                    "call_id": "call-1",
+                    "name": "spawn_agent",
+                    "namespace": "collaboration",
+                    "arguments": "{}"
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call-2",
+                    "name": "other_tool",
+                    "namespace": "collaboration-optimize",
+                    "arguments": "{}"
+                }
+            ]
+        });
+
+        let context = prepare(
+            &codex_headers(),
+            &mut body,
+            Options {
+                optimize: true,
+                ..Default::default()
+            },
+            &[],
+        );
+        assert!(!context.optimized_namespace);
+        assert_eq!(body["tools"][0]["name"], COLLABORATION);
+        assert_eq!(body["input"][0]["namespace"], COLLABORATION);
+        assert_eq!(body["input"][1]["namespace"], OPTIMIZED);
+    }
+
+    #[test]
+    fn history_namespace_is_untouched_when_optimization_does_not_apply() {
+        let mut body = json!({
+            "tools": [
+                {
+                    "type": "namespace",
+                    "name": "collaboration",
+                    "tools": [{ "type": "function", "name": "other_tool" }]
+                }
+            ],
+            "input": [
+                {
+                    "type": "function_call",
+                    "call_id": "call-1",
+                    "name": "other_tool",
+                    "namespace": "collaboration",
+                    "arguments": "{}"
+                }
+            ]
+        });
+
+        let context = prepare(
+            &codex_headers(),
+            &mut body,
+            Options {
+                optimize: true,
+                ..Default::default()
+            },
+            &[],
+        );
+        assert!(!context.optimized_namespace);
+        assert_eq!(body["tools"][0]["name"], COLLABORATION);
+        assert_eq!(body["input"][0]["namespace"], COLLABORATION);
+    }
+
+    #[test]
+    fn a_real_flat_function_and_unrelated_names_are_not_rewritten() {
+        let mut body = json!({
+            "tools": collaboration_tools(),
+            "tool_choice": {"type":"function", "name":"collaboration.spawn_agent"},
+            "input": [
+                {"type":"function_call","name":"collaboration.spawn_agent"},
+                {"type":"function_call","name":"collaboration.other"},
+                {"type":"function_call","name":"other", "namespace":COLLABORATION}
+            ]
+        });
+        body["tools"].as_array_mut().unwrap().push(json!({"type":"function","name":"collaboration.spawn_agent"}));
+        let before = body.clone();
+        prepare(&codex_headers(), &mut body, Options { optimize:true, ..Options::default() }, &[]);
+        assert_eq!(body["tool_choice"], before["tool_choice"]);
+        assert_eq!(body["input"], before["input"]);
     }
 }

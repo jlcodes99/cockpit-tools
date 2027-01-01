@@ -18,6 +18,13 @@ pub(super) async fn recover(
     let mut status_503_or_overload = false;
     let mut event_status = None;
     if let Some(event) = original {
+        if matches!(super::super::events::response_terminal_kind(event),
+            Some("error" | "response.failed" | "response.incomplete"))
+        {
+            super::super::diagnostics::trace_audio_error(
+                tracker, "sse_stream", event, previous_wait, Some(fence.active()),
+            );
+        }
         if let Some(code) = super::super::quota_exhaustion::code(event) {
             let wait = previous_wait.max(super::super::events::retry_after_event(event));
             super::super::quota_exhaustion::record(state, tracker, &prepared.route, code, 429, wait, deadline).await?;

@@ -518,6 +518,23 @@
   gap: 6px 8px;
 }
 
+.t3code-quota-periods {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  flex: 1 1 100%;
+  align-items: baseline;
+  gap: 5px 12px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: end;
+}
+
+.t3code-quota-periods .t3code-quota-label {
+  text-align: start;
+}
+
 .t3code-quota-list.is-compact .t3code-quota-item {
   padding: 3px 8px;
   border-radius: 7px;

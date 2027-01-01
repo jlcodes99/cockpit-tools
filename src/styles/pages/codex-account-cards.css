@@ -834,10 +834,11 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 }
 
 .codex-accounts-page .account-table .codex-quota-mini-list {
-  min-width: 220px;
+  min-width: 0;
 }
 
 .codex-accounts-page .account-table .quota-grid {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2064,6 +2065,42 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
   letter-spacing: 0.01em;
 }
 
+.codex-pinned-indicator {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+  color: var(--primary);
+}
+
+.codex-accounts-page :is(.account-email, .account-email-text, .codex-compact-email):not(.codex-overview-identity) > .codex-pinned-indicator {
+  margin-inline-end: 5px;
+}
+
+.codex-accounts-page .codex-overview-identity {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.codex-accounts-page .codex-overview-alias,
+.codex-accounts-page .codex-overview-email {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-accounts-page .codex-overview-alias {
+  flex: 0 0 auto;
+  max-width: 45%;
+}
+
+.codex-accounts-page .codex-overview-email {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
 .codex-accounts-page .codex-compact-row .codex-client-auth-status-pill {
   flex-shrink: 0;
   max-width: 118px;
@@ -2226,12 +2263,6 @@ html[data-reduced-motion="true"] .codex-accounts-grid .codex-account-card[data-c
 .codex-accounts-page .codex-compact-switch-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-@media (max-width: 640px) {
-  .codex-group-entry-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* 空状态 */

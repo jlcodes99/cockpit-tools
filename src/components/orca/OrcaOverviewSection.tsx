@@ -14,6 +14,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useBindingGroups } from '../workspace/features/useBindingGroups';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import type {
   OrcaDriverKind,
@@ -24,7 +25,7 @@ import { ORCA_PLATFORM_ORDER_STORAGE_KEY } from '../../utils/durableUiSettings';
 import { renderPlatformIcon } from '../../utils/platformMeta';
 import { AccountOverviewToolbar } from '../AccountOverviewToolbar';
 import { QuickSettingsPopover } from '../QuickSettingsPopover';
-import { ResponsiveDisclosure } from '../ResponsiveDisclosure';
+import { QuickActions } from '../quick-actions/QuickActions';
 import { T3codeQuotaSection } from '../t3code/t3codePresentation';
 import { OrcaCommonSettings } from './OrcaNativeSettings';
 import { getOrderedOrcaPlatforms } from './orcaPlatformRegistry';
@@ -131,6 +132,7 @@ export function OrcaOverviewSection({
 
   const orcaRunning = Boolean(workspace?.orcaRunning);
   const runtimeConnected = Boolean(workspace?.runtimeConnected);
+  const { visibleGroups, groupNavigation, clearDriver } = useBindingGroups(groups);
   const privacyLabel = t(privacyModeEnabled ? 'privacy.showSensitive' : 'privacy.hideSensitive');
   const refreshLabel = t('common.shared.refreshAll');
   const linkedAccounts = workspace?.bindings.map(binding => ({ id: binding.bindingId })) ?? [];
@@ -149,7 +151,7 @@ export function OrcaOverviewSection({
               aria-label={t('orca.overview.searchPlaceholder')}
               placeholder={t('orca.overview.searchPlaceholder')}
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { clearDriver(); setSearch(event.target.value); }}
             />
           </div>
           {workspace && (
@@ -193,19 +195,19 @@ export function OrcaOverviewSection({
             )}
             <span>{t('orca.localImport.button')}</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-secondary icon-only t3code-toolbar-icon-btn orca-toolbar-icon-btn"
-            disabled={loading || refreshingAll || busy}
-            title={refreshLabel}
-            aria-label={refreshLabel}
-            onClick={onRefreshAll}
-          >
-            <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : undefined} />
-          </button>
           <OrcaCommonSettings />
-          <ResponsiveDisclosure>
-            <button
+          <QuickActions variant="toolbar" scope="orca.toolbar">
+            <button data-quick="refresh"
+              type="button"
+              className="btn btn-secondary icon-only t3code-toolbar-icon-btn orca-toolbar-icon-btn"
+              disabled={loading || refreshingAll || busy}
+              title={refreshLabel}
+              aria-label={refreshLabel}
+              onClick={onRefreshAll}
+            >
+              <RefreshCw size={14} className={refreshingAll ? 'loading-spinner' : undefined} />
+            </button>
+            <button data-quick="privacy"
               type="button"
               className="btn btn-secondary icon-only t3code-toolbar-icon-btn orca-toolbar-icon-btn"
               onClick={onTogglePrivacyMode}
@@ -214,8 +216,8 @@ export function OrcaOverviewSection({
             >
               {privacyModeEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
-            <QuickSettingsPopover type="orca" />
-          </ResponsiveDisclosure>
+            <QuickSettingsPopover data-quick="settings" data-quick-label={t("nav.settings")} type="orca" />
+          </QuickActions>
         </div>
       </AccountOverviewToolbar>
 
@@ -244,6 +246,7 @@ export function OrcaOverviewSection({
           )}
         </div>
       )}
+      {groupNavigation}
       {groups.length > 0 && (
         <div className="t3code-overview-list">
           <div className="t3code-overview-columns t3code-overview-aligned" aria-hidden="true">
@@ -253,7 +256,7 @@ export function OrcaOverviewSection({
             <span>{t('t3code.overview.actions')}</span>
           </div>
 
-          {groups.map(({ spec, count, rows }) => {
+          {visibleGroups.map(({ spec, count, rows }) => {
             const overrideCfg = workspace?.runtimeOverrides?.[spec.driver];
             const hasCustomRuntime = Boolean(
               overrideCfg &&

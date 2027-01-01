@@ -169,3 +169,89 @@ test('restoring keeps an in-flight read serialized and discards obsolete account
   assert.equal(latest.byAccountId.first, undefined);
   assert.deepEqual(overview.queries.flat().map(({ accountId }) => accountId), ['first', 'second']);
 });
+
+test('Kimi cards query only active member windows and keep monthly counters distinct', async (t) => {
+  const now = Date.UTC(2028, 2, 15, 12);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const accounts = [{ id: 'kimi' }, { id: 'excluded' }] as CodexAccount[];
+  const details = [
+    ['interval', now + 3600000], ['weekly', now], ['monthly', Date.UTC(2028, 2, 31)],
+    ['codeMonthly', Date.UTC(2028, 3, 1)],
+  ].map(([key, end]) => ({ key: key + 'ExpiresAt', label: '', value: String(Number(end) / 1000) }));
+  const state = { loading: false, summary: {
+    mode: 'token_plan', planName: 'Kimi Code', details, modelStatsCount: 0, latencyMs: 0,
+  } };
+  const scope = accountWindowStats.buildCodexAccountWindowStatsScope(
+    accounts, ['kimi'], now / 1000, { kimi: state, excluded: state });
+  let snapshot = accountWindowStats.EMPTY_CODEX_ACCOUNT_WINDOW_STATS;
+  const queries: CodexLocalAccessAccountWindowQuery[] = [];
+  const reader = accountWindowStats.createCodexAccountWindowStatsReader({
+    now: () => now, onChange: (value) => { snapshot = value; },
+    read: async (batch) => {
+      queries.push(...batch);
+      return batch.map(({ accountId, windowKey }, index) => ({
+        accountId, windowKey, requestCount: index + 1, totalTokens: 100, estimatedCostUsd: 6.92,
+        inputTokens: 80, cachedTokens: 0, outputTokens: 20,
+      }));
+    },
+  });
+  t.after(reader.dispose);
+  reader.setScope(scope);
+  t.mock.timers.tick(250);
+  await settlePromises();
+  assert.deepEqual(queries.map(q => [q.accountId, q.windowKey, q.startAt]), [
+    ['kimi', 'interval', now - 4 * 3600000],
+    ['kimi', 'monthly', Date.UTC(2028, 1, 29)],
+    ['kimi', 'codeMonthly', Date.UTC(2028, 2, 1)],
+  ]);
+  assert.equal(snapshot.byAccountId.kimi.interval?.estimatedCostUsd, 6.92);
+  assert.equal(snapshot.byAccountId.kimi.monthly?.requestCount, 2);
+  assert.equal(snapshot.byAccountId.kimi.codeMonthly?.requestCount, 3);
+});
+
+test('Kimi keeps the quota observation and the local valuation at the same cutoff', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const now = Date.UTC(2028, 2, 15, 12);
+  const accounts = [{ id: 'kimi' }] as CodexAccount[];
+  const observed = now - 60_000;
+  const scope = (at: number | undefined, percent: string, error?: string) =>
+    accountWindowStats.buildCodexAccountWindowStatsScope(accounts, ['kimi'], now / 1000, {
+      kimi: { loading: false, error, updatedAt: at, summary: {
+        mode: 'token_plan', planName: 'Kimi Code', modelStatsCount: 0, latencyMs: 0,
+        details: [
+          { key: 'intervalExpiresAt', label: '', value: String(now / 1000 + 3600) },
+          { key: 'intervalRemainingPercent', label: '', value: percent },
+          { key: 'monthlyRemainingPercent', label: '', value: '50' },
+        ],
+      } },
+    });
+  const queries: CodexLocalAccessAccountWindowQuery[] = [];
+  let snap = accountWindowStats.EMPTY_CODEX_ACCOUNT_WINDOW_STATS;
+  const reader = accountWindowStats.createCodexAccountWindowStatsReader({
+    now: () => now, onChange: (value) => { snap = value; },
+    read: async (batch) => {
+      queries.push(...batch);
+      return batch.map(({ accountId, windowKey }) => ({
+        accountId, windowKey, requestCount: 2, totalTokens: 20,
+        inputTokens: 10, cachedTokens: 0, outputTokens: 10,
+        estimatedCostUsd: 15, sampleCostUsd: 10,
+      }));
+    },
+  });
+  t.after(reader.dispose);
+  reader.setScope(scope(observed, '75'));
+  t.mock.timers.tick(250);
+  await settlePromises();
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0].sampleAt, observed);
+  const stats = snap.byAccountId.kimi.interval!;
+  const { estimateCodexWindowFullCostUsd } = await import('../utils/codexWindowStats');
+  assert.equal(stats.estimatedCostUsd, 15);
+  assert.equal(estimateCodexWindowFullCostUsd(stats, 75), 40);
+  for (const next of [scope(now, '50'), scope(undefined, '75'), scope(now, '75', 'offline')]) {
+    const retained = accountWindowStats.retainCodexAccountWindowStats(snap, next);
+    const current = retained.byAccountId.kimi.interval!;
+    assert.equal(current.estimatedCostUsd, 15);
+    assert.equal(estimateCodexWindowFullCostUsd(current, 50), null);
+  }
+});

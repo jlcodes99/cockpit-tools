@@ -223,9 +223,13 @@ pub fn log_error(message: &str) {
     error!("{}", sanitize_message(message));
 }
 
+#[path = "log_credentials.rs"]
+mod log_credentials;
+
 fn sanitize_message(message: &str) -> String {
+    let safe = log_credentials::redact(message);
     EMAIL_REGEX
-        .replace_all(message, |caps: &Captures| mask_email(&caps[0]))
+        .replace_all(&safe, |caps: &Captures| mask_email(&caps[0]))
         .to_string()
 }
 

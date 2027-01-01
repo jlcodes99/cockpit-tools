@@ -382,24 +382,7 @@ pub fn handle_window_close(
     match action.as_str() {
         "minimize" => {
             let config = config::get_user_config();
-            if !config.show_tray_icon {
-                return window.minimize().map_err(|err| err.to_string());
-            }
-            #[cfg(target_os = "windows")]
-            if crate::has_enabled_periodic_account_refresh(&config) {
-                window.hide().map_err(|err| err.to_string())?;
-                modules::process_memory::sync_main_webview_memory_target(window.app_handle());
-                let _ = modules::tray::update_tray_menu(window.app_handle());
-                return Ok(());
-            }
-            if let Err(err) = modules::floating_card_window::destroy_main_window_to_tray(&window) {
-                modules::logger::log_warn(&format!("[Window] 销毁主窗口失败，回退隐藏: {}", err));
-                let _ = window.hide();
-                #[cfg(target_os = "windows")]
-                modules::process_memory::sync_main_webview_memory_target(window.app_handle());
-                modules::process_memory::trim_idle_process_memory();
-            }
-            modules::logger::log_info("[Window] 窗口已关闭到托盘");
+            crate::minimize_or_hide_main_window_on_close(&window, &config)?;
         }
         "quit" => {
             modules::floating_card_window::request_app_exit();
@@ -547,8 +530,6 @@ pub fn external_import_take_pending(
 
 #[tauri::command]
 pub async fn external_import_fetch_import_url(import_url: String) -> Result<String, String> {
-    const MAX_IMPORT_BUNDLE_BYTES: usize = 8 * 1024 * 1024;
-
     let import_url = import_url.trim();
     if import_url.is_empty() {
         return Err("导入包地址为空".to_string());
@@ -567,87 +548,72 @@ pub async fn external_import_fetch_import_url(import_url: String) -> Result<Stri
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|err| format!("拉取导入包失败: {}", err))?;
+        .map_err(|err| format!("拉取导入包失败: {}", err.without_url()))?;
 
+    read_import_bundle(response).await
+}
+
+const MAX_IMPORT_BUNDLE_BYTES: usize = 8 * 1024 * 1024;
+
+async fn read_import_bundle(mut response: reqwest::Response) -> Result<String, String> {
     let status = response.status();
     if !status.is_success() {
         return Err(format!("拉取导入包失败: HTTP {}", status.as_u16()));
     }
 
-    let bytes = response
-        .bytes()
+    // Enforce the existing limit on decoded bytes as they arrive, including
+    // compressed and chunked responses without a trustworthy Content-Length.
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|err| format!("读取导入包失败: {}", err))?;
-    if bytes.len() > MAX_IMPORT_BUNDLE_BYTES {
-        return Err("导入包过大".to_string());
+        .map_err(|err| format!("读取导入包失败: {}", err.without_url()))?
+    {
+        if chunk.len() > MAX_IMPORT_BUNDLE_BYTES - bytes.len() {
+            return Err("导入包过大".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
     }
-
-    String::from_utf8(bytes.to_vec()).map_err(|_| "导入包不是有效 UTF-8 文本".to_string())
+    String::from_utf8(bytes).map_err(|_| "导入包不是有效 UTF-8 文本".to_string())
 }
 
-/// 打开指定文件夹（如不存在则创建）
-#[tauri::command]
-pub async fn open_folder(path: String) -> Result<(), String> {
-    let folder_path = std::path::Path::new(&path);
+#[cfg(test)]
+mod import_bundle_tests {
+    use super::{read_import_bundle, MAX_IMPORT_BUNDLE_BYTES};
+    use futures::stream;
 
-    // 如果目录不存在则创建
-    if !folder_path.exists() {
-        std::fs::create_dir_all(folder_path).map_err(|e| format!("创建文件夹失败: {}", e))?;
+    #[tokio::test]
+    async fn accepts_the_exact_limit_and_utf8_split_between_chunks() {
+        let body = reqwest::Body::wrap_stream(stream::iter([
+            Ok::<_, std::io::Error>(vec![b'a'; MAX_IMPORT_BUNDLE_BYTES - 3]),
+            Ok(vec![0xe4]),
+            Ok(vec![0xb8, 0xad]),
+        ]));
+        let data = read_import_bundle(axum::http::Response::new(body).into())
+            .await
+            .unwrap();
+        assert_eq!(data.len(), MAX_IMPORT_BUNDLE_BYTES);
+        assert!(data.ends_with('中'));
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&path)
-            .spawn()
-            .map(crate::modules::process::background_child_pid)
-            .map_err(|e| format!("打开文件夹失败: {}", e))?;
+    #[tokio::test]
+    async fn stops_at_the_first_excess_byte_without_waiting_for_the_rest() {
+        use futures::StreamExt;
+        let prefix = stream::iter([
+            Ok::<_, std::io::Error>(vec![b'a'; MAX_IMPORT_BUNDLE_BYTES]),
+            Ok(vec![b'b']),
+        ]);
+        let body = reqwest::Body::wrap_stream(prefix.chain(stream::once(async {
+            panic!("oversized response was read past the limit")
+        })));
+        let result = read_import_bundle(axum::http::Response::new(body).into()).await;
+        assert_eq!(result.unwrap_err(), "导入包过大");
+        let bad = axum::http::Response::new(reqwest::Body::from(vec![0xff]));
+        assert!(read_import_bundle(bad.into())
+            .await
+            .unwrap_err()
+            .contains("UTF-8"));
     }
-
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg(&path)
-            .spawn()
-            .map(crate::modules::process::background_child_pid)
-            .map_err(|e| format!("打开文件夹失败: {}", e))?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(&path)
-            .spawn()
-            .map(crate::modules::process::background_child_pid)
-            .map_err(|e| format!("打开文件夹失败: {}", e))?;
-    }
-
-    Ok(())
-}
-
-/// 删除损坏的文件（会先备份）
-#[tauri::command]
-pub async fn delete_corrupted_file(path: String) -> Result<(), String> {
-    let file_path = std::path::Path::new(&path);
-
-    if !file_path.exists() {
-        // 文件不存在，直接返回成功
-        return Ok(());
-    }
-
-    // 创建备份文件名
-    let timestamp = chrono::Utc::now().timestamp();
-    let backup_name = format!("{}.corrupted.{}", path, timestamp);
-
-    // 备份文件
-    std::fs::rename(&path, &backup_name).map_err(|e| format!("备份损坏文件失败: {}", e))?;
-
-    modules::logger::log_info(&format!(
-        "已备份并删除损坏文件: {} -> {}",
-        path, backup_name
-    ));
-
-    Ok(())
 }
 
 #[tauri::command]

@@ -1,0 +1,444 @@
+/* Identity, measured usage, subscription, commands. Keep the same order for each provider. */
+.workspace-shell .workspace-pair {
+  flex: none;
+  min-width: 0;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-edge);
+  border-radius: var(--radius-md);
+}
+.workspace-pair > summary, .workspace-extra-quota > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  color: var(--ws-ink);
+  font: 550 13px/1.45 var(--font-sans);
+  padding: 11px 16px;
+  min-height: var(--ws-control);
+}
+.workspace-pair > summary::-webkit-details-marker { display: none; }
+.workspace-pair > summary svg:last-child { margin-inline-start: auto; }
+.workspace-pair[open] > summary svg:last-child { transform: rotate(180deg); }
+.workspace-pair-grid { display: grid; gap: 18px; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 12px 18px 18px; }
+.workspace-pair-grid section { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(165px,100%),1fr)); align-content: start; min-width: 0; }
+.workspace-pair-grid section + section { border-inline-start: 1px solid var(--ws-edge); padding-inline-start: 18px; }
+.workspace-pair-grid .codex-platform-quota { grid-column: 1 / -1; min-width: 0; }
+.workspace-pair-name { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.workspace-pair-name .workspace-plan-surface { flex: none; max-width: 50%; overflow: hidden; }
+.workspace-pair .mini-progress-track { display: block; height: 5px; background: var(--ws-edge); border-radius: var(--radius-full); overflow: hidden; }
+.workspace-pair .mini-progress-bar { display: block; height: 100%; }
+.workspace-pair .workspace-full-metric { display: grid; gap: 6px; min-width: 0; }
+.workspace-pair .workspace-account-note { color: var(--ws-quiet); font-size: 12px; overflow-wrap: anywhere; }
+.workspace-extra-quota { min-width: 0; grid-column: 1 / -1; }
+.workspace-extra-quota > summary { display: list-item; padding: 6px 0; font-size: 12px; }
+.workspace-extra-quota > .codex-quota-mini { margin-block: 8px; }
+.workspace-shell .ghcp-accounts-page .ghcp-flow-notice,
+.workspace-shell .ghcp-flow-notice[role="note"] {
+  background: var(--ws-tint);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 9px 14px;
+}
+.workspace-shell .ghcp-flow-notice .ghcp-flow-notice-title { color: var(--ws-ink); font-weight: 600; }
+.workspace-shell .ghcp-flow-notice .ghcp-flow-notice-list { margin-top: 4px; padding-inline-start: 20px; line-height: 1.6; }
+.workspace-shell .ghcp-flow-notice .ghcp-flow-notice-body { padding: 6px 0 0; color: var(--ws-quiet); font-size: 12px; }
+.workspace-shell :is(.ghcp-accounts-page, .codex-accounts-page, .accounts-page) .empty-state {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 10px;
+  padding: 32px 18px;
+  min-height: min(260px, 38vh);
+  background: var(--ws-paper);
+  color: var(--ws-quiet);
+  border: 1px solid var(--ws-edge);
+  border-radius: var(--radius-md);
+}
+.workspace-shell :is(.ghcp-accounts-page, .codex-accounts-page, .accounts-page) .empty-state :is(h3, p, .btn) { margin: 0; max-width: 100%; overflow-wrap: anywhere; }
+.workspace-shell :is(.ghcp-accounts-page, .codex-accounts-page, .accounts-page) .empty-state > svg { color: var(--ws-ink); opacity: .72; width: 36px; height: 36px; }
+.workspace-shell :is(.ghcp-accounts-page, .codex-accounts-page, .accounts-page) .empty-state .btn svg { color: inherit; opacity: 1; }
+.workspace-shell .empty-state > p { font-size: 13px; line-height: 1.6; text-wrap: balance; }
+.workspace-shell .account-selection-toolbar.has-middle {
+  display: flex; gap: 10px 18px; min-width: 0; align-items: center; flex-wrap: wrap;
+}
+.workspace-shell .account-selection-toolbar:has(.codex-overview-selected-count) {
+  background: var(--ws-active); border-radius: var(--radius-sm); padding: 6px 12px;
+}
+.workspace-shell .account-selection-toolbar .codex-overview-selection-actions { flex-wrap: wrap; max-width: 100%; }
+.workspace-shell .account-selection-toolbar .account-selection-toolbar-middle { min-width: 0; flex: 1 1 auto; max-width: 100%; }
+.workspace-shell .account-selection-toolbar .codex-overview-selection-left { display: flex; flex-wrap: wrap; gap: 7px; }
+.workspace-shell .account-selection-toolbar .account-group-tabs { box-shadow: none; }
+.workspace-shell .account-overview-toolbar:has(input:focus-visible) { border-color: var(--ws-ink); }
+.workspace-shell .account-overview-toolbar .search-box { min-width: 0; }
+.workspace-shell .account-overview-toolbar .search-box input { text-overflow: ellipsis; }
+
+/* Keep sort and direction adjacent when a long translation would wrap the overflow menu. */
+@container workspace-body (max-width: 900px) {
+  .workspace-shell .account-overview-toolbar .single-filter:has(.single-filter-icon):has(+ .sort-direction-btn) {
+    width: var(--account-control-size);
+  }
+  .workspace-shell .account-overview-toolbar .single-filter:has(.single-filter-icon):has(+ .sort-direction-btn) > .single-filter-btn {
+    width: 100%; min-width: 0; justify-content: center; padding-inline: 0;
+  }
+  .workspace-shell .account-overview-toolbar .single-filter:has(.single-filter-icon):has(+ .sort-direction-btn) .single-filter-label {
+    display: none;
+  }
+}
+
+/* Use the available panel width even when a wide monitor has a visible rail. */
+.app-container.workspace-shell :is(.accounts-grid, .codex-accounts-grid, .ghcp-accounts-grid):has(> [data-account-card]) {
+  grid-template-columns: repeat(auto-fill,minmax(min(305px,100%),1fr));
+  gap: 14px;
+}
+[data-workspace-ui] .app-container.workspace-shell [data-account-card]:is(.account-card,.ghcp-account-card,.codex-account-card) {
+  padding: 16px;
+  gap: 11px;
+  min-width: 0;
+  box-shadow: none;
+  border-radius: var(--radius-md);
+  font-variant-numeric: tabular-nums;
+  transform: none;
+}
+.app-container.workspace-shell [data-account-card].current:not(.disabled,.selected,.sponsor-api-account,.new-api-exclusive) {
+  background: var(--ws-paper);
+  border-color: color-mix(in srgb,var(--ws-ink) 68%,var(--ws-paper));
+}
+.app-container.workspace-shell [data-account-card].selected:not(.disabled) {
+  background-color: var(--ws-active);
+  border-color: var(--ws-ink);
+}
+.workspace-shell [data-account-card] .card-top { min-height: 25px; min-width: 0; align-items: center; column-gap: 8px; }
+.workspace-shell [data-account-card] .card-top .account-email {
+  font-size: 14px; font-weight: 620; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; min-width: 0;
+}
+.workspace-shell [data-account-card] .card-top .current-tag { margin: 0; }
+.workspace-shell [data-account-card] .card-top .tier-badge { flex-shrink: 0; max-width: 50%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.workspace-shell [data-account-card] :is(.account-sub-line, .card-tags, .card-date, .codex-platform-meta) {
+  color: var(--ws-quiet); font-size: 12px; min-width: 0; max-width: 100%;
+}
+.workspace-shell [data-account-card] .card-tags .tag-pill,
+.workspace-detail-tags .tag-pill {
+  max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  padding: 2px 6px; font: 500 11px/1.35 var(--font-sans); white-space: nowrap;
+}
+.workspace-shell [data-account-card] .workspace-codex-details { min-width: 0; width: 100%; }
+.workspace-shell [data-account-card] .workspace-codex-details summary { display: flex; align-items: center; min-width: 0; flex-wrap: wrap; gap: 5px; width: 100%; min-height: 24px; }
+.workspace-shell [data-account-card] .workspace-codex-details summary > .workspace-truncate { flex: 1 1 55px; max-width: 77%; }
+.workspace-shell .workspace-detail-tags { display: flex; align-items: center; max-width: 100%; margin-inline-start: auto; flex-wrap: wrap; gap: 4px; }
+.workspace-shell .workspace-detail-tags .tag-pill { color: var(--ws-quiet); background: var(--ws-ground); border-radius: calc(var(--radius-sm) / 2); }
+.workspace-shell [data-account-card] .codex-quota-mini-list { gap: 13px; }
+.workspace-shell [data-account-card] .codex-quota-mini:has(.codex-quota-mini-meter) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 5px 10px;
+  align-items: center;
+  min-width: 0;
+}
+.workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-head { grid-area: 1/1; justify-content: flex-start; flex-wrap: wrap; gap: 4px; }
+.workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-meter { display: contents; }
+.workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-pct {
+  grid-area: 1/2; text-align: end; font: 650 16px/1.2 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-shell [data-account-card] .codex-quota-mini-pct.high { color: var(--text-positive); }
+.workspace-shell [data-account-card] .codex-quota-mini-pct:is(.medium,.low) { color: var(--text-caution); }
+.workspace-shell [data-account-card] .codex-quota-mini-pct.critical { color: var(--text-negative); }
+.workspace-shell [data-account-card] .codex-quota-mini-pct.neutral { color: var(--ws-quiet); }
+.workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-track {
+  grid-column: 1/-1; height: 5px; width: 100%; background: var(--ws-edge);
+}
+.workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-reset { grid-column: 1/-1; color: var(--ws-quiet); font-size: 12px; margin-top: 0; overflow-wrap: anywhere; }
+.workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-right { display: flex; gap: 4px; flex-wrap: wrap; }
+.workspace-shell [data-account-card] .codex-quota-mini .codex-quota-mini-label { font-weight: 550; font-size: 13px; }
+.workspace-shell .codex-account-card .codex-subscription-footer {
+  display: flex; flex-wrap: wrap; gap: 5px; min-height: 31px;
+  margin-top: auto; padding: 4px 0; background: transparent; border: none;
+}
+.workspace-shell .codex-account-card .codex-subscription-footer-date { color: var(--ws-quiet); font: 400 11px/1.5 var(--font-sans); font-variant-numeric: tabular-nums; }
+.workspace-shell .codex-account-card .codex-subscription-footer-main { gap: 6px; font-size: 12px; }
+.workspace-shell .codex-account-card .codex-subscription-footer.active .codex-subscription-footer-main,
+.workspace-shell .codex-account-card .codex-subscription-footer.active .codex-subscription-footer-main strong { color: var(--text-positive); }
+.workspace-shell .codex-account-card .codex-subscription-footer + .codex-card-bottom { margin-top: 0; }
+.workspace-shell [data-account-card] .card-footer:has(.workspace-card-commands) {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-block-start: auto;
+  border-top: 1px solid var(--ws-edge);
+  padding-block-start: 10px;
+}
+.workspace-shell [data-account-card] .card-footer .workspace-card-commands {
+  width: 100%; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+}
+.workspace-shell [data-account-card] .workspace-card-commands .responsive-disclosure--row,
+.workspace-shell [data-account-card] .workspace-card-commands .responsive-disclosure--row > .responsive-disclosure-trigger { display: inline-flex; }
+.workspace-shell [data-account-card] .workspace-card-commands .responsive-disclosure--row > .responsive-disclosure-panel { display: none; }
+.workspace-shell [data-account-card] .workspace-card-commands :is(.card-action-btn,.responsive-disclosure-trigger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  height: 34px;
+  width: 34px;
+  padding: 0;
+  border: 1px solid var(--ws-edge);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ws-quiet);
+  box-shadow: none;
+}
+.workspace-shell [data-account-card] .workspace-card-commands .card-action-btn[data-guide-use] {
+  flex: 0 1 auto;
+  order: -1;
+  width: auto;
+  max-width: min(52%,170px);
+  padding-inline: 11px;
+  gap: 6px;
+  margin-inline-end: auto;
+  background: var(--ws-active);
+  color: var(--ws-ink);
+  border-color: transparent;
+  font: 560 13px/1.4 var(--font-sans);
+}
+.workspace-shell [data-account-card] .workspace-card-commands :is(.card-action-btn,.responsive-disclosure-trigger):hover:not(:disabled) { color: var(--ws-ink); border-color: var(--ws-ink); background: var(--bg-hover); transform: none; }
+.workspace-shell [data-account-card] .workspace-card-commands :is(.card-action-btn,.responsive-disclosure-trigger):disabled { color: var(--text-disabled); background: var(--ws-ground); cursor: not-allowed; }
+.workspace-shell .account-table :is(td,th) { font-variant-numeric: tabular-nums; }
+.workspace-shell .account-table-container .account-table .sticky-action-cell { background-color: var(--ws-paper); }
+.workspace-shell .account-table-container .account-table tr:is(.current,.selected):not(:hover) .sticky-action-cell { background-color: var(--ws-active); }
+.workspace-shell .account-table-container .account-table tr:hover .sticky-action-cell { background-color: var(--ws-rail); }
+.workspace-shell .account-table-container .account-table .account-email-text { color: var(--text-primary); font-weight: 590; }
+/* The table scrolls inside the page. Never trade an entire quota column for a long address. */
+.workspace-shell .account-table th { letter-spacing: normal; text-align: start; white-space: nowrap; }
+.workspace-shell .account-table .sticky-action-header { text-align: center; }
+.workspace-shell .account-table :is(.sticky-action-cell,.sticky-action-header) {
+  border-inline-start: 1px solid var(--ws-edge);
+}
+.workspace-shell .account-table .table-email-cell {
+  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 270px;
+}
+.workspace-shell .account-table .table-email-cell .table-email {
+  display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--text-primary); font-size: 13px; font-weight: 590;
+}
+.workspace-shell .account-table .table-email-cell .current-tag { flex: none; }
+.workspace-shell .account-table .card-tags {
+  display: flex; flex-wrap: nowrap; min-width: 0; max-width: 100%; gap: 4px; margin: 4px 0 0; overflow: hidden;
+}
+.workspace-shell .account-table .card-tags .tag-pill {
+  display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 11px; color: var(--ws-quiet); background: var(--ws-ground);
+  border: 0; border-radius: calc(var(--radius-sm) / 2); padding: 2px 6px;
+}
+.workspace-shell .account-table .tag-pill.more { flex: none; }
+.workspace-shell .account-table .account-last-used,
+.workspace-shell .account-table .account-last-used .single-select-dropdown-value { color: var(--ws-quiet); }
+.workspace-shell .account-table .account-last-used > span { white-space: nowrap; }
+.workspace-shell .account-table .account-last-used .alu-dropdown .single-select-dropdown-trigger {
+  height: auto; padding-inline: 3px; color: var(--ws-quiet); font-size: 12px;
+}
+.workspace-shell .account-table .account-last-used .alu-dropdown .single-select-dropdown-value {
+  white-space: pre-line; text-align: start; line-height: 1.55; overflow-wrap: anywhere;
+}
+.workspace-shell .qoder-accounts-page .qoder-usage-label-wrap .qoder-usage-label {
+  min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+.workspace-shell .qoder-accounts-page .qoder-table-id { display: block; max-width: 100%; color: var(--ws-quiet); font-size: 12px; }
+.workspace-shell .claude-accounts-page.codex-accounts-page .claude-account-table { min-width: 0; }
+.workspace-shell .claude-accounts-page.codex-accounts-page .claude-account-table :is(td,th):nth-child(2) { min-width: 166px; }
+.workspace-shell .claude-accounts-page.codex-accounts-page .claude-account-table :is(td,th):nth-child(3) { min-width: 96px; }
+.workspace-shell .claude-accounts-page.codex-accounts-page .claude-account-table :is(td,th):nth-child(4) { min-width: 222px; }
+.workspace-shell .claude-accounts-page.codex-accounts-page .claude-account-table :is(td,th):nth-child(5) { min-width: 132px; }
+.workspace-shell .ghcp-accounts-page .account-table :is(.codebuddy-table-usage,.minimax-code-table-usage,.grok-table-usage,.zcode-table-usage) {
+  min-width: 214px;
+}
+.workspace-shell .ghcp-accounts-page .account-table :is(.windsurf-official-usage,.windsurf-table-credit-item) { min-width: 214px; }
+.workspace-shell .ghcp-accounts-page .account-table .windsurf-plan-cycle { min-width: 152px; }
+.workspace-shell .zed-accounts-page .account-table .windsurf-credit-meta-row {
+  flex-wrap: wrap; gap: 3px 8px;
+}
+.workspace-shell .zed-accounts-page .account-table .windsurf-credit-meta-row > span {
+  min-width: 0; overflow-wrap: anywhere; font: 450 12px/1.4 var(--font-sans); font-variant-numeric: tabular-nums;
+}
+.workspace-shell .zed-accounts-page .account-table .windsurf-credit-meta-row .windsurf-credit-left { font-weight: 650; }
+.workspace-shell .ghcp-accounts-page .account-table :is(.windsurf-plan-cycle-detail,.windsurf-official-usage-detail) {
+  font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 12px;
+}
+.workspace-shell .ghcp-accounts-page .account-table td:has(> .account-last-used) { min-width: 132px; }
+.workspace-shell .ghcp-accounts-page .account-table [class$="-table-usage"] > .quota-item {
+  width: 100%; min-width: 0; min-height: 0; margin: 0;
+}
+.workspace-shell .account-table .workbuddy-credit-balance,
+.workspace-shell .account-table .workbuddy-credit-balance-value {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+}
+.workspace-shell .account-table .workbuddy-credit-balance-value strong { font-size: 14px; }
+.workspace-shell .account-table .workbuddy-credit-link[aria-expanded="true"] > .lucide-chevron-right { transform: rotate(90deg); }
+@container responsive-account-table (max-width: 1100px) {
+  .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page):not(.workbuddy-accounts-page) .account-table:not(.codex-overview-table) :is(td,th) {
+    padding-inline: 8px;
+  }
+  .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page) .account-table :is(.account-cell,.table-email-cell) { max-width: 215px; }
+  .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page) .account-table .account-last-used { max-width: 136px; }
+  .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page):not(.workbuddy-accounts-page) .account-table:not(.codex-overview-table) :is(.sticky-action-header,.sticky-action-cell) {
+    width: clamp(132px, 16cqi, 176px); min-width: 132px;
+  }
+}
+@container responsive-account-table (max-width: 840px) {
+  .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page) .account-table :is(.account-cell,.table-email-cell) { max-width: 154px; }
+  .workspace-shell :is(.claude-accounts-page,.ghcp-accounts-page) .account-table .account-last-used { max-width: 112px; }
+  .workspace-shell .ghcp-accounts-page .account-table .windsurf-plan-cycle { min-width: 134px; }
+  .workspace-shell .ghcp-accounts-page .account-table .windsurf-official-usage { min-width: 174px; }
+  .workspace-shell .ghcp-accounts-page .account-table :is(.codebuddy-table-usage,.minimax-code-table-usage) { min-width: 198px; }
+}
+@container workspace-body (max-width: 700px) {
+  .workspace-shell .workspace-pair-grid { grid-template-columns: minmax(0,1fr); }
+  .workspace-pair-grid section + section { border-inline-start: none; padding-inline-start: 0; border-block-start: 1px solid var(--ws-edge); padding-block-start: 14px; }
+  .workspace-shell :is(.ghcp-flow-notice,.empty-state,.account-overview-toolbar) { max-width: 100%; }
+}
+
+/* Keep account identity, contextual controls and metrics on consistent baselines. */
+.workspace-shell .ghcp-flow-notice[role="note"].collapsed {
+  border-radius: 0; background: transparent; padding: 0 2px;
+}
+.workspace-shell .ghcp-flow-notice.collapsed .ghcp-flow-notice-toggle {
+  display: inline-flex; width: auto; max-width: 100%; gap: 6px; padding-block: 3px;
+}
+.workspace-shell .ghcp-flow-notice.collapsed :is(.ghcp-flow-notice-title,.ghcp-flow-notice-arrow) {
+  color: var(--ws-quiet); font-size: 12px; line-height: 1.5; font-weight: 500;
+}
+.workspace-shell .ghcp-flow-notice.collapsed .ghcp-flow-notice-toggle:hover:not(:disabled) :is(.ghcp-flow-notice-title,.ghcp-flow-notice-arrow) {
+  color: var(--ws-ink);
+}
+.workspace-shell .ghcp-flow-notice.collapsed .ghcp-flow-notice-toggle:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.app-container.workspace-shell :is(.accounts-grid,.ghcp-accounts-grid,.codex-accounts-grid):has(> [data-account-card] + [data-account-card]:last-child):not(:has(> :nth-child(3))) {
+  grid-template-columns: repeat(auto-fit,minmax(min(310px,100%),1fr));
+}
+[data-workspace-ui] .app-container.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) {
+  padding: 14px 16px 12px; gap: 8px;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .card-top {
+  display: flex; align-items: center; gap: 5px 7px; flex-wrap: wrap; margin: 0;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .card-select {
+  display: inline-flex; align-items: center; flex: none; margin: 0;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .account-email {
+  flex: 1 1 72px; align-self: center; padding: 0; line-height: 1.5; margin: 0;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .card-top .tier-badge { order: 1; }
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .card-top .status-pill {
+  order: 2; max-width: 100%; overflow-wrap: anywhere; white-space: normal;
+}
+.workspace-shell [data-account-card] .workspace-card-meta {
+  display: flex; align-items: center; min-width: 0; gap: 6px; min-height: 24px;
+}
+.workspace-shell .ghcp-accounts-grid:not(:has(.workspace-card-meta > *)) .workspace-card-meta:empty { display: none; }
+.workspace-shell [data-account-card] .workspace-card-meta .provider-account-proxy-chip { flex: none; }
+.workspace-shell [data-account-card] .workspace-card-meta > :is(.codex-account-note-chip,.gemini-desktop-note-chip) {
+  min-width: 0; max-width: 41%; height: 24px; margin: 0;
+}
+.workspace-shell [data-account-card] .workspace-card-meta .card-tags {
+  display: flex; gap: 4px; flex-wrap: nowrap; min-width: 0; margin: 0; overflow: hidden; align-items: center;
+}
+.workspace-shell [data-account-card] .workspace-card-meta .card-tags:not(:first-child) { margin-inline-start: auto; }
+.workspace-shell [data-account-card] .workspace-card-meta .tag-pill {
+  display: block; flex: 0 1 auto; background: var(--ws-ground); color: var(--ws-quiet);
+  border: 0; border-radius: calc(var(--radius-sm) / 2); padding: 3px 6px;
+}
+.workspace-shell [data-account-card] .workspace-card-meta .tag-pill.more { flex: none; }
+.workspace-shell .ghcp-account-card[data-account-card] > .account-sub-line {
+  margin: 0; min-width: 0; color: var(--ws-quiet); line-height: 1.5;
+}
+.workspace-shell .ghcp-account-card[data-account-card] .kiro-table-subline,
+.workspace-shell .ghcp-account-card[data-account-card] .zed-login-pill {
+  color: var(--ws-quiet); min-width: 0; max-width: 100%; display: block;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) :is(.ghcp-quota-section,.codex-quota-section) {
+  display: grid; grid-template-columns: minmax(0,1fr); align-content: start; min-width: 0;
+  gap: 12px; margin: 0; padding: 9px 0 4px; border: 0; border-top: 1px solid var(--ws-edge); border-radius: 0;
+  background: transparent;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .quota-item { gap: 5px; min-width: 0; }
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .quota-header {
+  gap: 6px; align-items: baseline; min-width: 0;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) :is(.quota-label,.quota-name) {
+  font-size: 13px; line-height: 1.4; font-weight: 540; min-width: 0; color: var(--text-primary);
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) :is(.quota-pct,.quota-value) {
+  font-size: 14px; line-height: 1.4; font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) .quota-bar-track {
+  width: 100%; height: 5px; border: 0; background: var(--ws-edge); border-radius: var(--radius-full);
+}
+.workspace-shell [data-account-card]:is(.ghcp-account-card,.claude-account-card) :is(.quota-reset,.windsurf-credit-meta-row,.codebuddy-official-quota-meta) {
+  color: var(--ws-quiet); font-size: 12px; line-height: 1.45; margin-top: 0;
+}
+.workspace-shell [data-account-card].ghcp-account-card :is(.windsurf-official-usage,.windsurf-plan-cycle,.quota-empty,.quota-category-item) {
+  border-radius: 0; background: transparent; border: 0; margin: 0;
+  box-shadow: none; padding: 6px 0; min-width: 0;
+}
+.workspace-shell [data-account-card].ghcp-account-card :is(.windsurf-official-usage,.windsurf-plan-cycle) {
+  padding: 10px 0 3px; border-top: 1px solid var(--ws-edge); gap: 6px;
+}
+.workspace-shell [data-account-card].ghcp-account-card :is(.windsurf-plan-cycle-detail,.windsurf-official-usage-note,.windsurf-official-usage-label,.quota-empty) {
+  color: var(--ws-quiet); font-size: 12px; overflow-wrap: anywhere; line-height: 1.5;
+}
+.workspace-shell [data-account-card].ghcp-account-card .windsurf-official-usage-headline {
+  font-size: 17px; color: var(--text-primary); line-height: 1.45;
+}
+.workspace-shell [data-account-card].ghcp-account-card .windsurf-plan-cycle-summary { font-size: 13px; font-weight: 580; }
+.workspace-shell [data-account-card].ghcp-account-card .quota-category-item { padding: 0; }
+.workspace-shell [data-account-card].ghcp-account-card .quota-category-item > .quota-category-header { padding-inline: 0; }
+.workspace-shell [data-account-card].ghcp-account-card .quota-category-progress { margin-inline: 0; width: 100%; }
+.workspace-shell [data-account-card].ghcp-account-card .quota-category-info { min-width: 0; }
+.workspace-shell [data-account-card].ghcp-account-card .quota-category-item:focus-within { background: var(--ws-ground); }
+.workspace-shell [data-account-card].ghcp-account-card .quota-category-item:hover { background: var(--bg-hover); }
+.workspace-shell [data-account-card].ghcp-account-card .card-footer:has(.workspace-card-commands) {
+  gap: 5px; align-content: end; padding-block-start: 9px;
+}
+.workspace-shell [data-account-card].ghcp-account-card .card-footer .workspace-card-commands { flex-wrap: nowrap; gap: 4px; }
+.workspace-shell [data-account-card].ghcp-account-card .card-footer .workspace-card-commands .card-action-btn[data-guide-use] {
+  min-width: 0; max-width: 64%;
+}
+.workspace-shell [data-account-card].ghcp-account-card .card-footer .workspace-card-commands .card-action-btn[data-guide-use] svg { flex-shrink: 0; }
+.workspace-shell [data-account-card].ghcp-account-card .card-footer .account-last-used,
+.workspace-shell [data-account-card].claude-account-card .codex-card-bottom .account-last-used {
+  font-size: 12px; color: var(--ws-quiet); max-width: 100%; min-width: 0;
+}
+.workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-card-time { margin-block-start: auto; }
+.workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-card-time + .card-footer { margin-block-start: 0; }
+.workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-quota-wrap .ag-quota-cell {
+  background: transparent; padding: 0; border-radius: 0; border: 0;
+}
+.workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-quota-wrap .ag-quota-grid { gap: 10px; }
+.workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-quota-wrap .ag-quota-cell-label { font-size: 12px; }
+.workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-quota-wrap .ag-quota-cell-pct { font-size: 13px; }
+.workspace-shell [data-account-card].ghcp-account-card .gemini-desktop-quota-wrap .ag-quota-cell-reset { font-size: 11px; color: var(--ws-quiet); }
+
+.workspace-shell [data-account-card].ghcp-account-card .card-top .account-email { max-width: none; }
+.workspace-shell [data-account-card].ghcp-account-card .card-top .tier-badge { margin-inline-start: auto; }
+.workspace-shell .workbuddy-accounts-page .ghcp-account-card .ghcp-quota-section > .quota-item:first-child { min-height: 0; }
+.workspace-shell [data-account-card] .workbuddy-credit-balance-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.workspace-shell [data-account-card] .workbuddy-credit-balance-value strong { font-size: 21px; letter-spacing: normal; }
+.workspace-shell [data-account-card] .workbuddy-credit-breakdown {
+  gap: 6px; padding: 8px; border-radius: var(--radius-sm); background: var(--ws-ground);
+}
+.workspace-shell [data-account-card] .workbuddy-credit-breakdown-item + .workbuddy-credit-breakdown-item {
+  border-inline-start: 1px solid var(--ws-edge); padding-inline-start: 8px;
+}
+.workspace-shell [data-account-card] .workbuddy-credit-muted { color: var(--ws-quiet); font-size: 12px; }
+.workspace-shell [data-account-card] .workbuddy-credit-entry[data-international] { padding-top: 0; border-top: 0; }
+.workspace-shell [data-account-card] .account-last-used .single-select-dropdown-value { color: var(--ws-quiet); }
+.workspace-shell [data-account-card] .windsurf-official-usage-item .windsurf-official-usage-label { font-size: 13px; font-weight: 550; color: var(--text-primary); }
+.workspace-shell [data-account-card] .windsurf-official-usage-value { font-size: 14px; font-weight: 650; }
+.workspace-shell [data-account-card] .windsurf-official-usage-detail { color: var(--ws-quiet); }
+.workspace-shell [data-account-card] .qoder-usage-section .quota-header { justify-content: space-between; }
+.workspace-shell [data-account-card] .qoder-usage-section .quota-item.is-stat { gap: 0; padding: 0; }
+.workspace-shell [data-account-card].ghcp-account-card .qoder-usage-section .quota-item { min-height: 0; }
+.workspace-shell [data-account-card] .trae-compact-quota .trae-compact-quota-meta-row { flex-wrap: wrap; }
+.workspace-shell [data-account-card] .trae-compact-quota-meta-row .trae-compact-quota-reset { color: var(--ws-quiet); font-size: 12px; }

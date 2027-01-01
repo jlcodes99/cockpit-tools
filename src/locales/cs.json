@@ -1,25 +1,133 @@
 {
+  "interfaceLayout": {
+    "title": "Rozložení rozhraní",
+    "classic": "Klasické",
+    "modern": "Nové",
+    "shared": "Účty, nastavení i data zůstanou zachovány.",
+    "hint": "Rozložení můžete změnit v Nastavení → Vzhled.",
+    "choose": "Vyberte rozložení",
+    "classicSummary": "Přehled a akce přímo na kartách",
+    "modernSummary": "Pracovní plocha a vlastní zkratky"
+  },
+  "workspaceUi": {
+    "currentFirst": "Aktivní první",
+    "frequent": "Často používané",
+    "recent": "Nedávné",
+    "currentPage": "Aktuální stránka",
+    "allDestinations": "Všechny cíle",
+    "relayIntro": "Používejte jeden klíč API v Codex, Claude Code a Gemini CLI.",
+    "relaySetup": "Vytvořte klíč v konzoli, vložte ho sem a uložte. Dostupní klienti závisí na modelech vrácených pro daný klíč.",
+    "relayUsageError": "Využití se nepodařilo načíst. Zkuste to znovu.",
+    "relayModelsError": "Modely se nepodařilo načíst. Zkuste to znovu.",
+    "saveFailed": "Rozložení se nepodařilo uložit. Zkuste to znovu.",
+    "home": "Pracovní plocha",
+    "platforms": "Platformy",
+    "tools": "Nástroje",
+    "pinned": "Připnuté platformy",
+    "pin": "Připnout platformu",
+    "unpin": "Odepnout",
+    "noPins": "Žádné připnuté platformy",
+    "jump": "Rychlý přechod",
+    "jumpHint": "Najít platformu, nástroj nebo účet",
+    "remoteJumpHint": "Najít platformu nebo nástroj",
+    "searchInWorkspace": "Hledat ve všech účtech",
+    "searchAccounts": "Hledat účet, štítek nebo platformu",
+    "searchPlatforms": "Najít platformu",
+    "allPlatforms": "Všechny platformy",
+    "accountCount": "Účty · {{count}}",
+    "openPlatform": "Spravovat {{name}}",
+    "inWorkspace": "Zobrazit v účtech",
+    "preview": "Náhled",
+    "noCurrent": "Aktuální účet není znám",
+    "attention": "Ke kontrole",
+    "authorization": "Vyžaduje přihlášení",
+    "verification": "Vyžaduje ověření",
+    "quotaError": "Načtení kvóty selhalo",
+    "restricted": "Omezený přístup",
+    "noMatches": "Žádná shoda",
+    "resetFilters": "Zrušit filtry",
+    "compare": "Porovnat kvóty",
+    "endCompare": "Ukončit porovnání",
+    "compareHint": "Vyberte další účet ze seznamu a porovnejte jeho kvóty.",
+    "layoutHint": "Připnuté platformy jsou první. Za nimi se v postranním panelu a pracovním prostoru zobrazí v tomto pořadí platformy s účty vybrané pro pracovní prostor.",
+    "guideOverview": "Prohlédněte si aktuální účty, doporučení a problémy napříč platformami.",
+    "guideJump": "Stiskněte {{shortcut}} pro vyhledání platformy nebo nástroje. Zadejte e-mail nebo štítek a zvolte „Hledat ve všech účtech“.",
+    "guideShortcuts": "Na stránce platformy otevřete její nástroje klávesami {{shortcut}}. Pomocí {{find}} přejdete na vyhledávací pole v aktuálním seznamu.",
+    "guideCompare": "Na stránce platformy vyberte jiný účet pro porovnání s aktuálním. Vyberte dva účty pro srovnání kvót a času obnovení.",
+    "guidePins": "V postranním panelu otevřete „Další platformy“ pro připnutí nebo změnu pořadí. Pomocí {{shortcut}} vyhledáte nastavení, platformy a nástroje.",
+    "start": "Otevřete platformu a na stránce účtů přidejte první účet.",
+    "otherPlatforms": "Ostatní platformy",
+    "library": "Účty",
+    "operations": "Relace a automatizace",
+    "connections": "Připojení a přístup",
+    "developerTools": "Vývojářská rozšíření",
+    "support": "Nápověda a údržba",
+    "findTool": "Najít nástroj nebo platformu",
+    "switchAccounts": "Přepnout účet",
+    "viewAll": "Zobrazit vše ({{count}})",
+    "noOtherAccounts": "Na této platformě nejsou další účty",
+    "moreMetrics": "Další limity ({{count}})",
+    "compareCurrent": "Porovnat s aktuálním účtem",
+    "upcomingResets": "Nejbližší obnovení limitů",
+    "intro": "Průvodce pracovním prostorem",
+    "replay": "Zopakovat průvodce",
+    "tourHome": "Zkontrolujte aktivní účet",
+    "tourHomeBody": "Výběrem platformy zobrazíte aktuální účet, limity a časy obnovení. Účet zůstane stejný. V seznamu níže můžete účty porovnat nebo přepnout.",
+    "next": "Další",
+    "openHome": "Otevřít pracovní prostor",
+    "tourRemote": "Navigace ukazuje dostupné vzdálené platformy. Stiskem {{shortcut}} otevřete nástroje, 2FA nebo protokoly.",
+    "left5h": "Zbývá za 5 h",
+    "leftWeek": "Zbývá za týden",
+    "leftMonth": "Zbývá za měsíc",
+    "used5h": "Využito za 5 h",
+    "usedWeek": "Využito za týden",
+    "firstAccount": "Přidejte první účet",
+    "unsuccessful": "Neúspěšné",
+    "jumpFolder": "Přejít do složky",
+    "sessionSummary": "Složky {{folders}} · Relace {{total}}",
+    "searchProviders": "Hledat poskytovatele, URL nebo model",
+    "searchSettings": "Hledat v nastavení",
+    "byTask": "Podle úlohy",
+    "byPlatform": "Podle platformy",
+    "withAccounts": "S účty",
+    "currentPlan": "Aktuální tarif",
+    "notEnabled": "Neaktivní",
+    "searchTasks": "Hledat úlohy nebo modely",
+    "sendTop": "Na horní lištu",
+    "sendMore": "Do nabídky Další",
+    "usageSummary": "Přehled",
+    "usageSources": "Zdroje dat a nastavení načítání",
+    "searchModels": "Hledat model",
+    "manualShort": "Návod",
+    "serviceAccounts": "Účty",
+    "serviceCooldown": "Čeká",
+    "serviceMoved": "Služba API se přesunula sem",
+    "serviceHint": "Zde můžete přidat účty, spustit službu API nebo na ni přepnout. Kliknutím na číslo zobrazíte skupinu účtů. Rozbalením zobrazíte připojení a kvóty. V nabídce ⋯ zvolte Spravovat a otevřete stránku služby.",
+    "serviceLaunchOptions": "Možnosti spuštění",
+    "serviceUse": "Použít službu API v Codexu",
+    "serviceOnly": "Pouze povolit službu",
+    "serviceHide": "Skrýt zástupce a zastavit službu",
+    "serviceConnection": "Připojení",
+    "serviceNetwork": "Síť a brány",
+    "noAttention": "Žádný účet nevyžaduje pozornost"
+  },
   "codexRepair": {
     "transport": "Připojení WebSocket",
     "hint": "Pokud odpovědi přicházejí až po pokusech o připojení 1/5 až 5/5, vypněte volbu a zkuste streamování HTTP.",
     "target": "Platí pro {{name}}",
-    "title": "Výchozí nastavení",
-    "description": "Obnoví config.toml a zachová přihlášení a chaty. Ukládá jen poslední místní zálohu.",
-    "backup": "Poslední obnova {{time}}",
-    "undo": "Vzít zpět",
-    "reset": "Obnovit",
-    "enable": "Zapnout WebSocket",
-    "disable": "Vypnout WebSocket",
-    "resetConfirm": "Odstraní vlastní nastavení včetně MCP a modelů. Propojené služby se nastaví při spuštění. Uložte práci.",
-    "undoConfirm": "Poslední záloha přepíše config.toml. Pozdější změny se ztratí.",
-    "enableConfirm": "Povolí WebSocket a vrátí oficiální účty k vestavěnému připojení. Uložte práci.",
-    "disableConfirm": "Oficiální účty použijí samostatný profil HTTPS. Některé chaty nemusí být vidět. Uložte práci.",
-    "restart": "Použít a restartovat",
-    "prepare": "Připravit CLI",
-    "saved": "Nastavení použito.",
+    "delete": "Smazat konfiguraci",
+    "deleteTitle": "Smazat konfiguraci?",
+    "description": "Zálohuje a smaže config.toml. Přihlášení i chaty zůstanou zachovány. Uchová se jen poslední záloha.",
+    "backup": "Naposledy smazáno {{time}}",
+    "undo": "Vrátit smazání",
+    "deleteConfirm": "Nastavení modelů, MCP a WebSocket se odstraní. Při příštím spuštění Codex sám inicializuje konfiguraci. Služby API a vlastní poskytovatelé mohou být dočasně nedostupní.",
+    "undoConfirm": "Záloha přepíše config.toml. Nová nastavení se ztratí a záloha se po obnovení smaže.",
+    "deletedNotice": "Konfigurace smazána. Zvolte „{{action}}“ a Codex ji inicializuje.",
+    "invalid": "Nastavení připojení nebylo rozpoznáno. Zkontrolujte config.toml.",
+    "restartNotice": "Nastavení WebSocket se projeví po restartu Codexu. Až budete připraveni, zvolte „{{action}}“.",
+    "configNotice": "Konfigurace byla aktualizována. Změny se projeví po restartu Codexu. Až budete připraveni, zvolte „{{action}}“.",
     "changed": "Nastavení se změnilo. Zkontrolujte ho a opakujte akci.",
-    "conflict": "Název poskytovatele HTTP je obsazen.",
-    "invalid": "Neznámé připojení. Zkontrolujte nebo obnovte config.toml."
+    "conflict": "Název poskytovatele HTTP je obsazen."
   },
   "switchNotice": {
     "label": "Oznámení o změně",
@@ -151,6 +259,60 @@
     "t3CodeSyncedSaved": "T3 Code synchronizováno (použije se při příštím spuštění nebo znovunačtení)",
     "t3CodeNotFound": "Instalace nebo datový adresář T3 Code nebyly nalezeny."
   },
+  "relayProbe": {
+    "title": "Otestovat model",
+    "passed": "Poslední test prošel",
+    "failed": "Test selhal",
+    "cost": "Každý účet odešle skutečný požadavek na chat, který může čerpat kvótu. Automatický výběr upřednostní model při spuštění.",
+    "incomplete": "Některé testy se nedokončily. Zkontrolujte nastavení účtu a zkuste to znovu."
+  },
+  "pelicanMonitor": {
+    "title": "Plánované kontroly",
+    "help": "První kontrola proběhne po zapnutí, další v tomto intervalu za běhu Cockpitu. Třídílná úloha čerpá kvótu. Upozornění přijde po dvou chybných hodnocených výsledcích za sebou a po návratu k normálu. Výsledek je orientační.",
+    "pending": "Čeká na ověření",
+    "suspect": "Možné zhoršení úsudku",
+    "recovered": "Návrat k normálu",
+    "failed": "Požadavek selhal",
+    "unscored": "Nelze vyhodnotit",
+    "window": "Možné období změny",
+    "first": "První odchylka",
+    "intervalError": "Zadejte platný kladný celý počet minut.",
+    "reasoning": "Uvažování",
+    "both": "Obojí",
+    "hiddenSelected": "Aktuální filtr skrývá vybrané účty ({{count}}).",
+    "bulkHelp": "Vybráno účtů {{count}}, aktivních {{active}}. Použitím přepíšete jejich plány. Historii zobrazíte výběrem jednoho účtu.",
+    "apply": "Použít na vybrané",
+    "confirmApply": "Povolit toto nastavení pro následující účty ({{count}}) a přepsat stávající plány?",
+    "confirmDisable": "Vypnout kontroly pro následující účty ({{count}}) a zachovat jejich vlastní nastavení?",
+    "fingerprintHelp": "Každá kontrola otisku při spuštěném Cockpitu odešle tři požadavky. Jiný model nebo nízká spolehlivost přidá jednu odchylku. Shoda vynuluje počítadlo. Chyby a neprůkazné výsledky se přeskakují.",
+    "reasoningExtra": "Navíc jedna úloha. Dvě chybné odpovědi za sebou vyvolají jen oznámení.",
+    "minimumConfidence": "Minimální spolehlivost (%)",
+    "consecutive": "Počet odchylek v řadě",
+    "thresholdError": "Zadejte celé číslo od 1 do 100 pro spolehlivost a od 3 do 100 pro odchylky.",
+    "notify": "Oznámení na ploše",
+    "excludeAutoSwitch": "Vyloučit z automatického přepínání",
+    "pauseApi": "Pozastavit směrování API",
+    "safety": "Nastavení a vazby zůstanou zachovány. Vyloučení zrušte ručně.",
+    "apiScope": "Klíče bez dalšího způsobilého člena mohou být nedostupné.",
+    "streak": "Odchylky otisku v řadě",
+    "excluded": "Vyloučeno z automatického přepínání",
+    "lastAction": "Poslední akce",
+    "release": "Zrušit vyloučení",
+    "manualRecovery": "Pro obnovení API zde ručně zrušte vyloučení.",
+    "api": {
+      "paused": "Směrování API pozastaveno"
+    }
+  },
+  "sessionWakeup": {
+    "help": "Spusťte výchozí aplikaci Codex z Cockpitu a zůstaňte přihlášeni. Při každém běhu dostane každá vybraná relace jednu výzvu. Obsazené relace a relace čekající na vstup se přeskočí.",
+    "wrongAccount": "Přihlášení neodpovídá účtu nebo pracovnímu prostoru úlohy. Výzva nebyla odeslána. Ověřte výchozí instanci.",
+    "choose": "Vyberte alespoň jednu relaci.",
+    "api": "Relace s klíčem API lze plánovat. Spuštění při obnovení kvóty vyžaduje známý čas obnovy.",
+    "prompt": "Pokračuj v nedokončené práci z předchozího kroku.",
+    "confirm": "Spustit „{{name}}“ a odeslat výzvu do všech vybraných relací ({{count}})?",
+    "count": "Vybrané relace ({{count}})",
+    "result": "Spuštěno {{success}} · Nepotvrzeno {{failed}}"
+  },
   "pelican": {
     "caseKinds": {
       "mathExact": "Matematika · přesná pravděpodobnost",
@@ -239,6 +401,8 @@
       "invalidId": "Neplatný identifikátor záznamu.",
       "providerUnavailable": "Poskytovatel nebo uložený klíč API není dostupný.",
       "providerChanged": "Adresa nebo protokol se změnil. Spusťte nový test.",
+      "modelUnavailable": "Tento model není v předvolbách Codexu. Obnovte seznam nebo vyberte jiný model.",
+      "fingerprintModelUnavailable": "Dubias nemá pro tento model referenci. Aktualizujte knihovnu nebo vyberte jiný model.",
       "fingerprintDataUnavailable": "Nepodařilo se načíst referenční data detektoru. Zkontrolujte síť a zkuste obnovit.",
       "fingerprintImageRequired": "Obrazový režim vyžaduje před spuštěním vyrenderovat obrázky úloh.",
       "fingerprintImageFailed": "Vykreslení obrázků úloh selhalo.",
@@ -250,6 +414,8 @@
     "effort": "Hloubka úvah",
     "concurrency": "Souběžné úlohy",
     "prompt": "Zadání",
+    "allTags": "Všechny štítky",
+    "manualPaused": "U {{total}} vybraných účtů je vypnutá automatická aktualizace. Ruční test přesto odešle požadavky.",
     "pinPrompt": "Připnout vlastní otázku",
     "replacePinnedPrompt": "Nahradit připnutou otázku",
     "unpinPrompt": "Odepnout otázku",
@@ -326,6 +492,7 @@
       "bankTitle": "Referenční banka Dubias",
       "bankReady": "{{models}} modelů · sestavení {{date}}",
       "bankWillDownload": "Zatím nestaženo (~7,5 MB se stáhne automaticky při prvním spuštění)",
+      "bankUnavailable": "Referenční knihovna Dubias není dostupná. Před kontrolou otisku ji stáhněte nebo aktualizujte.",
       "bankRefresh": "Zkontrolovat",
       "bankDownloadNow": "Stáhnout nyní",
       "bankModels": "{{count}} referenčních modelů",
@@ -419,14 +586,33 @@
     "inheritsPlatformHint": "Použije se proxy platformy, pokud je zapnutá, jinak výchozí nastavení proxy."
   },
   "common": {
+    "oauthCallbackInvalid": "Odpověď přihlášení se nepodařilo ověřit. Přihlaste se znovu.",
     "weeklyResetSoonFirst": "Nejbližší týdenní obnova",
     "remainingQuota": "Zbývající kvóta",
     "secondUnit": "s",
     "diagnosticOriginal": "Původní znění chyby",
+    "quickActions": {
+      "customize": "Upravit rychlé akce",
+      "pin": "Připnout dopředu",
+      "unpin": "Odepnout",
+      "reorder": "Přetažením změnit pořadí",
+      "auto": "Zobrazit při dostatku místa",
+      "hide": "Ponechat pod Další",
+      "fill": "Vyplnit volné místo",
+      "provider": "Změnit poskytovatele",
+      "path": "Cesta ke spuštění",
+      "failed": "Uložení selhalo. Zkuste to znovu.",
+      "pinned": "Připnuté",
+      "automatic": "Při dostatku místa",
+      "more": "Jen v nabídce Další",
+      "shortOnSpace": "Dočasně v nabídce Další kvůli nedostatku místa"
+    },
     "moreActions": "Další akce",
     "activeFilters": "Filtry · {{count}}",
     "commonSettings": "Běžná nastavení",
     "automation": {
+      "invalidImportFile": "Soubor č. {{n}} musí být běžný čitelný soubor.",
+      "importErrors": "Část importu se nezdařila. Před dalším pokusem zkontrolujte souhrn.",
       "invalidPlatform": "Neznámá platforma účtu. Podporovaná ID zobrazíte příkazem cockpit-cli account platforms.",
       "hostUnavailable": "Spusťte desktopovou aplikaci Cockpit Tools s tímto adresářem dat a zkuste to znovu.",
       "responseTimeout": "Cockpit Tools nevrátil výsledek v časovém limitu. Před opakováním změny ověřte aktuální stav.",
@@ -525,6 +711,7 @@
       "directLargeRequestTimeout": "Odeslání tohoto velkého požadavku ({{size}}) do {{target}} vypršelo před obdržením odpovědi. Příliš velká historie nebo obrázky mohly překročit limit odesílání nebo upstreamu; zkomprimujte konverzaci nebo začněte novou a zkuste to znovu."
     },
     "codexUsage": {
+      "choiceCatalogMissing": "Přidejte model do seznamu poskytovatele a uložte jej. Test je dočasný.",
       "averageRemaining": "Průměrný zůstatek",
       "choiceNext": "Další požadavky",
       "choiceAuto": "Automaticky",
@@ -626,7 +813,12 @@
       "tierAdjusted": "Upraveno na standardní",
       "averageCache": "Průměr zásahů mezipaměti",
       "ownerQuotaExhausted": "Původní účet vyčerpal kvótu. Počkejte na její obnovení nebo zahajte novou konverzaci s účtem, který má kvótu k dispozici.",
-      "ownerQuotaResendInput": "Předchozí odpověď patří účtu, který dosáhl limitu využití. Odešlete znovu celý vstup konverzace bez previous_response_id."
+      "ownerQuotaResendInput": "Předchozí odpověď patří účtu, který dosáhl limitu využití. Odešlete znovu celý vstup konverzace bez previous_response_id.",
+      "choicePinned": "Připnuto",
+      "choicePool": "Celkem",
+      "choiceExhausted": "Limit vyčerpán",
+      "choiceExhaustedHint": "Připnutý účet vyčerpal kvótu. Vyberte jiný účet nebo obnovte automatický výběr.",
+      "choiceRestore": "Obnovit automatický výběr"
     },
     "apiKeyAccount": "Účet API Key",
     "status": "Stav",
@@ -694,6 +886,16 @@
       "invalidAccountId": "Je vyžadováno ID účtu."
     },
     "confirm": "Potvrdit",
+    "colors": {
+      "purple": "Fialová",
+      "blue": "Modrá",
+      "teal": "Modrozelená",
+      "orange": "Oranžová",
+      "pink": "Růžová",
+      "red": "Červená",
+      "green": "Zelená",
+      "indigo": "Indigově modrá"
+    },
     "cancel": "Zrušit",
     "cancelling": "Rušení...",
     "cancelled": "Zrušeno",
@@ -711,6 +913,8 @@
     "back": "Zpět",
     "open": "Otevřít",
     "copy": "Kopírovat",
+    "copyFailed": "Kopírování se nezdařilo. Zkuste to znovu.",
+    "openLinkFailed": "Odkaz se nepodařilo otevřít",
     "copied": "Zkopírováno",
     "add": "Přidat",
     "enable": "Povolit",
@@ -776,7 +980,16 @@
         "clearLogs": "Vymazat",
         "historyLoadFailed": "Načtení záznamů automatického přihlašování se nezdařilo: {{message}}",
         "historyLoading": "Načítání záznamů automatického přihlašování...",
-        "noHistory": "Žádné záznamy automatického přihlášení za posledních 30 dní"
+        "noHistory": "Žádné záznamy automatického přihlášení za posledních 30 dní",
+        "durationMs": "{{ms}} ms",
+        "durationSeconds": "{{seconds}} s",
+        "durationTitle": "Celková doba check-inu",
+        "logSuccess": "Úspěch ({{done}}/{{total}})",
+        "logPartial": "Částečný úspěch ({{done}}/{{total}})",
+        "logIncomplete": "Nedokončeno",
+        "detailSuccess": "Check-in proběhl",
+        "detailAlreadyClaimed": "Dnes již získáno",
+        "detailError": "Chyba check-inu"
       },
       "addAccount": "Přidat účet",
       "columns": {
@@ -789,6 +1002,7 @@
         "creditPackage": "Balíček kreditů",
         "sharedCreditPackage": "Sdílený balíček kreditů",
         "account": "Účet",
+        "activityTime": "Čas",
         "createdAt": "Čas vytvoření",
         "userId": "ID uživatele"
       },
@@ -830,7 +1044,8 @@
         "empty": "Importovaná data jsou prázdná.",
         "sizeLimit": "Soubor nesmí překročit {{limit}} MiB.",
         "countLimit": "Najednou lze importovat nejvýše {{count}} účtů.",
-        "itemFailed": "Položka {{index}}: {{error}}"
+        "itemFailed": "Položka {{index}}: {{error}}",
+        "invalidJsonAt": "Neplatný formát JSON. Zkontrolujte řádek {{line}}, sloupec {{column}}."
       },
       "externalImport": {
         "bundleInvalidJson": "Importní balíček není platný JSON",
@@ -854,7 +1069,7 @@
         "stepFetch": "Načíst balíček",
         "stepParse": "Analyzovat obsah",
         "stepImport": "Importovat účty",
-        "stepRefresh": "Obnovit seznam",
+        "stepRefresh": "Požádat o obnovení",
         "errorsTitle": "Neúspěšné položky",
         "viewAccounts": "Zobrazit účty Codex",
         "copyErrors": "Kopírovat chyby",
@@ -905,6 +1120,7 @@
         "accountSaved": "Účet byl uložen",
         "accountSaveFailed": "Účet se nepodařilo uložit",
         "checkInApp": "Zkontrolujte výsledek v aplikaci",
+        "copyDeviceCode": "Kopírovat kód",
         "copyAuthLink": "Kopírovat odkaz k přihlášení",
         "copyAuthFailed": "Odkaz nelze zkopírovat. Zkuste to znovu.",
         "codeRejected": "Kód byl odmítnut. Znovu otevřete prohlížeč a vložte nový kód.",
@@ -919,9 +1135,12 @@
         "manualCallbackLabel": "Ručně zadat callback URL",
         "manualCallbackPlaceholder": "Vložte celý callback URL, např.: http://localhost:1455/auth/callback?code=...&state=...",
         "devtoolsLogin": "Přihlášení přes vývojářské nástroje WeChat",
-        "devtoolsDesc": "Naskenujte QR kód ve WeChatu a potvrďte přihlášení. Tím přidáte účet CodeBuddy CN."
+        "devtoolsDesc": "Naskenujte QR kód ve WeChatu a potvrďte přihlášení. Tím přidáte účet WorkBuddy Code CN."
       },
       "refreshAll": "Obnovit vše",
+      "accountListFailed": "Seznam účtů se nepodařilo načíst",
+      "accountUnreadable": "Účet se nepodařilo načíst.",
+      "refreshCounts": "Aktualizace dokončena · úspěšně {{succeeded}} · neúspěšně {{failed}}",
       "refreshSuccess": "Obnoveno",
       "refreshFailed": "Obnovení selhalo: {{error}}",
       "refreshQuota": "Obnovit kvótu",
@@ -931,6 +1150,7 @@
         "customReset": "Reset pořadí",
         "customModalDesc": "Přetažením účtů nebo tlačítky nahoru/dolů upravte pořadí zobrazení.",
         "customModalTitle": "Vlastní pořadí účtů",
+        "weeklyReset": "Čas týdenního resetu",
         "customSettingsTooltip": "Nastavit vlastní pořadí",
         "custom": "Vlastní pořadí",
         "dragToReorder": "Přetažením změnit pořadí",
@@ -1072,6 +1292,7 @@
     "deleteTagWarning": "Opravdu chcete odstranit tento štítek ze všech účtů?",
     "expand": "Rozbalit",
     "processing": "Zpracovávám...",
+    "selectPage": "Vybrat stránku",
     "selectAll": "Vybrat vše",
     "quota": {
       "weeklyWindow": "Týden"
@@ -1121,7 +1342,17 @@
       "failed": "Operaci nelze dokončit. Poslední známý stav byl zachován. Zkuste to znovu.",
       "loginAttempt": "Přihlášení bez určeného účtu",
       "removed": "Odstraněný místní účet"
-    }
+    },
+    "scrollHorizontally": "Další údaje zobrazíte posunutím do strany",
+    "accountExport": {
+      "summary": "Vybráno {{total}} · Exportováno {{exported}} · Vynecháno {{excluded}} · Chyb {{failed}}",
+      "retry": "Opakovat neúspěšné",
+      "unreadable": "Tyto účty nelze načíst. Soubor obsahuje pouze úspěšně exportované účty.",
+      "excluded": "Tyto typy účtů nelze exportovat",
+      "retryFailed": "Další pokus selhal. Již načtené účty zůstaly zachovány.",
+      "incomplete": "Export není úplný. Nepodařilo se načíst {{count}} účtů."
+    },
+    "accountDeletePending": "Odstraněno {{count}} účtů. Zbývá odstranit dočasné soubory. {{error}}"
   },
   "geminiDesktop": {
     "title": "Gemini pro počítač",
@@ -1204,6 +1435,8 @@
       "settings": "Volby"
     },
     "gemini": "Gemini",
+    "workbuddy": "WorkBuddy",
+    "cursor": "Grok Build",
     "workbuddyAi": "WorkBuddy AI",
     "overview": "Antigravity IDE​",
     "accounts": "Účty",
@@ -1217,9 +1450,11 @@
     "instances": "Více instancí",
     "manual": "Uživatelská příručka",
     "quickUpdate": {
-      "update": "Aktualizovat",
-      "restart": "Restartovat",
-      "installing": "Instalace"
+      "available": "Nová verze",
+      "downloading": "Stahování",
+      "authorizing": "Ověření",
+      "installing": "Instalace",
+      "ready": "Restartovat"
     },
     "codebuddy": "CodeBuddy​",
     "qoder": "Qoder​",
@@ -1227,7 +1462,7 @@
     "traeSolo": "TraeWork",
     "traeCn": "Trae CN​",
     "traeSoloCn": "TraeWork CN",
-    "codebuddyCn": "CodeBuddy CN​",
+    "codebuddyCn": "WorkBuddy Code CN",
     "minimaxcode": "MiniMax Code",
     "zed": "Platforma Zed",
     "expandSidebar": "Rozbalit postranní panel",
@@ -1305,7 +1540,7 @@
     "editChildPlatform": "Upravit podřízenou platformu",
     "setAsDefaultInGroup": "Nastavit jako výchozí platformu v této skupině",
     "removeFromGroup": "Odebrat ze skupiny",
-    "sidebarSelectedUnlimited": "Vybráno ({count})",
+    "sidebarSelectedUnlimited": "Vybráno ({{count}})",
     "tipWithGroupsUnlimited": "Ruční seřazení vybraných platforem a skupin",
     "enabledToggle": "Zapnuto",
     "groupEnabledHint": "Zapnout nebo vypnout všechny platformy ve skupině",
@@ -1320,9 +1555,11 @@
     "showSensitive": "Zobrazit e-maily"
   },
   "instances": {
-    "title": "Více instancí",
+    "title": "Instance",
     "subtitle": "Izolované profily pro paralelní provoz více účtů.",
     "defaultName": "Výchozí instance",
+    "readTimeout": "Vypršel čas pro načtení seznamu instancí. Zkuste to znovu.",
+    "noMatches": "Žádné odpovídající instance",
     "search": "Hledat instance",
     "sort": {
       "label": "Řazení",
@@ -1541,6 +1778,7 @@
       "deleted": "Instance smazána",
       "started": "Instance spuštěna",
       "stopped": "Instance zastavena",
+      "startSummary": "Spuštěno {{started}} z {{total}} vybraných instancí",
       "startedAll": "Všechny zastavené instance byly spuštěny",
       "restartedAll": "Běžící instance byly restartovány",
       "closedAll": "Všechny instance byly zastaveny",
@@ -1755,6 +1993,8 @@
       "autoRefreshDesc": "Frekvence aktualizace na pozadí",
       "antigravityAutoRefreshDesc": "Pravidelně kontrolovat kvótu přes agy. Při živé synchronizaci se aktuální účet přeskočí.",
       "codexAutoRefreshDesc": "Frekvence aktualizace na pozadí",
+      "codexSubscriptionRefresh": "Automaticky obnovovat stav předplatného",
+      "codexSubscriptionRefreshDesc": "Každou hodinu na pozadí kontroluje stav předplatného účtů. Po vypnutí zůstane jen ruční obnovení; automatická obnova kvót tím není dotčena.",
       "autoRefreshDisabled": "Zakázáno",
       "autoRefreshCustom": "Vlastní...",
       "every15min": "Každých 15 minut",
@@ -1767,6 +2007,9 @@
       "closeBehaviorAsk": "Vždy se zeptat",
       "closeBehaviorMinimize": "Minimalizovat do lišty",
       "closeBehaviorQuit": "Ukončit aplikaci",
+      "startupAndWindow": "Spuštění a okno",
+      "trayAndFloating": "Oznamovací oblast a plovoucí karta",
+      "backgroundTasks": "Aktualizace a úlohy na pozadí",
       "startupMinimized": "Spustit minimalizované",
       "startupMinimizedDesc": "Po spuštění aplikace automaticky minimalizuje hlavní okno; obnovíte ho z Docku, hlavního panelu nebo lišty",
       "rememberMainWindowState": "Pamatovat polohu a velikost okna",
@@ -1819,7 +2062,7 @@
       "codexSyncWsl": "Synchronizovat Codex do WSL",
       "codexSyncWslDesc": "Po přepnutí výchozího účtu Codex se auth.json a config.toml zapíší také do adresáře Codex ve WSL.",
       "codexAppUiInjection": "Kvóta na liště Codexu",
-      "codexAppUiInjectionDesc": "Dolní lišta vstupu v Codex připojeném ke službě API zobrazuje kvótu vybraného modelu (5hodinové a týdenní kvóty GPT, zůstatek DeepSeek nebo kvótu Grok), rychlost výstupu a úspěšnost mezipaměti aktuálního chatu. Dialog obsahuje kvóty, ukazatele chatu a statistiky služby API. Záznamy požadavků lze přepínat mezi aktuálním chatem a celou službou, načítat další nebo obnovovat. Pokud nelze ověřit vazbu na chat nebo platné měření času, příslušné ukazatele zobrazí —. Cockpit Tools musí běžet na pozadí; aktualizace kvót vyžaduje připojení k síti. WorkBuddy zobrazuje zbývající kredity propojeného účtu. Antigravity zobrazuje kvótu vybraného modelu a dostupné kredity AI. Kliknutím zobrazíte podrobnosti a možnost aktualizace. U místní nativní služby API můžete v přehledu využití vybrat účet pro tento chat nebo se vrátit k automatickému výběru.",
+      "codexAppUiInjectionDesc": "Po propojení se službou API se na spodní liště Codexu zobrazí kvóta modelu a statistiky konverzace.",
       "codexAppUiInjectionPoolLabel": "Účty",
       "codexAppUiInjectionWeeklyLabel": "Týden",
       "codexAppUiInjectionFiveHourLabel": "5 h",
@@ -1867,7 +2110,7 @@
       "kiroPathReset": "Obnovit výchozí",
       "cursorPathReset": "Obnovit výchozí",
       "codexLaunchOnSwitch": "Při přepnutí Codex automaticky spustit Codex App",
-      "codexLaunchOnSwitchDesc": "Po přepnutí účtu automaticky spustit nebo restartovat Codex App",
+      "codexLaunchOnSwitchDesc": "Po ručním přepnutí účtu spustí nebo restartuje Codex App. Automatické přepnutí podle kvóty restartuje Codex pouze tehdy, když už běží.",
       "codexAutomaticSessionRepair": "Automatická oprava viditelnosti relací",
       "codexAutomaticSessionRepairDesc": "Zvolte, zda při spuštění Codexu z Cockpitu nebo změně poskytovatele relací opravit index relací a časové údaje souborů historie.",
       "codexAutomaticSessionRepairIndexOnly": "Pouze index",
@@ -1886,6 +2129,8 @@
       "codebuddyShareSessionsOnSwitchDesc": "Sloučí místní relace a stav obnovení mezi účty CodeBuddy v tomto zařízení. Obsah se čte a zapisuje pouze místně a nikam se neodesílá.",
       "workbuddyShareSessionsOnSwitch": "Sdílet místní relace při přepnutí",
       "workbuddyShareSessionsOnSwitchDesc": "Sloučí místní relace a stav obnovení mezi účty WorkBuddy v tomto zařízení. Obsah se čte a zapisuje pouze místně a nikam se neodesílá.",
+      "workbuddyAiCreditAlert": "Upozornit na nízký zůstatek kreditů aktuálního účtu.",
+      "workbuddyAiCreditThreshold": "Zbývající kredity v procentech z celku.",
       "workbuddyAiSettingsTitle": "Nastavení WorkBuddy AI",
       "workbuddyAiShareSessionsOnSwitch": "Sdílet místní konverzace při změně účtu",
       "workbuddyAiShareSessionsOnSwitchDesc": "Aktualizuje databázi konverzací WorkBuddy AI a jejich připnutí v tomto zařízení. Obsah konverzací se nikam neodesílá.",
@@ -1970,14 +2215,14 @@
       "currentAccountRefreshRequiresAutoRefresh": "Pro nastavení obnovení aktuálního účtu nejprve zapněte „Automatické obnovení kvóty“.",
       "currentAccountRefreshManagedByQuotaCapsule": "Ukazatel kvóty aktualizuje živě. Při přerušení se obnoví aktualizace na pozadí.",
       "currentAccountRefreshQuotaCapsuleActiveDisabledFallback": "Živé aktualizace jsou aktivní přes ukazatel kvóty. Zapněte „Automatické obnovení kvóty“ jen tehdy, chcete-li záložní kontrolu na pozadí při odpojení.",
-      "codebuddyCnAppPath": "Cesta k aplikaci CodeBuddy CN",
+      "codebuddyCnAppPath": "Cesta k aplikaci WorkBuddy Code CN",
       "codebuddyCnAppPathDesc": "Pokud je prázdné, použije se výchozí cesta",
       "codebuddyCnAppPathPlaceholder": "Výchozí cesta",
-      "codebuddyCnAutoRefresh": "Automatické obnovení kvóty CodeBuddy CN",
+      "codebuddyCnAutoRefresh": "Automatické obnovení kvóty WorkBuddy Code CN",
       "codebuddyCnAutoRefreshDesc": "Frekvence automatického obnovení na pozadí",
       "codebuddyCnPathReset": "Obnovit výchozí",
       "codebuddyCnPathSelect": "Vybrat",
-      "codebuddyCnSettingsTitle": "Nastavení CodeBuddy CN",
+      "codebuddyCnSettingsTitle": "Nastavení WorkBuddy Code CN",
       "zcodeAppPath": "Spouštěcí cesta ZCode",
       "zcodeAppPathDesc": "Ponechte prázdné pro výchozí cestu",
       "qoderAppPath": "Cesta k aplikaci Qoder",
@@ -2087,6 +2332,18 @@
         "quotaCompat": "Limity ve smíšeném režimu",
         "quotaCompatDesc": "Odesílání textu je dostupné ve službě API i v instancích s klíčem API propojeným s OAuth, které přepnul Cockpit. Limity poskytovatele a obrázků nadále platí. Přepínač platí pro ručně nastavené kombinace OAuth a externího API.",
         "configFailed": "Nepodařilo se načíst nebo uložit nastavení: {{error}}",
+        "predictions": {
+          "ssh": "Projekty SSH",
+          "sshHint": "Vyžaduje povolený kanál API. Návrhy využívají kontext a model vzdálené konverzace a čerpají kvótu.",
+          "subscription": "Předplatné ChatGPT",
+          "api": "Poskytovatelé API",
+          "member": "Návrhy Tab",
+          "inherit": "Převzít",
+          "allow": "Povolit",
+          "deny": "Zakázat",
+          "hint": "Přednost má účet, pak poskytovatel a typ kanálu. Návrh se přeskočí, pokud ho zakáže kanál konverzace nebo predikce.",
+          "off": "Nejdříve zapněte nativní návrhy Tab."
+        },
         "nativePredictions": "Nativní návrhy dalšího kroku (Tab)",
         "nativePredictionsDesc": "Ve výchozím nastavení je zapnuto. Návrhy používají poskytovatele API a model z aktuální konverzace a zvyšují spotřebu API. Po změně nastavení restartujte dotčené instance Codexu a nechte Cockpit Tools spuštěné."
       },
@@ -2117,7 +2374,7 @@
     },
     "network": {
       "externalTitle": "Externí síť",
-      "apiTitle": "Antigravity Cockpit API​",
+      "apiTitle": "Místní API",
       "wsService": "Služba WebSocket",
       "wsServiceDesc": "Povolit připojení externím programům (např. rozšíření VS Code)",
       "preferredPort": "Preferovaný port",
@@ -2131,12 +2388,14 @@
       "saveFailed": "Uložení selhalo: {{error}}",
       "reportTitle": "Služba webového dotazu",
       "reportService": "HTTP služba reportu",
+      "reportAllowLan": "Přístup z LAN",
+      "reportAllowLanDesc": "Vypnuto jen pro tento počítač. Zapnuto na všech rozhraních IPv4 přes nešifrované HTTP.",
       "reportServiceDesc": "Služba se spustí po uložení i při příštím spuštění aplikace. Přístup vyžaduje token.",
       "reportPort": "Port reportu",
       "reportPortDesc": "Výchozí port je {{port}}. Změna platí po uložení.",
       "reportToken": "Přístupový token",
       "reportTokenDesc": "Povinné při požadavku na /report, uchovávejte v soukromí",
-      "reportTokenRequired": "Při zapnuté službě webového dotazu nesmí být přístupový token prázdný.",
+      "reportTokenRequired": "Zadejte přístupový token odlišný od původní výchozí hodnoty.",
       "reportApplyFailed": "Nastavení bylo uloženo, ale službu přehledů se nepodařilo spustit. {{error}}",
       "generateToken": "Generovat",
       "reportUrlPreview": "Náhled endpointu",
@@ -2428,7 +2687,7 @@
     },
     "background": {
       "title": "Pozadí",
-      "description": "Mění pouze pozadí aplikace. Karty účtů a ovládací prvky si zachovají vzhled.",
+      "description": "Vestavěná pozadí zabarví i stránku nastavení. Vzhled karet účtů se nezmění.",
       "presets": "Předvolby pozadí",
       "default": "Výchozí",
       "mist": "Mlha",
@@ -2462,8 +2721,16 @@
       "manageSkin": "Spravovat motiv: {{name}}",
       "deleteSkinConfirm": "Smazat „{{name}}“? Smazání aktivního motivu obnoví výchozí pozadí."
     },
+    "loadFailed": "Některá nastavení se nepodařilo načíst.",
+    "findInPlatform": "Hledat v nastavení {{platform}}",
+    "previousMatch": "Předchozí shoda",
+    "nextMatch": "Další shoda",
     "commandLine": {
       "title": "Nástroje příkazové řádky",
+      "updateAvailable": "Dostupná aktualizace",
+      "setupDesc": "Zkopírujte pokyny, podle kterých klient AI nainstaluje místní dovednost a nastaví MCP.",
+      "mcpDesc": "Zkopírujte konfiguraci nebo pomocí pokynů přidejte službu Cockpit Tools do klienta AI.",
+      "skillDesc": "Exportujte soubor dovednosti nebo zkopírujte pokyny k instalaci pro klienta AI.",
       "description": "Pomocí cockpit-cli můžete zobrazit účty a kvóty a přepínat účty.",
       "notInstalled": "Příkaz není nainstalován",
       "notBundled": "Toto sestavení nemá CLI",
@@ -2530,6 +2797,22 @@
   },
   "accounts": {
     "agyQuota": {
+      "methods": "Zjištění kvóty",
+      "timeout": "Čas na kontrolu kvóty vypršel",
+      "official": "Oficiální CLI (doporučeno)",
+      "officialHint": "Ve výchozím nastavení kvótu ověřuje oficiální CLI agy. Při chybě se způsob automaticky nezmění.",
+      "directRisk": "Přímý dotaz s tokenem (riziko)",
+      "quotaDenied": "Přístup ke kvótě odepřen",
+      "subscriptionRequired": "Vyžaduje předplatné",
+      "identityMismatch": "Účet CLI se neshoduje",
+      "directWarning": "Článek 6 podmínek Googlu zakazuje aplikacím třetích stran přímo používat údaje OAuth služby Antigravity mimo oficiální běhové prostředí. Porušení může vést k pozastavení přístupu k Antigravity.",
+      "selected": "Aktuálně: {{method}}",
+      "enableDirect": "Přímý dotaz pro tento účet",
+      "restoreCli": "Zpět na CLI",
+      "directScope": "Pouze u tohoto účtu bude Cockpit při ručních i automatických kontrolách kvóty odesílat přístupový token přímo Googlu. K CLI se můžete kdykoli vrátit.",
+      "switchedFailed": "Způsob se změnil, ale kontrola kvóty selhala. Akci opakujte nebo se vraťte k původnímu způsobu.",
+      "terms": "Podmínky Googlu",
+      "faq": "Časté dotazy",
       "userinfoConnectionClosed": "Připojení ke Googlu přerušeno",
       "queryFailed": "Dotaz agy selhal",
       "cliDiagnostic": "Prostředí CLI",
@@ -2552,7 +2835,7 @@
       "install": {
         "bannerMissingTitle": "Instalovat agy CLI",
         "bannerOutdatedTitle": "agy v{{current}} je zastaralé (vyžadováno v{{minimum}}+)",
-        "bannerDesc": "Jednotné přihlášení a jeho obnovení vyžaduje agy v{{version}} nebo novější.",
+        "bannerDesc": "Přihlášení a jeho obnovení vyžaduje agy v{{version}} nebo novější.",
         "installAction": "Nainstalovat agy",
         "upgradeAction": "Aktualizovat agy",
         "configureAction": "Nastavit cestu",
@@ -2563,7 +2846,7 @@
         "statusReady": "Připraveno (v{{version}})",
         "statusOutdated": "Zastaralé (v{{version}})",
         "minimumVersionLabel": "Minimální verze",
-        "versionRequirements": "Kvóta v{{quota}}+ · Jednotné přihlášení v{{login}}+",
+        "versionRequirements": "Kvóta v{{quota}}+ · Přihlášení v{{login}}+",
         "currentPathLabel": "Aktivní cesta",
         "defaultPathLabel": "Výchozí umístění",
         "autoSectionTitle": "Instalovat z oficiálního zdroje",
@@ -2590,7 +2873,7 @@
           "generic": "Instalace agy selhala: {{error}}"
         }
       },
-      "unsupported": "Zobrazení kvóty není pro tento účet Team / Enterprise podporováno",
+      "unsupported": "Kvótu tohoto účtu teď nelze zobrazit.",
       "unsupportedShort": "Kvóta N/A"
     },
     "recycleBinDescription": "Smazané účty zůstávají uložené místně a lze je obnovit nebo exportovat. Obnovení automaticky nepřepne aktivní účet ani nespustí klienta.",
@@ -2653,6 +2936,7 @@
       "desc": "Žádné účty neodpovídají aktuálním filtrům"
     },
     "view": {
+      "saveFailed": "Zobrazení se změnilo, ale neuložilo. Zkuste ho vybrat znovu.",
       "compact": "Kompaktní",
       "list": "Seznam",
       "grid": "Karty"
@@ -2789,6 +3073,8 @@
       "success": "OAuth autorizováno",
       "failed": "OAuth autorizace selhala: {{error}}",
       "hint": "Doporučujeme dokončit Google OAuth v prohlížeči.",
+      "pendingHint": "Uložte e-mail a poznámky. Přihlásit se můžete později z karty účtu.",
+      "targetHint": "Přihlaste se výše uvedeným účtem Google a vložte autorizační kód.",
       "pendingEmailPlaceholder": "Zadejte e-mail účtu Google",
       "start": "Spustit OAuth autorizaci",
       "continue": "Autorizováno, pokračovat",
@@ -2799,13 +3085,18 @@
       "modeUnified": "Přes Google",
       "openGoogle": "Přihlásit přes Google",
       "authorizeNow": "Autorizovat",
+      "method": "Způsob přihlášení",
+      "unifiedRecommended": "Jednotné (doporučeno)",
+      "legacyCompatibility": "Původní (režim kompatibility)",
+      "tryLegacy": "Zkusit původní přihlášení",
+      "legacyWarning": "Původní přihlášení uloží účet před kontrolou kvóty. Google může i nadále vyžadovat ověření. Tato metoda může být nekompatibilní nebo přestat fungovat.",
       "unifiedHint": "Přihlaste se ke Googlu v prohlížeči a zkopírujte kód na stránce.",
       "unifiedCallbackPlaceholder": "Vložte kód od Googlu",
-      "unifiedCliRequired": "Sjednocené / Team OAuth vyžaduje oficiální agy CLI (v1.5.28+). Nejprve jej nainstalujte nebo nastavte cestu.",
+      "unifiedCliRequired": "OAuth vyžaduje oficiální agy CLI (v1.5.28+). Nejprve jej nainstalujte nebo nastavte cestu.",
       "cliProbeTimeout": "Vypršel časový limit kontroly verze agy. Zkuste to znovu.",
       "cliProbeFailed": "Nelze spustit agy pro kontrolu verze. Zkontrolujte cestu k CLI a zkuste to znovu.",
       "cliProbeInvalidVersion": "Verzi agy nelze rozpoznat. Zkontrolujte výstup příkazu agy --version.",
-      "unifiedCliOutdated": "Nainstalovaná verze agy CLI je pro sjednocené / Team OAuth příliš stará. Aktualizujte na v1.5.28+.",
+      "unifiedCliOutdated": "Nainstalovaná verze agy CLI je pro OAuth příliš stará. Aktualizujte na v1.5.28+.",
       "googleCallbackError": "Google vrátil chybu OAuth ({{error}}). U účtů Workspace / Team / Enterprise přepněte na režim „Jednotné (agy)“ a zkuste to znovu."
     },
     "token": {
@@ -2904,6 +3195,7 @@
     },
     "clearTagFilter": "Vymazat filtr štítku",
     "compact": {
+      "groupColor": "Barva skupiny {{name}}",
       "hide": "Skrýt",
       "show": "Zobrazit"
     },
@@ -2956,7 +3248,7 @@
     }
   },
   "overview": {
-    "title": "Přehled účtů",
+    "title": "Účty",
     "subtitle": "Sledování kvót modelů všech účtů v reálném čase.",
     "total": "Počet účtů: {{count}}",
     "accountDisabled": "Účet je zakázán",
@@ -3067,7 +3359,7 @@
     "title": "Úlohy probuzení",
     "subtitle": "Spravujte více automatických úloh probuzení s nezávislým ovládáním.",
     "verification": {
-      "title": "Vyžadováno ověření",
+      "title": "Ověření",
       "columns": {
         "verifiedAt": "Čas ověření"
       },
@@ -3350,6 +3642,19 @@
     "other_group": "Ostatní modely"
   },
   "codex": {
+    "card": {
+      "accountId": "ID účtu",
+      "profile": "Údaje o účtu",
+      "joined": "Ve fondu",
+      "join": "Do fondu API",
+      "leave": "Odebrat z fondu API",
+      "fullCost": "Odhad celého limitu",
+      "credits": "Dostupné kredity",
+      "resetIn": "Obnovení za {{duration}}",
+      "subscription": "Zbývá {{time}}",
+      "expiry": "Do {{date}}",
+      "lastSwitch": "Přepnuto {{time}}"
+    },
     "skydive": {
       "trial": "Zkušební",
       "trialRemaining": "Zbývá ≈{{minutes}} / 60 min",
@@ -3370,8 +3675,7 @@
       "subagentOf": "Dílčí agent {{agent}} · Nadřazená relace {{parent}}",
       "deferFailed": "Přepnutí se nepodařilo pozastavit. Odpočet pokračuje. Zkuste to znovu.",
       "enable": "Povolit automatické přepnutí účtu při běžících úlohách",
-      "hint": "Po restartu výchozí desktopové instance se obnoví jen úlohy přerušené tímto přepnutím. Použije se pokyn k obnovení relace, pokud je zapnutý, jinak výchozí pokyn.",
-      "needsRestart": "Nejprve zapněte spuštění aplikace Codex při přepnutí účtu. Jinak Cockpit počká na dokončení úloh.",
+      "hint": "Po restartu výchozí desktopové instance obnoví úlohy přerušené přepnutím nebo právě zastavené kvůli limitu využití. Použije zapnutý pokyn pro obnovení relace, jinak výchozí pokyn.",
       "prompt": "Zkontroluj dosavadní postup a pokračuj v úloze přerušené přepnutím účtu. Neopakuj dokončené kroky.",
       "countdown": "Bylo dosaženo prahu kvóty. Za {{seconds}} s se Codex restartuje a obnoví přerušené úlohy.",
       "wait": "Počkat na dokončení úloh",
@@ -3462,6 +3766,17 @@
       }
     },
     "quotaHistory": {
+      "zoomIn": "Přiblížit",
+      "zoomOut": "Oddálit",
+      "spendable": "Nad rezervou",
+      "nextRise": "Další doplnění",
+      "dailyCapacity": "Denní kapacita (týdenní limit ÷ 7)",
+      "observedDay": "Zaznamenaná spotřeba · 24 h",
+      "projection": "Odhad bez další spotřeby či obnovení při stejném cyklu",
+      "pool": "Přehled účtů",
+      "reserve": "Týdenní rezerva",
+      "expiresFirst": "Vyprší před obnovou",
+      "poolHint": "24 h po 15 min. Účty mají stejnou váhu. Mezery značí chybějící data. Přírůstky jsou odhady.",
       "storage": {
         "title": "Úložiště historie",
         "recordCount": "Záznamy",
@@ -3517,7 +3832,9 @@
       "intervalInvalid": "Zadejte celé číslo od 1 do 1440.",
       "empty": "V tomto období nejsou žádné záznamy kvóty.",
       "readFailed": "Historii kvóty se nepodařilo načíst.",
-      "noAccount": "Přidejte účet s předplatným Codex a zobrazte historii jeho kvóty."
+      "noAccount": "Přidejte účet s předplatným Codex a zobrazte historii jeho kvóty.",
+      "included": "Účty Codex v tomto období",
+      "incomplete": "V tomto období chybí historie pro {{failed}} z {{total}} účtů. Součet je skrytý."
     },
     "quotaRecovery": {
       "title": "Upozornění na obnovení kvóty",
@@ -3536,6 +3853,10 @@
       "default": "Výchozí pořadí",
       "plan": "Tarif účtu",
       "expiry": "Nejbližší konec",
+      "resetCredit": "Dostupná resetovací karta",
+      "resetCreditWithFirst": "Nejprve s dostupnou resetovací kartou",
+      "resetCreditWithoutFirst": "Nejprve bez dostupné resetovací karty",
+      "resetCreditHint": "Expirované nebo použité karty se nezapočítávají; řazení ani přepnutí kartu nepoužije.",
       "hint": "Porovná dostupné účty v pořadí podle krátkodobého zůstatku, případně týdenního, pokud je jediný. Při shodě vybere nejdéle nepoužitý účet.",
       "limits": "Prahy přepínání",
       "global": "Globální nastavení",
@@ -3558,7 +3879,7 @@
     },
     "launchErrors": {
       "guardianBudgetRepairFailed": "Codex nemohl ověřit opravu rozpočtu Guardian. Zkontrolujte nastavení Guardian pro tuto instanci ({{path}}) a zkuste to znovu.",
-      "sessionRestoreFailed": "Oprava relací selhala a obnova zálohy není dokončena. Spuštění bylo zastaveno; před dalším pokusem zkontrolujte protokoly a zálohy.",
+      "sessionRestoreFailed": "Oprava relací selhala a obnova zálohy není dokončena. Před dalším pokusem zkontrolujte protokoly a zálohy.",
       "bindingFailed": "Nelze potvrdit přiřazení účtu. Spuštění zastaveno. Zkuste účet přepnout znovu.",
       "processScanFailed": "Nelze zkontrolovat předchozí procesy na pozadí. Spuštění zastaveno. Zkuste to znovu.",
       "proxyEntryFailed": "Nakonfigurovaný proxy server nelze spustit. Jiná trasa nebyla použita. Zkuste to znovu.",
@@ -3608,15 +3929,21 @@
       "selectVisible": "Vybrat zobrazené modely",
       "title": "Správa modelů",
       "enabled": "Zapnuto",
-      "disabled": "Podle oficiálního",
+      "disabled": "Vypnuto",
       "enable": "Zapnout správu modelů",
       "disable": "Vypnout správu modelů",
       "manage": "Spravovat modely",
-      "disabledDescription": "Ve výchozím stavu je vypnuto. Modely, pořadí, výchozí model a úrovně uvažování se řídí oficiálním katalogem.",
-      "enabledDescription": "Tato instance používá uložený seznam modelů. Při přímém použití účtu ChatGPT se nové oficiální modely přidávají automaticky.",
+      "disabledDescription": "Modely pocházejí z aktuálního účtu nebo výchozího katalogu Codex.",
+      "previewAccount": "Při spuštění mají modely vybraného účtu přednost před seznamem instance.",
+      "previewInstance": "Při spuštění se použije seznam instance.",
+      "previewNative": "Při spuštění se použijí výchozí modely vybraného účtu nebo Codexu.",
+      "previewService": "Při spuštění poskytne modely služba API.",
+      "accountDescription": "Používají se modely účtu. Úprava seznamu instance je nepřepíše.",
+      "pendingDescription": "Seznam ještě není aktivní. Uložte jej znovu nebo spusťte instanci z Cockpit.",
+      "enabledDescription": "Používá se uložený seznam instance (počet modelů: {{count}}).",
       "routingManagedHint": "Smíšené směrování používá tento katalog modelů pouze po dobu běhu instance a po zastavení jej obnoví. Tento přepínač se nemění.",
       "enableConfirmTitle": "Zapnout správu modelů?",
-      "enableConfirmDescription": "Codex použije seznam modelů nastavený zde. Modely můžete přidávat, odebírat a upravovat.",
+      "enableConfirmDescription": "Použít seznam instance. Katalog účtu nebo pravidla vkládání modelů mají přednost.",
       "enableConfirmAction": "Zapnout a nastavit"
     },
     "experimentalModelCatalog": {
@@ -3691,7 +4018,12 @@
         "weekly": "Týdně"
       },
       "sessionResume": {
+        "quotaResume": "Pokračovat po obnově kvóty do 24 h (ponechte aplikaci otevřenou)",
         "waitSeconds": "Maximální doba čekání na připravenost každé relace (sekundy)",
+        "quotaRecovery": "Pokračovat po obnovení kvóty tohoto účtu",
+        "quotaRecoveryHint": "Při aktualizaci kvóty Cockpit sleduje právě probíhající kolo této relace. Pokud kolo selže kvůli vyčerpání kvóty, Cockpit odešle pokyn k pokračování jednou, jakmile bude možné pokračovat se stejným účtem ve stejném pracovním prostoru. Vyžaduje desktopovou relaci spuštěnou přes Cockpit.",
+        "quotaSwitch": "Pokračovat i po automatickém přepnutí účtu",
+        "quotaSwitchHint": "Vyžaduje automatické přepínání a obnovování kvót. Vybraná konverzace a její kontext mohou být odeslány na jiný povolený účet nebo do jiného pracovního prostoru. Ruční přepnutí tuto volbu nespouští.",
         "allRunning": "Všechny relace běžící před zastavením",
         "allRunningHint": "Pouze pro desktopové instance. Po vyčkání na automatické obnovení v Codexu se následující pokyn odešle jednou do každé relace, která po tomto zastavení zůstala přerušená.",
         "title": "Obnovení relace",
@@ -3734,7 +4066,9 @@
           "commandMac": "macOS: pkill -9 -f \"CODEX_HOME=<dir>\"​",
           "commandWin": "Windows: taskkill /F /PID <pid> (shoda s CODEX_HOME)"
         }
-      }
+      },
+      "followingLocal": "Výchozí instance sleduje",
+      "localSignIn": "Místní přihlášení ke Codex"
     },
     "refreshSuccess": "Kvóta obnovena",
     "refreshFailed": "Obnovení kvóty selhalo: {{error}}",
@@ -3840,7 +4174,7 @@
     "addModal": {
       "title": "Přidat účet Codex",
       "oauth": "OAuth autorizace",
-      "token": "Import JSON",
+      "token": "Klíč API",
       "local": "Lokální import",
       "accessToken": "Přístupový token"
     },
@@ -3852,6 +4186,7 @@
       "trialGuideLink": "Zobrazit průvodce",
       "gmailAliasLink": "Vytvořit alias Gmail",
       "preparing": "Připravuje se autorizační odkaz...",
+      "reauthWorkspaceMismatch": "Účet nebo pracovní prostor se liší od původního. Záznamy zůstaly beze změny. Přihlaste se znovu a vyberte původní pracovní prostor.",
       "exchanging": "Probíhá výměna tokenu...",
       "portInUse": "Port {{port}} je již používán. Zavřete aplikaci, která jej používá, a zkuste to znovu.",
       "portInUseTitle": "Port je obsazen",
@@ -4273,6 +4608,7 @@
       "accountPoolHealth": {
         "title": "Stav účtů",
         "allAvailable": "Vše OK {{count}}",
+        "unconfirmed": "Čeká {{count}}",
         "availableRatio": "V pořádku {{available}}/{{total}}",
         "issueSummary": "Chyba {{abnormal}} · Pauza {{cooldown}}",
         "detail": "OK {{available}}/{{total}}, chyba {{abnormal}}, pauza {{cooldown}}, chybí {{missing}}, ověření {{authError}}, limit {{quotaLimited}}",
@@ -4282,6 +4618,7 @@
         "dialog": {
           "title": "Problémy účtů",
           "description": "Zobrazují se problémy fondu i jednotlivých účtů. Akce účtu jsou dostupné pouze u chyb přiřazených danému účtu.",
+          "unconfirmedDetail": "Čeká na ověření {{count}}. Aktuální údaje o účtu či kvótě zatím chybí. Tyto účty se nezapočítávají mezi dostupné ani chybové.",
           "noIssues": "Žádné problémy k zobrazení",
           "unscopedApiKey": "Aktuální API Key",
           "poolUnavailable": "Ve fondu není dostupný účet",
@@ -4445,7 +4782,8 @@
       "resetCreditExpiryMinutes": "{{minutes}} min",
       "resetCreditExpiryExpired": "Vypršelo · podrobnosti",
       "resetCreditExpiryUrgent": "Brzy vyprší: {{time}} · {{duration}}",
-      "resetCreditExpiryNormal": "Vyprší {{time}} · {{duration}}"
+      "resetCreditExpiryNormal": "Vyprší {{time}} · {{duration}}",
+      "resetCreditReported": "Služba hlásí {{count}} kreditů. Žádný z uvedených kreditů není k dispozici."
     },
     "quotaError": {
       "badge": "Chyba kvóty",
@@ -4489,7 +4827,6 @@
     "sort": {
       "weekly": "Týdenní kvóta",
       "hourly": "5hodinová kvóta",
-      "weeklyReset": "Čas týdenního resetu",
       "hourlyReset": "Čas resetu 5 hodin",
       "subscriptionExpiry": "Konec předplatného"
     },
@@ -4517,7 +4854,7 @@
       }
     },
     "wakeup": {
-      "tab": "Úlohy probuzení",
+      "tab": "Probuzení",
       "subtitle": "Plánujte úlohy probuzení Codexu, testujte cestu ke CLI a kontrolujte historii spuštění.",
       "heroTitle": "Úlohy probuzení Codexu",
       "heroSubtitle": "Vytvářejte časované úlohy probuzení pro OAuth účty Codex, spouštějte jednorázové testy a sledujte všechna spuštění na jednom místě.",
@@ -4554,6 +4891,7 @@
       "confirmationDeclinedOrExpired": "Spuštění odmítnuto nebo vypršel čas na potvrzení",
       "confirmationUnavailable": "Nelze požádat o potvrzení",
       "taskRunCancelled": "Úloha zrušena",
+      "responseDecodeFailed": "Odpověď na probuzení nelze dekódovat (HTTP {{status}})",
       "taskRunInterrupted": "Úloha přerušena",
       "lastStatusIdle": "Zatím nespouštěno",
       "lastStatusSuccessSummary": "Úspěch u {{count}} účtů",
@@ -4698,7 +5036,7 @@
       "quotaSkipped": "Přeskočeno",
       "quotaExhausted": "Přeskočeno kvůli vyčerpanému limitu",
       "scheduleQuotaResetHint": "Úloha se spustí podle posledního zaznamenaného času resetu kvóty účtu. Interval automatického obnovení Codexu zůstane stejný.",
-      "scheduleQuotaResetSummary": "Spustit po resetu kvóty",
+      "scheduleQuotaResetSummary": "Spustit po resetu kvóty ({{window}})",
       "quotaResetWindowLabel": "Podmínka spuštění podle resetovacího okna",
       "quotaResetWindowHint": "primary_window obvykle odpovídá 5hodinové kvótě. U bezplatných uživatelů může primary_window odpovídat týdenní kvótě a lišit se podle předplatného.",
       "quotaResetDelayLabel": "Prodleva po obnovení",
@@ -4735,7 +5073,7 @@
       "manualRunStaggerConfirm": "Spustit nyní rozložené probuzení „{{name}}“? Účet č. 1 se probudí ihned a zbývajících {{rest}} na pozadí každých {{minutes}} min."
     },
     "sessionManager": {
-      "title": "Správce relací",
+      "title": "Relace",
       "desc": "Synchronizace, oprava viditelnosti, čištění a obnova jsou na jednom místě: nahoře můžete synchronizovat relace, opravit jejich viditelnost nebo obnovit z koše, níže pak rozbalit projekty a přesouvat relace do koše.",
       "actions": {
         "moveToTrash": "Přesunout do koše",
@@ -4831,6 +5169,7 @@
         "confirm": "Kopírovat relace"
       },
       "repairModal": {
+        "restorePins": "Obnovit připnutí ze zálohy",
         "historyDuplicateOrdinals": "Následující záznamy mají duplicitní pořadová čísla. Oprava rejstříku je vynechá a úplná oprava nemůže pokračovat. Pro ostatní konverzace zvolte „Opravit index chatů“.\n{{details}}",
         "projectsDeferredAction": "Ukončete instanci a v opravě historie konverzací zvolte Místní projekty.",
         "projectsStopHint": "Před obnovou ukončete vybrané instance. Změny můžete zobrazit hned.",
@@ -5302,7 +5641,7 @@
         "saved": "Nastavení modelů klíče bylo uloženo. Pro použití změn restartujte spuštěné klienty.",
         "inherit": "Dle poskytovatele"
       },
-      "tab": "Poskytovatelé modelů",
+      "tab": "Poskytovatelé",
       "desc": "Spravujte poskytovatele modelů a více API klíčů na jednom místě a pak je přímo znovu používejte při přidávání účtů Codex s API klíčem.",
       "add": "Přidat poskytovatele",
       "managePresets": "Předvolby modelů",
@@ -5337,7 +5676,9 @@
         "visionCapability": "Vstup obrázků",
         "visionModels": "Vizuální modely",
         "visionRoutingModel": "Model pro obrázky",
-        "supportsWebsockets": "Přenos přes WebSocket"
+        "supportsWebsockets": "Přenos přes WebSocket",
+        "audioInput": "Zvuk",
+        "audioInputHint": "Zapněte jen u modelů Responses, které přijímají zvuk. Žádný zkušební zvuk se neodesílá."
       },
       "validation": {
         "apiKeyExists": "Tento klíč API už u poskytovatele existuje",
@@ -5507,7 +5848,7 @@
         "modelCustom": "Vlastní model…",
         "modelLabel": "Testovací model",
         "modelCustomPlaceholder": "ID modelu, např. gpt-6.1-sol",
-        "modelHint": "Volitelné: společný model. Prázdné = auto z katalogu."
+        "modelHint": "Volitelné: společný model. Prázdné = auto z katalogu. Test nezmění uložený katalog modelů pro fond účtů."
       },
       "enableAndStart": "Spustit",
       "instance": {
@@ -5604,6 +5945,13 @@
         "customMoveDown": "Posunout dolů",
         "customReset": "Obnovit pořadí"
       },
+      "responsesTools": {
+        "title": "Nástroje Responses",
+        "auto": "Automaticky",
+        "search": "Hledání nástrojů",
+        "code_mode_only": "Hledání a režim kódu",
+        "hint": "Automatická volba využívá údaje poskytovatele. Ručně zapínejte jen podporované funkce. Režim kódu platí pouze pro modely, které ho nabízejí."
+      },
       "websockets": {
         "title": "Povolit Codexu používat Responses přes WebSocket",
         "help": "Zapněte pouze tehdy, když poskytovatel výslovně podporuje Responses přes WebSocket; způsob připojení ověřte v protokolech Codexu nebo proxy služby.",
@@ -5686,6 +6034,8 @@
       "accessTokenOnlyUsableDetail": "Rozhraní předplatného je omezené, ale kvóta a používání Codexu fungují normálně"
     },
     "switchProgress": {
+      "desktopMismatch": "Přihlášení v aplikaci Codex nesouhlasí",
+      "desktopMismatchHint": "Nastavení bylo uloženo, ale dvě kontroly v aplikaci Codex zjistily jiný účet nebo pracovní prostor. Před pokračováním ověřte přihlášení v aplikaci.",
       "completed": "Přepnutí dokončeno",
       "needsAttention": "Vyžaduje zásah",
       "steps": {
@@ -5731,6 +6081,7 @@
         "settingsSynced": "Propojení, rychlost a související nastavení jsou synchronizována",
         "syncingSettings": "Synchronizuje se propojení účtu a nastavení...",
         "launchDisabled": "Automatické spuštění je vypnuté; klienta lze spustit ručně",
+        "desktopWasClosed": "Codex App byl zavřený a po automatickém přepnutí zůstal zavřený",
         "clientStartWarning": "Údaje byly přepnuty, ale klient se nespustil; zkuste to později",
         "clientStarted": "Klient Codex byl spuštěn",
         "startingClient": "Spouští se klient Codex..."
@@ -5849,10 +6200,10 @@
       "useInCodexHint": "Zastaví výchozí instanci Codex a přepne ji na službu API. Znovu ji spustí, pokud je zapnuté automatické spouštění při změně účtu.",
       "openFullPage": "Zobrazit všechny funkce",
       "tabs": {
-        "overview": "Přehled služby",
+        "overview": "Přehled",
         "keys": "Klientské klíče",
         "accounts": "Fond účtů",
-        "models": "Modely a schopnosti",
+        "models": "Modely a funkce",
         "logs": "Statistiky a protokoly"
       },
       "statsRange": {
@@ -6010,6 +6361,58 @@
         "policySaved": "Zásady modelů pro Key uloženy",
         "lastUsed": "Naposledy použito",
         "routingAccounts": "Směrovací účty"
+      },
+      "workbuddyCli": {
+        "preview": "Náhled · Samostatné CLI WorkBuddy",
+        "hint": "WorkBuddy používá pouze propojené účty CLI a nepřepíná na přihlášení v počítačové aplikaci.",
+        "ready": "Připravené konfigurace: {{ready}}/{{total}}",
+        "creditTitle": "Zbývající kredity CLI",
+        "creditRefresh": "Aktualizovat kredity CLI",
+        "desktop": "Aplikace",
+        "creditPending": "Zatím neověřeno",
+        "creditStale": "Neaktuální údaje · Aktualizujte",
+        "creditDenied": "Nemáte přístup ke kreditům CLI",
+        "creditUnsupported": "Toto CLI nepodporuje ověření kreditů",
+        "creditTimeout": "Časový limit dotazu na kredity vypršel",
+        "creditBusy": "Probíhá jiný dotaz. Zkuste to později.",
+        "creditQueued": "Ve frontě",
+        "creditRefreshing": "Aktualizace",
+        "creditQueueTimeout": "Vypršel čas čekání ve frontě. Zkuste to znovu.",
+        "desktopCredits": "Kredity v aplikaci",
+        "notBound": "Není propojen samostatný účet CLI",
+        "creditCoverage": "Zahrnuto účtů: {{reported}} z {{total}}",
+        "creditFailed": "Kredity jsou dočasně nedostupné",
+        "inPool": "V poolu",
+        "loginHint": "Pomocí samostatného přihlašovacího nástroje CLI zkušební verze se přihlaste ke každému očíslovanému účtu zvlášť a pak jej přidejte do poolu. Identita se ověří při požadavku.",
+        "identityMismatch": "Přihlášený účet neodpovídá",
+        "authRequired": "Přihlaste se znovu",
+        "identityUnverified": "Identita neověřena",
+        "cooldown": "Čekací doba",
+        "invalidConfig": "Neplatné nastavení",
+        "cliUnavailable": "CLI není dostupné",
+        "profileUnavailable": "Profil CLI není dostupný",
+        "accountUnavailable": "Propojený účet není dostupný",
+        "notInPool": "Propojený účet není ve fondu"
+      },
+      "acpSessions": {
+        "title": "Relace ACP",
+        "scope": "WorkBuddy a Antigravity sdílejí tato místa. Běžných požadavků GPT se omezení netýká.",
+        "resident": "V paměti",
+        "executing": "Probíhá",
+        "waiting": "Ve frontě",
+        "releasable": "Lze uvolnit",
+        "release": "Uvolnit nečinné relace",
+        "released": "Uvolněné nečinné relace: {{value}}",
+        "maxResident": "Limit relací v paměti",
+        "maxConcurrent": "Souběžné požadavky",
+        "platformMax": "Limit platformy",
+        "idleMinutes": "Doba nečinnosti (min)",
+        "hint": "Limit platformy 0 znamená, že platí celkový limit souběhu. Při 0 minutách nečinnosti se instance uvolní při první kontrole nečinnosti po doručení výsledku.",
+        "reserve": "Pokud z 12 míst povolíte WorkBuddy nejvýše 10, zbydou 2 pro Antigravity.",
+        "tooHigh": "Počet souběžných požadavků nesmí překročit limit relací v paměti.",
+        "loadFailed": "Stav relací ACP se nepodařilo načíst.",
+        "releaseFailed": "Nečinné relace se nepodařilo uvolnit. Obnovte stránku a zkuste to znovu.",
+        "stopped": "Služba je zastavená"
       },
       "largeUpload": {
         "title": "Místní fronta odesílání",
@@ -6245,7 +6648,7 @@
       "description": "Přidá způsobilé importované účty do fondu služby API.",
       "syncFailed": "Účty byly importovány, ale nepodařilo se je přidat do služby API: {{error}}",
       "guideTitle": "Účty přidány do služby API",
-      "guideDescription": "Do služby API bylo přidáno {{count}} účtů. Kliknutím na „Spustit službu API“ je můžete přepnout a používat.",
+      "guideDescription": "Do služby API bylo přidáno {{count}} účtů. Chcete-li je použít v Codexu, zvolte „{{action}}“.",
       "later": "Později",
       "startAction": "Spustit službu API"
     },
@@ -6857,7 +7260,7 @@
         "failed": "Instalace selhala. Zkontrolujte místo na disku a oprávnění složky a zkuste to znovu.",
         "statusUnavailable": "Stav jádra nelze načíst. Předchozí výsledek je zachován; obnovte stav a zkuste to znovu.",
         "checking": "Kontrola prvního spuštění",
-        "startTimeout": "Čas kontroly spuštění vypršel, možná během bezpečnostní kontroly systému. Zkuste to znovu; pokud chyba trvá, zkontrolujte protokoly aplikace.",
+        "startTimeout": "Čas pro kontrolu spuštění jádra vypršel. Zkuste to znovu. Pokud potíže přetrvávají, zkontrolujte protokoly aplikace.",
         "startFailed": "Jádro nelze spustit. Zkontrolujte bezpečnostní upozornění a oprávnění ke spuštění; podrobnosti najdete v protokolech aplikace.",
         "versionMismatch": "Verze jádra nesouhlasí. Znovu nainstalujte podporovanou oficiální verzi.",
         "verificationFailed": "Ověření jádra selhalo. Znovu jej nainstalujte; pokud chyba trvá, zkontrolujte protokoly aplikace.",
@@ -6983,7 +7386,14 @@
         "reasonGroupTimeout": "Skupina používá vlastní časový limit testu odezvy, který současné jádro nedokáže převést.",
         "listName": "Seznam proxy",
         "input_paste": "Import vložením",
-        "pasteHint": "Vložte předplatné, odkazy na uzly nebo údaje proxy; jeden záznam na řádek",
+        "chooseFile": "Vybrat soubor",
+        "partialProviders": "Některé zdroje uzlů se nenačetly. Použijte dostupné uzly nebo obnovte předplatné.",
+        "downloadVia": "Stáhnout předplatné přes",
+        "downloadSystem": "Nastavení systému",
+        "downloadDirect": "Přímo",
+        "downloadProxy": "Vlastní proxy",
+        "userAgent": "Identifikace klienta (User-Agent)",
+        "pasteHint": "Vložte adresu předplatného, konfiguraci Clash, odkazy na uzly nebo údaje proxy. Každou položku zadejte na samostatný řádek.",
         "inputType": "Typ obsahu",
         "autoDetect": "Rozpoznat",
         "detectedSubscription": "Rozpoznáno předplatné. Název se načte při importu a lze jej později změnit.",
@@ -7342,6 +7752,7 @@
       "firstResponseHint": "U nových streamovaných požadavků Responses se čas měří od zpracování těla požadavku bránou do první události odpovědi nadřazeného serveru. Zprávy keep-alive a oznámení o limitech se přeskakují.",
       "unavailable": "Diagnostika zatím není k dispozici. Obnovte později. Starší požadavky se nedoplňují.",
       "attempts": "Pokusy",
+      "accountQueueTimeout": "Vypršel čas čekání na volné místo v místní frontě účtu. Požadavek nebyl odeslán poskytovateli.",
       "noAttempts": "Historie pokusů nebyla zaznamenána.",
       "detailTruncated": "Část diagnostiky byla vynechána kvůli limitu velikosti.",
       "payloads": "Kopie požadavků",
@@ -7354,6 +7765,7 @@
       "latencyPair": "Celkem {{total}} · První {{first}}",
       "phases": {
         "selection": "Výběr účtu",
+        "preparation": "Místní příjem požadavku",
         "upstream_connect": "Připojení k serveru",
         "upstream_response": "Odpověď serveru",
         "stream_read": "Čtení proudu",
@@ -7434,17 +7846,23 @@
       "transfer": "Importovat / Exportovat",
       "title": "Konfigurace modelů",
       "description": "Exportuje uložené modely, výchozí model a ceny, aliasy a odkazy na směrování služby API. Soubor neobsahuje API Key, přihlašovací údaje účtů ani nastavení spouštění a zastavování služby.",
-      "importHint": "Import okamžitě uloží nastavení do aktuální instance a aktualizuje katalog modelů, pokud je zapnutý. Nastavení služby API je sdílené globálně. Nezapne správu modelů, nespustí bránu ani nepřevezme klienta. Výsledek importu nahradí neuložené úpravy modelů.",
-      "import": "Importovat",
-      "export": "Exportovat",
-      "file": "Vybrat JSON",
-      "jsonLabel": "Konfigurace JSON",
+      "importHint": "Modely se uloží do aktuální instance. Nastavení služby API je společné všem instancím. Import nahradí neuložené úpravy modelů.",
+      "behaviorHint": "Import aktualizuje katalog modelů, pokud je zapnutý. Nezapne správu modelů, nespustí bránu ani nepřevezme řízení klienta.",
+      "help": "Podrobnosti o importu",
+      "import": "Potvrdit import",
+      "export": "Exportovat nastavení",
+      "file": "Vybrat soubor",
+      "jsonLabel": "Import nastavení",
+      "placeholder": "Vložte konfiguraci ve formátu JSON nebo vyberte místní soubor",
       "strategy": "Konflikty",
       "keepExisting": "Ponechat stávající",
       "replace": "Nahradit shodné",
-      "strategyHint": "Ve výchozím stavu se stávající nastavení ponechá. Nahrazení aktualizuje pouze stejnojmenné položky uvedené v souboru a ostatní nesmaže.",
-      "preview": "Náhled",
-      "previewFirst": "Nejprve zkontrolujte náhled a opravte všechny chyby, pak potvrďte import.",
+      "strategyHint": "U stejných názvů ponechat místní nastavení.",
+      "replaceHint": "Přepsat jen stejnojmenné položky ze souboru. Ostatní se nezmění.",
+      "preview": "Zobrazit náhled",
+      "reviewTitle": "Náhled importu",
+      "editImport": "Zpět k úpravám",
+      "noChanges": "Žádné změny k importu.",
       "previewLoading": "Vytváření náhledu…",
       "importLoading": "Importování…",
       "exported": "Konfigurace byla exportována.",
@@ -7591,7 +8009,9 @@
       "legacyReasonQuota": "Nízká kvóta",
       "legacyReasonManual": "Ruční reset",
       "legacyReasonCheck": "Kontrola na pozadí"
-    }
+    },
+    "standaloneSwitchRequiresDesktop": "Pro použití nastavení instance tohoto účtu otevřete desktopovou aplikaci Cockpit Tools.",
+    "standaloneProfileMismatch": "Terminál a desktopová aplikace používají různé výchozí složky Codexu. Přepněte účet v požadované instanci."
   },
   "githubCopilot": {
     "title": "Správa účtů GitHub Copilot",
@@ -7642,14 +8062,6 @@
       "inject": "Přepnutí jedním kliknutím: Tento nástroj načte lokální šifrovací materiál VS Code (DPAPI/Keychain/Secret Service), dešifruje autentizační relaci ve state.vscdb, nahradí token GitHub Copilot a znovu ji zašifruje — vše lokálně na vašem zařízení.",
       "reason": "Rozsah oprávnění: čtení databáze ověření VS Code (state.vscdb) a volání systémového šifrování (Windows DPAPI / macOS Keychain / Linux Secret Service) pro dešifrování a zpětný zápis.",
       "storage": "Rozsah dat: místní import čte relace přihlášení GitHub ve VS Code a přepnutí účtu aktualizuje stejné záznamy; OAuth, import tokenu, ověření místního importu a obnovení kvót volají oficiální API GitHub s nezbytnými autentizačními poli. state.vscdb ani systémové klíče se neodesílají."
-    }
-  },
-  "runtime": {
-    "installedVersion": {
-      "loading": "Zjišťuji nainstalovanou verzi",
-      "missing": "Nebyla zjištěna nainstalovaná verze",
-      "detecting": "Zjišťuji",
-      "notFound": "Verze nenalezena"
     }
   },
   "dashboard": {
@@ -7708,7 +8120,12 @@
     "switchTo": "Přepnout na tento účet",
     "noRecommendation": "Žádné lepší doporučení",
     "noData": "Žádná data",
-    "viewAllAccounts": "Zobrazit všechny účty"
+    "viewAllAccounts": "Zobrazit všechny účty",
+    "serviceMembers": "Členové",
+    "readUnavailable": "Účty jsou dočasně nedostupné",
+    "readFailed": "Načtení {{names}} se nezdařilo. Stávající údaje zůstávají zobrazené.",
+    "readSlow": "Stále se načítá {{names}}. Zobrazené údaje nemusí být aktuální.",
+    "readWaiting": "Čeká se na načtení {{names}}"
   },
   "error": {
     "fileCorrupted": {
@@ -7722,6 +8139,11 @@
     }
   },
   "quickSettings": {
+    "sections": {
+      "refresh": "Obnovování",
+      "config": "Konfigurace",
+      "alert": "Upozornění"
+    },
     "codexWindow": {
       "orDivider": "Stačí splnit jednu podmínku"
     },
@@ -7830,8 +8252,8 @@
     },
     "kiroRefreshInterval": "Kvóta automatického obnovení",
     "cursor": {
-      "title": "Nastavení Cursor",
-      "appPath": "Cesta k Cursor"
+      "title": "Nastavení Grok Build",
+      "appPath": "Cesta k Grok Build"
     },
     "cursorRefreshInterval": "Automatická obnova kvóty",
     "grok": {
@@ -7864,7 +8286,7 @@
       "appPath": "Cesta Trae"
     },
     "codebuddyCn": {
-      "appPath": "Cesta CodeBuddy CN"
+      "appPath": "Cesta WorkBuddy Code CN"
     },
     "workbuddy": {
       "title": "Nastavení WorkBuddy",
@@ -8133,9 +8555,10 @@
     "injectToVSCode": "Přepněte na Kiro"
   },
   "cursor": {
-    "deviceBoundLogin": "Toto přihlášení používá klíč zařízení. Přihlaste se v oficiální aplikaci Cursor a používejte relaci tam.",
+    "deviceBoundLogin": "Toto přihlášení používá klíč zařízení. Přihlaste se v oficiální aplikaci Grok Build a používejte relaci tam.",
     "subscription": "Předplatné",
-    "injectToCursor": "Přepnout na Cursor",
+    "authId": "ID ověření · {{id}}",
+    "injectToCursor": "Přepnout na Grok Build",
     "quota": {
       "weeklyUsage": "Týdenní využití",
       "monthlyUsage": "Měsíční využití",
@@ -8148,21 +8571,21 @@
       "usedPercent": "Využito {{percent}} %",
       "details": "Podrobnosti využití",
       "sandUsage": "Využití Grok Bot",
-      "cursorModels": "Modely Cursor",
+      "cursorModels": "Modely Grok Build",
       "otherModels": "Ostatní modely",
       "onDemand": "Na vyžádání"
     },
-    "title": "Správa účtů Cursor",
+    "title": "Správa účtů Grok Build",
     "instances": {
       "unsupported": {
-        "descPlatform": "Více instancí Cursor je podporováno pouze na macOS, Windows a Linuxu."
+        "descPlatform": "Více instancí Grok Build je podporováno pouze na macOS, Windows a Linuxu."
       }
     },
     "empty": {
-      "description": "Klikněte na „Přidat účet“ a začněte spravovat své účty Cursor"
+      "description": "Klikněte na „Přidat účet“ a začněte spravovat své účty Grok Build"
     },
     "addModal": {
-      "title": "Přidat účet Cursor"
+      "title": "Přidat účet Grok Build"
     },
     "token": {
       "desc": "Vložte JWT, token relace prohlížeče nebo exportovaná data JSON z Cursoru.",
@@ -8173,17 +8596,17 @@
       "invalidBrowserToken": "Token relace prohlížeče je neplatný nebo jeho ID uživatele neodpovídá JWT."
     },
     "import": {
-      "localDesc": "Importujte data účtu z místního klienta Cursor nebo souboru JSON.",
-      "localClient": "Import z místního Cursor"
+      "localDesc": "Importujte data účtu z místního klienta Grok Build nebo souboru JSON.",
+      "localClient": "Import z místního Grok Build"
     },
     "flowNotice": {
-      "title": "Průvodce účtem Cursor (klikněte pro rozbalení/sbalení)",
-      "desc": "Spravujte účty Cursor importem z místní instalace Cursor nebo vložením tokenů JWT. Data jsou zpracovávána pouze lokálně.",
-      "reason": "Rozsah oprávnění: čtení místního úložiště autorizace Cursor pro import účtu a injekci tokenu.",
-      "storage": "Rozsah dat: čtou/aktualizují se pouze záznamy autorizačních relací Cursor; žádný klíč/token se neodesílá."
+      "title": "Průvodce účtem Grok Build (klikněte pro rozbalení/sbalení)",
+      "desc": "Spravujte účty Grok Build importem z místní instalace Grok Build nebo vložením tokenů JWT. Data jsou zpracovávána pouze lokálně.",
+      "reason": "Rozsah oprávnění: čtení místního úložiště autorizace Grok Build pro import účtu a injekci tokenu.",
+      "storage": "Rozsah dat: čtou/aktualizují se pouze záznamy autorizačních relací Grok Build; žádný klíč/token se neodesílá."
     },
     "oauth": {
-      "desc": "Klikněte na tlačítko níže a dokončete autorizaci Cursor v prohlížeči."
+      "desc": "Klikněte na tlačítko níže a dokončete autorizaci Grok Build v prohlížeči."
     },
     "filters": {
       "quotaFailed": "Dotaz kvóty selhal ({{count}})",
@@ -8763,16 +9186,7 @@
       "jsonOnlyPlaceholder": "Úplné Trae CN JSON..."
     },
     "checkin": {
-      "modalTitle": "Denní check-in",
-      "durationMs": "{{ms}} ms",
-      "durationSeconds": "{{seconds}} s",
-      "durationTitle": "Celková doba check-inu",
-      "logSuccess": "Úspěch ({{done}}/{{total}})",
-      "logPartial": "Částečný úspěch ({{done}}/{{total}})",
-      "logIncomplete": "Nedokončeno",
-      "detailSuccess": "Check-in proběhl",
-      "detailAlreadyClaimed": "Dnes již získáno",
-      "detailError": "Chyba check-inu"
+      "modalTitle": "Denní check-in"
     }
   },
   "codebuddyCli": {
@@ -8803,7 +9217,7 @@
       "cliCheckFailed": "Nepodařilo se ověřit dostupnost CodeBuddy CLI.",
       "accountMissing": "Uložený účet nebyl nalezen.",
       "accountUnreadable": "Uložený účet se nepodařilo načíst.",
-      "credentialMissing": "Účet nemá přístupový token. Znovu jej autorizujte v CodeBuddy nebo CodeBuddy CN.",
+      "credentialMissing": "Účet nemá přístupový token. Znovu jej autorizujte v CodeBuddy nebo WorkBuddy Code CN.",
       "workingDirInvalid": "Vyberte existující pracovní složku.",
       "nameRequired": "Zadejte název instance.",
       "instanceMissing": "Instance nebyla nalezena.",
@@ -8815,25 +9229,25 @@
     }
   },
   "codebuddyCn": {
-    "title": "Správa účtů CodeBuddy CN",
-    "noAccounts": "Žádné účty CodeBuddy CN",
-    "addAccount": "Přidat účet CodeBuddy CN",
-    "search": "Hledat účty CodeBuddy CN...",
-    "oauthDesc": "Klikněte na tlačítko níže a otevřete autorizační stránku CodeBuddy CN v prohlížeči.",
-    "tokenDesc": "Vložte přístupový token CodeBuddy CN:",
+    "title": "Správa účtů WorkBuddy Code CN",
+    "noAccounts": "Žádné účty WorkBuddy Code CN",
+    "addAccount": "Přidat účet WorkBuddy Code CN",
+    "search": "Hledat účty WorkBuddy Code CN...",
+    "oauthDesc": "Klikněte na tlačítko níže a otevřete autorizační stránku WorkBuddy Code CN v prohlížeči.",
+    "tokenDesc": "Vložte přístupový token WorkBuddy Code CN:",
     "flowNotice": {
-      "title": "Informace o správě účtů CodeBuddy CN (kliknutím rozbalíte/sbalíte)",
-      "desc": "Přepínání účtů vyžaduje čtení místního úložiště autentizace CodeBuddy CN a volání systémových služeb přihlašovacích údajů pro dešifrování/opětovné zašifrování. Data se zpracovávají pouze lokálně.",
-      "permission": "Rozsah oprávnění: čtení databáze autentizace CodeBuddy CN (state.vscdb), volání systémových schopností pro přihlašovací údaje (macOS Keychain / Windows DPAPI / Linux Secret Service) pro dešifrování/zápis zpět.",
+      "title": "Informace o správě účtů WorkBuddy Code CN (kliknutím rozbalíte/sbalíte)",
+      "desc": "Přepínání účtů vyžaduje čtení místního úložiště autentizace WorkBuddy Code CN a volání systémových služeb přihlašovacích údajů pro dešifrování/opětovné zašifrování. Data se zpracovávají pouze lokálně.",
+      "permission": "Rozsah oprávnění: čtení databáze autentizace WorkBuddy Code CN (state.vscdb), volání systémových schopností pro přihlašovací údaje (macOS Keychain / Windows DPAPI / Linux Secret Service) pro dešifrování/zápis zpět.",
       "network": "Při přihlášení, obnovení relace a kontrole kvóty se potřebné tokeny účtu odesílají na copilot.tencent.com nebo codebuddy.cn. Přihlášení pomocí QR kódu využívá také WeChat. Přihlašovací soubory a systémové klíče zůstávají v zařízení."
     },
     "import": {
-      "localDesc": "Importujte data účtu z místního klienta CodeBuddy CN nebo ze souboru JSON.",
-      "localClient": "Importovat z místního CodeBuddy CN"
+      "localDesc": "Importujte data účtu z místního klienta WorkBuddy Code CN nebo ze souboru JSON.",
+      "localClient": "Importovat z místního WorkBuddy Code CN"
     },
     "instances": {
       "unsupported": {
-        "descPlatform": "Více instancí CodeBuddy CN je podporováno pouze na macOS, Windows a Linuxu."
+        "descPlatform": "Více instancí WorkBuddy Code CN je podporováno pouze na macOS, Windows a Linuxu."
       }
     },
     "syncFailed": "Synchronizace selhala: {{error}}",
@@ -9098,6 +9512,14 @@
       "retained": "Testovací konverzace ponechána",
       "cleanupFailed": "Konverzaci se nepodařilo smazat. Můžete ji později odstranit ručně.",
       "protocolFailure": "Ověření protokolu není dokončeno. Zkuste to znovu nebo ověřte oprávnění účtu.",
+      "lastRunAt": "Naposledy testováno {{time}}",
+      "staleWarning": "Starý výsledek, doporučeno znovu otestovat",
+      "incomplete": "Nedokončeno",
+      "historyError": "Historie testů není dostupná. Aktuální výsledky lze stále zobrazit.",
+      "freeQuotaFailed": "Bezplatnou kvótu nelze načíst",
+      "freeQuotaRemain": "Zbývá {{percent}} % bezplatné kvóty",
+      "freeQuotaReset": ", obnoví se za {{duration}}",
+      "freeQuotaExhausted": "Bezplatná kvóta je dočasně vyčerpána",
       "open": "Testovat modely"
     },
     "probeNotice": {
@@ -9112,6 +9534,16 @@
     "nativeCodex": {
       "enterpriseUnsupported": "První verze zatím nedokáže spolehlivě navázat konkrétního firemního tenanta; podporuje pouze osobní zdroje WorkBuddy.",
       "sourceUnavailable": "Tento zdroj WorkBuddy není dostupný. Zkontrolujte přihlášení. Jiný účet se zkoušet nebude."
+    },
+    "sort": {
+      "activationFailed": "Nepodařilo se uložit nastavení vlastního řazení.",
+      "orderFailed": "Nepodařilo se uložit pořadí účtů."
+    },
+    "recovery": {
+      "conflicts": "WorkBuddy zachoval novější změny ({{count}}). Záznam o obnovení je v {{path}}.",
+      "failed": "Obnovení relace WorkBuddy selhalo. {{error}}",
+      "loginChanged": "Přihlášení k WorkBuddy se změnilo. Nejnovější stav zůstal zachován. Zkuste to znovu.",
+      "loginUnavailable": "Nelze načíst přihlašovací údaje WorkBuddy."
     }
   },
   "minimaxCode": {
@@ -9407,7 +9839,7 @@
     "selectPlatform": "Přepnout platformu",
     "currentAccount": "Aktuální",
     "recommendedAccount": "Doporučený účet",
-    "accountPreview": "Náhled účtu",
+    "accountPreview": "Náhled",
     "plan": "Tarif",
     "cycle": "Cyklus",
     "status": "Stav",
@@ -9437,6 +9869,7 @@
       "switchFailed": "Přepnutí selhalo: {{error}}",
       "stopInstanceBeforeSwitch": "Před přepnutím účtu zastavte instanci",
       "pinFailed": "Nepodařilo se změnit stav připnutí: {{error}}",
+      "saveCloseFailed": "Nastavení zavírání se nepodařilo uložit. {{error}}",
       "closeFailed": "Zavření se nezdařilo: {{error}}"
     },
     "hiddenNotification": {
@@ -9565,6 +9998,16 @@
     "exportFailed": "Export se nezdařil. Zkontrolujte umístění pro uložení a zkuste to znovu."
   },
   "logViewer": {
+    "compact": "Kompaktní zobrazení protokolu",
+    "moveHint": "Okno přesunete tažením záhlaví nebo šipkami. Velikost změníte klávesou Shift a šipkami.",
+    "follow": "Sledovat konec",
+    "pause": "Pozastavit sledování",
+    "latest": "Přejít na konec",
+    "lineLimit": "Řádky",
+    "openDirectory": "Otevřít složku protokolů",
+    "copyPath": "Kopírovat cestu k protokolu",
+    "copyLogs": "Kopírovat protokol",
+    "clearOutput": "Vyčistit zobrazení",
     "previewTruncated": "Zobrazuje se pouze poslední 1 MiB protokolu. Původní soubor se nezměnil.",
     "fileLabel": "Soubor logu",
     "levelLabel": "Úroveň",
@@ -9592,7 +10035,9 @@
     "invalidCode": "Neplatný klíč",
     "copyCode": "Kopírovat kód",
     "copied": "Zkopírováno",
-    "refreshIn": "{{time}} s"
+    "refreshIn": "{{time}} s",
+    "show": "Zobrazit vybraný účet a kód",
+    "hide": "Skrýt vybraný účet a kód"
   },
   "relay": {
     "pageTitle": "Exkluzivní relay",
@@ -9631,9 +10076,10 @@
       "limit": "Bez generování obrázků a videí",
       "custom": "Vlastní"
     },
-    "eyebrow": "Přepojení",
+    "partner": "Oficiální partner Cockpit",
     "title": "Relay APIKEY.FUN",
-    "description": "Oficiální partnerský relay Cockpit poskytuje stabilní, otevřený a cenově výhodný API přístup k velkým modelům. Podporuje hlavní modely jako Claude, ChatGPT, Grok, Gemini, Zhipu GLM, Kimi a DeepSeek a hodí se pro jednotnou konfiguraci v Codex, Gemini CLI, Claude Code a dalších vývojářských nástrojích. Registrací přes exkluzivní odkaz Cockpit můžete získat trvalou slevu až 5% na dobíjení.",
+    "description": "Jeden API klíč pro Claude, ChatGPT, Gemini a další",
+    "descriptionShort": "Přístup k více modelům",
     "register": "Exkluzivní odkaz",
     "docs": "Oficiální dokumentace",
     "viewNow": "Zobrazit",
@@ -9800,6 +10246,7 @@
     }
   },
   "grok": {
+    "cursorSession": "Přihlášení přes Cursor spravuje Grok CLI. V něm zkontrolujte využití nebo se přihlaste znovu.",
     "emptyBillingQuota": "Fakturace Grok nevrátila údaje o kvótě. Zkuste to později.",
     "search": "Hledat účty Grok CLI...",
     "flowNotice": {
@@ -9897,6 +10344,12 @@
     }
   },
   "claude": {
+    "loginIp": {
+      "check": "Zjistit výstupní IP",
+      "recheck": "Zkontrolovat znovu",
+      "scope": "Dotaz na claude.ai (Cloudflare) se odešle až po kliknutí, bez údajů o účtu, cookies a přihlašovacích údajů. Přihlášení může využít jinou výstupní IP.",
+      "failed": "Výstupní IP se nepodařilo zjistit. Zkuste to znovu nebo se rovnou přihlaste."
+    },
     "officialCliLogin": {
       "tab": "Přihlášení ke Claude Code",
       "description": "Oficiální CLI Claude Code otevře prohlížeč pro přihlášení. Poté zde ověřte stav přihlášení.",
@@ -10501,6 +10954,8 @@
       "function": "Nástroje funkcí",
       "custom": "Vlastní nástroje",
       "namespace": "Jmenné prostory",
+      "code_mode_only": "Hledání a režim kódu",
+      "responses_tool_search": "Responses · Hledání nástrojů",
       "tool_search_client": "Hledání klienta",
       "tool_search": "Hostované hledání",
       "web_search": "Hledání na webu",
@@ -10555,7 +11010,8 @@
       "empty": "Zvoleným filtrům neodpovídá žádné využití.",
       "page": "Strana {{page}} z {{total}}",
       "hourly": "Využití po hodinách",
-      "unknownTime": "Čas nezaznamenán"
+      "unknownTime": "Čas nezaznamenán",
+      "tab": "Po minutách"
     },
     "context": {
       "requestContext": "Kontext požadavku",
@@ -10619,6 +11075,8 @@
       "allAccounts": "Všechny účty"
     },
     "dataDir": {
+      "keepDeleted": "Uchovat spotřebu",
+      "clearDeleted": "Přestat ukládat a smazat statistiky odstraněných chatů?",
       "label": "Složka dat:",
       "customBadge": "Vlastní",
       "choose": "Změnit složku",
@@ -10630,7 +11088,8 @@
     "actions": {
       "refresh": "Obnovit",
       "rebuild": "Znovu prohledat",
-      "backToAccounts": "Zpět na účty"
+      "backToAccounts": "Zpět na účty",
+      "settings": "Nastavení dat"
     },
     "rebuildConfirm": {
       "title": "Úplné nové prohledání",
@@ -10688,7 +11147,7 @@
     "empty": {
       "title": "Pro aktuální filtry nebyla nalezena žádná spotřeba tokenů",
       "desc": "Zkuste přepnout období na „Celá historie“ nebo klikněte na Obnovit po použití Antigravity.",
-      "dirMissing": "Složka dat Antigravity nebyla nalezena. Zkontrolujte prosím cestu výše.",
+      "dirMissing": "Složka dat Antigravity nebyla nalezena. Zkontrolujte cestu.",
       "noRows": "Žádná odpovídající data"
     },
     "errors": {
@@ -10803,7 +11262,7 @@
         "windowDrop": "Pokles v okně"
       },
       "smart": {
-        "subtitle": "Automaticky odhaduje týdenní hodnotu API a tokeny Gemini 4 Neon pro Pro / Ultra bez ručního výběru cyklů.",
+        "subtitle": "{{range}} · Podle úbytku kvóty a místní spotřeby odhaduje cenu API a počet tokenů Gemini 4 Neon odpovídající týdenní kvótě účtu Pro nebo Ultra.",
         "tierCardTitle": "Týdenní ekvivalent {{tier}}",
         "accountCountShort": "{{count}} účtů",
         "carpoolBadge": "Sdílený pool",
@@ -10816,7 +11275,7 @@
         "neonWeeklyTokens": "Tokeny Gemini 4 Neon (100 % týdně)",
         "neonH5Inline": "5 hod. {{h5}} · {{rate}}/1M",
         "neonRateOnly": "Vážená cena {{rate}}/1M",
-        "cacheBasis": "Cache {{pct}} % · Kalibrováno za {{days}} dní",
+        "cacheBasis": "{{range}} · Úspěšnost mezipaměti {{pct}} %",
         "remainingNeon": "Odhadovaný zbytek: {{tokens}} Neon",
         "carpoolSectionTitle": "Sdílený Ultra pool · Spotřeba tohoto zařízení",
         "carpoolSectionHint": "Odděluje lokální spotřebu tohoto počítače od celkové spotřeby rodinné skupiny",
@@ -10843,22 +11302,29 @@
       }
     },
     "forecast": {
-      "title": "Prognóza kvóty Antigravity",
+      "title": "Kvóta na příštích 14 dní",
       "basis": "Účty Pro · ekvivalent tokenů Gemini 4 Hydrogen",
       "assumptions": "Odhad vychází z využití Gemini, které lze přiřadit k účtům, za posledních 14 celých dnů v místním čase. Počítá s rovnoměrnou spotřebou a u každého období kvóty zohledňuje pouze příští nahlášený reset.",
+      "method": "Způsob odhadu",
+      "knownCoverage": "Pokrytí známou kvótou",
       "demand": "Odhadovaná spotřeba",
       "covered": "Odhad pokryté spotřeby",
       "statusCovered": "Známá kvóta stačí k pokrytí",
       "statusUnknown": "Budoucí kvóta není známá",
       "statusGap": "Odhadovaný nedostatek",
       "todaySlots": "Dnes podle časových úseků",
-      "needHistory": "K odhadu spotřeby a jejího pokrytí je potřeba více údajů o využití přiřaditelném účtům Pro a pozorované změny v obou obdobích kvóty.",
-      "needQuota": "Aktuální hodnoty pětihodinové a týdenní kvóty účtů Pro nejsou dostupné.",
+      "needHistory": "Za posledních 14 dní chybí dostatek údajů o využití Gemini nebo změnách kvót účtů Pro. Po použití Gemini obnovte kvóty v přehledu účtů.",
+      "needQuota": "Žádný účet Pro nemá aktuální údaje o pětihodinové i týdenní kvótě.",
       "failed": "Data pro prognózu kvóty se nepodařilo načíst.",
       "splits": "Odhadovaný podíl jednotlivých účtů",
       "resets": "Nahlášené resety",
       "missingAccounts": "U některých účtů se nepodařilo potvrdit období kvóty.",
-      "shortReset": "Reset pětihodinové kvóty"
+      "shortReset": "Reset pětihodinové kvóty",
+      "tab": "Prognóza kvóty",
+      "unavailable": "Pokrytí zatím nelze odhadnout",
+      "todayDemand": "Spotřeba do konce dne",
+      "dailyDemand": "Odhad denní spotřeby",
+      "weeklyReset": "Obnova týdenní kvóty"
     }
   },
   "t3code": {
@@ -11168,10 +11634,30 @@
     }
   },
   "antigravity": {
+    "apiService": {
+      "entry": "Služba API",
+      "title": "Služba API pro Antigravity",
+      "description": "Použijte sdílenou nativní bránu a samostatný klíč. Funguje jen s modely Antigravity ACP na tomto počítači. Použijte klienta s podporou OpenAI Responses.",
+      "gatewayRequired": "Nejprve spusťte sdílenou nativní službu API. Tento dialog bránu nespouští ani nemění její nastavení.",
+      "localhostRequired": "Klíč nelze použít, pokud sdílená brána povoluje přístup z místní sítě.",
+      "noModels": "Nejsou dostupné žádné modely Antigravity. Přidejte do sdílené brány účet Antigravity ACP a obnovte jeho modely.",
+      "exampleModel": "Příklad modelu:",
+      "copyUrl": "Kopírovat základní adresu URL",
+      "copyKey": "Kopírovat klíč Antigravity",
+      "copied": "Zkopírováno.",
+      "copyFailed": "Kopírování do schránky se nezdařilo.",
+      "failed": "Nastavení služby Antigravity API nelze načíst nebo změnit.",
+      "openGateway": "Otevřít sdílenou bránu",
+      "retry": "Zkusit znovu",
+      "create": "Vytvořit klíč Antigravity",
+      "revoke": "Zneplatnit klíč",
+      "confirmRevoke": "Potvrdit zneplatnění",
+      "revokeNotice": "Nové požadavky s tímto klíčem budou odmítnuty. Ostatní klíče brány se nezmění."
+    },
     "ssh": {
-      "description": "Při změně účtu Antigravity synchronizovat účet na vybrané připojené hostitele SSH.",
+      "description": "Změnu účtu synchronizovat jen s vybranými připojenými hostiteli Linux x64.",
       "configured": "Nastavení hostitelé: {{count}}",
-      "modalHint": "Vyberte hostitele SSH, kteří se mají synchronizovat při změně účtu Antigravity.",
+      "modalHint": "Vyberte hostitele Linux x64 s aplikací Antigravity. Ve VS Code Remote-SSH se přihlaste zvlášť ve vzdáleném okně.",
       "hosts": "Hostitelé SSH",
       "selected": "Vybráno: {{count}}",
       "noHosts": "Nebyli nalezeni připojení hostitelé SSH Antigravity.",
@@ -11263,7 +11749,7 @@
       "rpcConnected": "RPC aktivní",
       "noPlatformsAvailable": "Žádné odpovídající platformy ani propojené účty",
       "sharedCodebuddySlot": "Sdílený slot CodeBuddy",
-      "sharedCodebuddySlotDesc": "Orca sdílí jeden slot codebuddy pro CodeBuddy i CodeBuddy CN; aktivace jednoho přepne výchozí účet.",
+      "sharedCodebuddySlotDesc": "Orca sdílí jeden slot codebuddy pro CodeBuddy i WorkBuddy Code CN; aktivace jednoho přepne výchozí účet.",
       "activeTag": "Aktivní",
       "useInOrca": "Použít v Orca",
       "removeConfirmDesc": "Odebrat {{name}} ze seznamu Orca? Původní účet v Cockpitu zůstane zachován."
@@ -11369,6 +11855,8 @@
       "sync": "Synchronizovat",
       "warningsTitle": "Upozornění",
       "resetFilters": "Obnovit filtry",
+      "emptyMcp": "Zatím žádné servery MCP",
+      "emptySkills": "Zatím žádné dovednosti",
       "noMatchingTitle": "Žádné shody"
     },
     "mcp": {
@@ -11440,6 +11928,8 @@
       "unconfigured": "Nenastaveno",
       "installed": "Nainstalováno",
       "install": "Instalovat",
+      "installedFirst": "Nejdřív instalované",
+      "mostPlatforms": "Nejvíc platforem",
       "addSkill": "Přidat dovednost",
       "addEnable": "Přidat a povolit",
       "enableTo": "Povolit v…",
@@ -11465,7 +11955,8 @@
       "onlineHint": "Dotaz se odešle na skills.sh. Procházení a import veřejných repozitářů využívá GitHub.",
       "pauseNote": "Při vypnutí Cockpit uloží místní kopii a odstraní položku z klienta. Zapnutím ji obnoví.",
       "libraryNote": "Nastavení i přihlašovací údaje se uloží místně. Na vybraných platformách se služby přidají nebo povolí se zachováním stávajícího nastavení.",
-      "syncNote": "Synchronizace zapíše příkazy, argumenty a přihlašovací údaje z proměnných prostředí nebo hlaviček. Může být nutné restartovat klienta."
+      "syncNote": "Synchronizace zapíše příkazy, argumenty a přihlašovací údaje z proměnných prostředí nebo hlaviček. Může být nutné restartovat klienta.",
+      "diffFilter": "Rozdíly"
     }
   },
   "accountGuide": {
@@ -11552,11 +12043,15 @@
     "modalSubtitle": "Spravujte izolovaná vzdálená SSH prostředí pro nezávislé přepínání Codex, Claude Code a Antigravity.",
     "savedServers": "Nastavené SSH servery",
     "newServer": "Nový",
+    "statusSaveFailed": "Operace dokončena. Místní stav nelze uložit. {{error}}",
+    "modeConfigShort": "Přezdívka SSH",
+    "deleteServer": "Odebrat místní nastavení připojení pro „{{name}}“?",
     "emptyList": "Zatím nejsou nastaveny žádné SSH servery. Vyplňte formulář nebo načtěte z ~/.ssh/config.",
     "currentlyActive": "Aktivní",
     "enterEnv": "Vstoupit",
     "testing": "Testuji...",
     "testConn": "Otestovat",
+    "windowsShell": "Připojeno k {{system}}. Antigravity neumí ve Windows synchronizovat přihlášení VS Code Remote-SSH. Přihlaste se přímo ve vzdáleném rozšíření.",
     "connectionOk": "Připojeno",
     "saved": "SSH server uložen",
     "deleted": "SSH server odstraněn",
@@ -11579,6 +12074,7 @@
     "fieldKeyPath": "Cesta k soukromému klíči",
     "fieldCodexHome": "Vzdálená složka Codex",
     "fieldClaudeHome": "Vzdálená složka Claude Code",
-    "fieldAntigravityHome": "Vzdálená složka Antigravity"
+    "fieldAntigravityHome": "Vzdálená složka Antigravity",
+    "targetChanged": "Cílové prostředí se změnilo. Vyberte účet znovu v aktuálním prostředí."
   }
 }

@@ -56,16 +56,22 @@ function requestRecovery(accountId: string, kind: RecoveryRequest['kind'], error
 export async function withAntigravityRecovery<T>(
   accountId: string | null | undefined,
   action: () => Promise<T>,
-  active: () => boolean = () => true,
+  active: (kind: RecoveryRequest['kind']) => boolean = () => true,
 ): Promise<T> {
   try {
     return await action();
   } catch (error) {
     const kind = recoveryKind(error);
-    if (!accountId || !kind || !active()) throw error;
-    if (!await requestRecovery(accountId, kind, error) || !active()) {
+    if (!accountId || !kind || !active(kind)) throw error;
+    if (!await requestRecovery(accountId, kind, error) || !active(kind)) {
       throw new AntigravityRecoveryCancelled(String(error));
     }
     return action();
   }
+}
+
+// A single failed quota read is reported inline. Keep the normal recovery
+// actions for missing CLI, expired credentials and explicit account restrictions.
+export function withQuotaRecovery<T>(id: string, refresh: () => Promise<T>) {
+  return withAntigravityRecovery(id, refresh, kind => kind !== 'retry');
 }

@@ -20,7 +20,7 @@
   flex: 0 0 auto;
 }
 
-:is(.responsive-disclosure, .account-toolbar-more) > .responsive-disclosure-panel {
+.responsive-disclosure > .responsive-disclosure-panel {
   position: absolute;
   inset-block-start: calc(100% + 6px);
   inset-inline-end: 0;
@@ -216,6 +216,46 @@
   container: settings-navigation / inline-size;
 }
 
+/* Long titles and tabs take separate rows only when they cannot fit together. */
+@media (max-width: 1180px) {
+  .page-tabs-row.settings-page-tabs-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+}
+
+.settings-page-tabs-row .page-tabs-label {
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: normal;
+}
+
+.settings-page-tabs-row .page-tabs.filter-tabs {
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-sm);
+}
+
+.settings-page-tabs-row .page-tabs.filter-tabs .filter-tab {
+  transform: none;
+}
+
+@container settings-navigation (max-width: 900px) {
+  .settings-page-tabs-row .page-tabs.filter-tabs {
+    padding: 4px;
+    gap: 4px;
+    border-radius: var(--radius-md);
+  }
+
+  .settings-page-tabs-row .page-tabs.filter-tabs .filter-tab {
+    height: 36px;
+    padding-inline: 10px;
+    border-radius: var(--radius-sm);
+    letter-spacing: normal;
+  }
+}
+
 .responsive-settings-navigation-select { display: none; }
 
 @container settings-navigation (max-width: 560px) {
@@ -263,7 +303,7 @@
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-card);
+  background: var(--bg-surface);
   box-shadow: var(--shadow-lg);
 }
 

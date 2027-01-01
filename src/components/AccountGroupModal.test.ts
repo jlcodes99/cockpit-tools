@@ -38,7 +38,8 @@ async function mountGroupDialog(mode: 'manage' | 'add' = 'manage') {
   const t = (key: string) => key;
   const h = loadHookModule(new URL('./AccountGroupModal.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t }) },
-    '../hooks/useEscClose': { useEscClose() {} },
+    '../hooks/useEscClose': { useEscCloseTopmost() {} },
+    '../hooks/useModalFocusTrap': { useModalFocusTrap() {} },
     './SingleSelectDropdown': { SingleSelectDropdown: () => null },
     '../services/platformGroupService': {
       normalizePlatform: (platform: string) => platform,

@@ -73,6 +73,8 @@ pub struct UserConfig {
     /// 网页查询服务是否启用
     #[serde(default = "default_report_enabled")]
     pub report_enabled: bool,
+    #[serde(default)]
+    pub report_allow_lan: bool,
     /// 网页查询服务首选端口
     #[serde(default = "default_report_port")]
     pub report_port: u16,
@@ -112,6 +114,9 @@ pub struct UserConfig {
     /// OAuth 套餐范围；旧配置默认全部，显式空数组关闭套餐额度轮询。
     #[serde(default = "default_codex_auto_refresh_plan_types")]
     pub codex_auto_refresh_plan_types: Vec<String>,
+    /// 是否每小时自动刷新 Codex 订阅状态（关闭后仅保留手动刷新）
+    #[serde(default = "default_codex_subscription_refresh_enabled")]
+    pub codex_subscription_refresh_enabled: bool,
     /// Codex 切号时是否同步覆盖 WSL 配置 (Windows Only)
     #[serde(default = "default_codex_sync_wsl")]
     pub codex_sync_wsl: bool,
@@ -506,7 +511,7 @@ fn default_report_port() -> u16 {
     DEFAULT_REPORT_PORT
 }
 fn default_report_token() -> String {
-    "change-this-token".to_string()
+    uuid::Uuid::new_v4().simple().to_string()
 }
 fn default_global_proxy_enabled() -> bool {
     false
@@ -541,6 +546,9 @@ fn default_codex_auto_refresh() -> i32 {
 fn default_codex_auto_refresh_plan_types() -> Vec<String> {
     ["free", "go", "plus", "pro", "team", "business", "enterprise", "edu_k12", "unknown"]
         .into_iter().map(str::to_string).collect()
+}
+fn default_codex_subscription_refresh_enabled() -> bool {
+    true
 }
 fn default_codex_sync_wsl() -> bool {
     false
@@ -844,6 +852,7 @@ impl Default for UserConfig {
             ws_enabled: true,
             ws_port: DEFAULT_WS_PORT,
             report_enabled: default_report_enabled(),
+            report_allow_lan: false,
             report_port: default_report_port(),
             report_token: default_report_token(),
             global_proxy_enabled: default_global_proxy_enabled(),
@@ -857,6 +866,7 @@ impl Default for UserConfig {
             auto_refresh_minutes: default_auto_refresh(),
             codex_auto_refresh_minutes: default_codex_auto_refresh(),
             codex_auto_refresh_plan_types: default_codex_auto_refresh_plan_types(),
+            codex_subscription_refresh_enabled: default_codex_subscription_refresh_enabled(),
             codex_sync_wsl: default_codex_sync_wsl(),
             codex_app_ui_injection_enabled: default_codex_app_ui_injection_enabled(),
             codex_wsl_config_dir: default_codex_wsl_config_dir(),
@@ -1196,6 +1206,13 @@ pub fn load_user_config() -> Result<UserConfig, String> {
             obj.insert(
                 "cursor_auto_refresh_minutes".to_string(),
                 json!(inherited_refresh),
+            );
+        }
+
+        if !obj.contains_key("codex_subscription_refresh_enabled") {
+            obj.insert(
+                "codex_subscription_refresh_enabled".to_string(),
+                json!(default_codex_subscription_refresh_enabled()),
             );
         }
 

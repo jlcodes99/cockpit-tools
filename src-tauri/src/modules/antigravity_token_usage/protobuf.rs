@@ -56,6 +56,7 @@ pub struct ParsedGenMetadataProto {
     pub model_enum_numeric: Option<u64>,
     pub model_enum_placeholder: Option<String>,
     pub response_model: Option<String>,
+    pub friendly_model: Option<String>,
     pub usage: Option<ParsedUsageProto>,
     pub time_to_first_token: Option<Duration>,
     pub streaming_duration: Option<Duration>,
@@ -114,6 +115,7 @@ pub struct SlimGenMetadataProto {
     pub model_enum_numeric: Option<u64>,
     pub model_enum_placeholder: Option<String>,
     pub response_model: Option<String>,
+    pub friendly_model: Option<String>,
     pub usage: Option<SlimUsageProto>,
 }
 
@@ -555,6 +557,7 @@ pub fn parse_gen_metadata_proto(buf: &[u8]) -> ParsedGenMetadataProto {
     let mut model_enum_numeric: Option<u64> = None;
     let mut model_enum_placeholder: Option<String> = None;
     let mut response_model: Option<String> = None;
+    let mut friendly_model = None;
     let mut usage: Option<ParsedUsageProto> = None;
     let mut time_to_first_token = None;
     let mut streaming_duration = None;
@@ -604,6 +607,10 @@ pub fn parse_gen_metadata_proto(buf: &[u8]) -> ParsedGenMetadataProto {
                                 }
                             }
                         }
+                        (21, ProtoWireValue::Bytes(name)) => {
+                            friendly_model = std::str::from_utf8(name).ok()
+                                .map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                        }
                         (20, ProtoWireValue::Bytes(kv_buf)) => {
                             let mut key: Option<&str> = None;
                             let mut val: Option<&str> = None;
@@ -637,6 +644,7 @@ pub fn parse_gen_metadata_proto(buf: &[u8]) -> ParsedGenMetadataProto {
         model_enum_numeric,
         model_enum_placeholder,
         response_model,
+        friendly_model,
         usage,
         time_to_first_token,
         streaming_duration,
@@ -768,6 +776,7 @@ pub fn parse_gen_metadata_slim(buf: &[u8], need_usage: bool) -> SlimGenMetadataP
     let mut model_enum_numeric: Option<u64> = None;
     let mut model_enum_placeholder: Option<String> = None;
     let mut response_model: Option<String> = None;
+    let mut friendly_model = None;
     let mut usage: Option<SlimUsageProto> = None;
 
     visit_proto_fields(buf, |field_number, value| match (field_number, value) {
@@ -810,6 +819,10 @@ pub fn parse_gen_metadata_slim(buf: &[u8], need_usage: bool) -> SlimGenMetadataP
                         }
                     }
                 }
+                (21, ProtoWireValue::Bytes(name)) => {
+                    friendly_model = std::str::from_utf8(name).ok()
+                        .map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                }
                 (20, ProtoWireValue::Bytes(kv_buf)) => {
                     let mut key: Option<&str> = None;
                     let mut val: Option<&str> = None;
@@ -835,6 +848,7 @@ pub fn parse_gen_metadata_slim(buf: &[u8], need_usage: bool) -> SlimGenMetadataP
         model_enum_numeric,
         model_enum_placeholder,
         response_model,
+        friendly_model,
         usage,
     }
 }

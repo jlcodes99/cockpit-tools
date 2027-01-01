@@ -38,6 +38,16 @@ fn main() {
     let target = std::env::var("TARGET").expect("TARGET is required");
     if target.ends_with("-windows-msvc") {
         println!("cargo:rustc-link-arg-bin=cockpit-tools=/STACK:8388608");
+        // tauri_build only links its Win32 resource.lib (including the
+        // Common-Controls v6 manifest) into bin targets via rustc-link-arg-bins.
+        // Embed Common-Controls v6 for `--lib` test executables (fixing
+        // 0xc0000139 on Windows), and cancel /MANIFEST:EMBED for bins so they
+        // keep tauri_build's resource.lib manifest without CVT1100 conflict.
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!(
+            "cargo:rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+        );
+        println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
     }
     build_frontend::verify_production_frontend(&target);
     println!("cargo:rustc-env=COCKPIT_RUST_TARGET={target}");

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { syncAgyPowertoolsAccounts } from '../../services/accountService';
+import { Switch } from '../../components/ui/Switch';
 
 export function AntigravityPowertoolsSyncControl({
   autoSync,
@@ -86,16 +87,11 @@ export function AntigravityPowertoolsSyncControl({
           <RefreshCw size={14} aria-hidden="true" />
           <span>{syncNowLabel}</span>
         </button>
-        <label className="switch">
-          <input
-            type="checkbox"
-            role="switch"
-            aria-label={title}
-            checked={autoSync}
-            onChange={(event) => onToggleAutoSync(event.currentTarget.checked)}
-          />
-          <span className="slider" />
-        </label>
+        <Switch
+          aria-label={title}
+          checked={autoSync}
+          onChange={(event) => onToggleAutoSync(event.currentTarget.checked)}
+        />
       </div>
     </div>
   );

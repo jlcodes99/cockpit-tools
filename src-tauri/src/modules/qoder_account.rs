@@ -1528,21 +1528,19 @@ pub fn import_from_json(json_content: &str) -> Result<Vec<QoderAccount>, String>
     Ok(imported)
 }
 
-pub fn export_accounts(account_ids: &[String]) -> Result<String, String> {
-    let accounts = list_accounts();
-    let selected: Vec<QoderAccount> = if account_ids.is_empty() {
-        accounts
-    } else {
-        let target: HashSet<String> = account_ids
-            .iter()
-            .map(|id| id.trim().to_string())
-            .filter(|id| !id.is_empty())
-            .collect();
-        accounts
+pub fn export_accounts(
+    account_ids: &[String],
+) -> Result<crate::modules::account_export::Report, String> {
+    let ids: Vec<_> = account_ids.iter().map(|id| id.trim().to_owned()).collect();
+    let (requested, mut rows) = crate::modules::account_export::selection(
+        &ids,
+        load_account_index_checked()?
+            .accounts
             .into_iter()
-            .filter(|item| target.contains(&item.id))
-            .collect()
-    };
-
-    serde_json::to_string_pretty(&selected).map_err(|e| format!("序列化导出 JSON 失败: {}", e))
+            .map(|row| row.id),
+        load_account,
+        |row| &row.id,
+    );
+    rows.sort_by_key(|row| std::cmp::Reverse(row.last_used));
+    crate::modules::account_export::indexed(&requested, rows, |row| &row.id)
 }

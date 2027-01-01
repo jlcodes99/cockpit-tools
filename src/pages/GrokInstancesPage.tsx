@@ -1,7 +1,7 @@
+import { DialogFrame } from '../components/DialogFrame';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
-  ChevronLeft,
   CircleCheck,
   CircleX,
   Copy,
@@ -9,7 +9,6 @@ import {
   Play,
   RefreshCw,
   Terminal,
-  X,
 } from 'lucide-react';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +16,6 @@ import { PlatformInstancesContent } from '../components/platform/PlatformInstanc
 import { DosageNotifyQuotaPreview } from '../components/platform/DosageNotifyQuotaPreview';
 import { ModalErrorMessage } from '../components/ModalErrorMessage';
 import { SingleSelectDropdown } from '../components/SingleSelectDropdown';
-import { useEscClose } from '../hooks/useEscClose';
 import { useLaunchTerminalOptions } from '../hooks/useLaunchTerminalOptions';
 import { usePlatformRuntimeSupport } from '../hooks/usePlatformRuntimeSupport';
 import * as grokInstanceService from '../services/grokInstanceService';
@@ -118,17 +116,6 @@ export function GrokInstancesContent({
   const [retryInstanceId, setRetryInstanceId] = useState<string | null>(null);
   const { terminalOptions, selectedTerminal, setSelectedTerminal } =
     useLaunchTerminalOptions();
-
-  useEscClose(!!launchModal, () => setLaunchModal(null));
-  useEscClose(cliModalOpen, () => {
-    setCliModalOpen(false);
-    setCliError(null);
-    setCliActionError(null);
-    setInstallCommandCopied(false);
-    setInstallExecuting(false);
-    setInstallOpened(false);
-    setRetryInstanceId(null);
-  });
 
   const applyCliStatus = useCallback((status: GrokCliStatus) => {
     setCliStatus(status);
@@ -755,7 +742,7 @@ export function GrokInstancesContent({
           t('instances.messages.launchPrepared', '启动命令已准备')
         }
         toolbarExtraActions={
-          <button
+          <button data-quick="cli"
             type="button"
             className={`btn btn-secondary grok-cli-status-button${
               cliStatus?.available ? ' is-ready' : ' is-missing'
@@ -779,28 +766,9 @@ export function GrokInstancesContent({
 
       {cliModalOpen && (
         <div className="modal-overlay">
-          <div
-            className="modal grok-cli-settings-modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={closeCliModal}
-                title={t('common.back', '返回')}
-                aria-label={t('common.back', '返回')}
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <h2>{t('quickSettings.grok.title', 'Grok CLI 设置')}</h2>
-              <button
-                className="modal-close"
-                onClick={closeCliModal}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
+          <DialogFrame className="modal grok-cli-settings-modal"
+            title={t('quickSettings.grok.title', 'Grok CLI 设置')}
+            onClose={closeCliModal}>
             <div className="modal-body">
               <div
                 className={`grok-cli-runtime-status${
@@ -868,34 +836,15 @@ export function GrokInstancesContent({
                     : t('common.save', '保存')}
               </button>
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
 
       {launchModal && (
         <div className="modal-overlay">
-          <div
-            className="modal modal-lg grok-launch-modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <button
-                className="btn btn-secondary icon-only"
-                onClick={() => setLaunchModal(null)}
-                title={t('common.back', '返回')}
-                aria-label={t('common.back', '返回')}
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <h2>{t('grok.instances.launchDialogTitle', '启动实例')}</h2>
-              <button
-                className="modal-close"
-                onClick={() => setLaunchModal(null)}
-                aria-label={t('common.close', '关闭')}
-              >
-                <X />
-              </button>
-            </div>
+          <DialogFrame className="modal modal-lg grok-launch-modal"
+            title={t('grok.instances.launchDialogTitle', '启动实例')}
+            onClose={() => setLaunchModal(null)}>
             <div className="modal-body">
               <div className="add-status success">
                 <Check size={16} />
@@ -1034,7 +983,7 @@ export function GrokInstancesContent({
                   : t('grok.instances.runInTerminal', '终端执行')}
               </button>
             </div>
-          </div>
+          </DialogFrame>
         </div>
       )}
     </>

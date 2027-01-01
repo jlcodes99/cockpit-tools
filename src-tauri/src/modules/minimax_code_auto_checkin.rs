@@ -456,6 +456,10 @@ pub async fn run_minimax_code_auto_checkin_cycle_if_needed(
     let mut retry_needed = false;
     let mut details = Vec::new();
     let mut did_checkin_any = false;
+    // Server-confirmed checked-in statuses in the shared dialog shape,
+    // broadcast so an open check-in dialog does not keep showing the
+    // pre-cycle state (cf. Trae, #4030).
+    let mut confirmed_statuses: HashMap<String, serde_json::Value> = HashMap::new();
     let mut new_schedules = config.account_schedules.clone().unwrap_or_default();
     let target_account_count = target_accounts.len();
 
@@ -499,6 +503,15 @@ pub async fn run_minimax_code_auto_checkin_cycle_if_needed(
         ).await {
             Ok(status) if status.today_checked_in => {
                 already_checked_count += 1;
+                confirmed_statuses.insert(
+                    account.id.clone(),
+                    serde_json::json!({
+                        "today_checked_in": true,
+                        "active": status.active,
+                        "streak_days": status.streak_days,
+                        "daily_credit": status.points,
+                    }),
+                );
                 details.push(MinimaxCodeAutoCheckinAccountDetail {
                     account_id: account.id.clone(),
                     email: email_display,
@@ -526,6 +539,16 @@ pub async fn run_minimax_code_auto_checkin_cycle_if_needed(
             }
             Ok(_) => match minimax_code_api::checkin_account(&account.id).await {
                 Ok(res) if res.success => {
+                    confirmed_statuses.insert(
+                        account.id.clone(),
+                        serde_json::json!({
+                            "today_checked_in": true,
+                            "active": true,
+                            "streak_days": res.streak_days.unwrap_or(0),
+                            "daily_credit": res.credit.unwrap_or(0),
+                            "today_credit": res.credit,
+                        }),
+                    );
                     if res.already_claimed {
                         already_checked_count += 1;
                     } else {
@@ -562,6 +585,15 @@ pub async fn run_minimax_code_auto_checkin_cycle_if_needed(
                     ).await {
                         Ok(latest_status) if latest_status.today_checked_in => {
                             already_checked_count += 1;
+                            confirmed_statuses.insert(
+                                account.id.clone(),
+                                serde_json::json!({
+                                    "today_checked_in": true,
+                                    "active": latest_status.active,
+                                    "streak_days": latest_status.streak_days,
+                                    "daily_credit": latest_status.points,
+                                }),
+                            );
                             details.push(MinimaxCodeAutoCheckinAccountDetail {
                                 account_id: account.id.clone(),
                                 email: email_display,
@@ -631,6 +663,12 @@ pub async fn run_minimax_code_auto_checkin_cycle_if_needed(
         }
     }
 
+    if !confirmed_statuses.is_empty() {
+        let _ = app.emit(
+            "minimax-code-auto-checkin-status-changed",
+            confirmed_statuses,
+        );
+    }
     save_schedules(config.account_schedules, Some(new_schedules)).await?;
 
     let duration_ms = start_instant.elapsed().as_millis() as u64;

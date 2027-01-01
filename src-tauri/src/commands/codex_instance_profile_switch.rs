@@ -118,7 +118,7 @@ pub async fn codex_switch_instance_account(
             modules::codex_instance::update_instance_pid(&instance_id, None)?;
         }
     }
-    if let Some(speed) = app_speed {
+    if let Some(speed) = app_speed.filter(|_| !modules::codex_config_format::client_initializes_config(profile)) {
         modules::codex_speed::write_app_speed_for_dir(profile, speed)?;
     }
     let gateway_account_id = modules::codex_instance::parse_provider_gateway_bind_account_id(&binding);

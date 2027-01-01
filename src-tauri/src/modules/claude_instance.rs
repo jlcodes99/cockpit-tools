@@ -929,26 +929,21 @@ fn refreshed_windows_store_claude_path(
 
 #[cfg(target_os = "windows")]
 fn query_windows_store_install_locations(package_name: &str) -> Vec<PathBuf> {
-    use std::os::windows::process::CommandExt;
-
     // `package_name` was validated by `split_windows_store_package_dir`
     // (ASCII alphanumerics, '.' and '-'), so it is safe inside the quotes.
     let script = format!(
         "Get-AppxPackage -Name '{}' | ForEach-Object {{ $_.InstallLocation }}",
         package_name
     );
-    let mut command = Command::new("powershell.exe");
-    command
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
+    let mut command = modules::process_timeout::build_powershell_command(
+        "powershell.exe",
+        &[
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
             &script,
-        ])
-        .creation_flags(0x08000000)
-        .stdin(Stdio::null());
+        ],
+    );
     let Ok(output) =
         modules::process_timeout::output_with_timeout(&mut command, WINDOWS_CLAUDE_PROBE_TIMEOUT)
     else {
@@ -1255,20 +1250,15 @@ pub(super) fn scan_windows_start_apps_for_claude(
     seen: &mut HashSet<String>,
     timeout: std::time::Duration,
 ) {
-    use std::os::windows::process::CommandExt;
-
-    let mut command = Command::new("powershell.exe");
-    command
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
+    let mut command = modules::process_timeout::build_powershell_command(
+        "powershell.exe",
+        &[
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
             "Get-StartApps | Where-Object { $_.Name -like '*Claude*' -or $_.AppID -like 'Claude_*' } | ForEach-Object { \"$($_.Name)`t$($_.AppID)\" }",
-        ])
-        .creation_flags(0x08000000)
-        .stdin(Stdio::null());
+        ],
+    );
     let output = modules::process_timeout::output_with_timeout(&mut command, timeout);
     let Ok(output) = output else {
         return;
@@ -1305,8 +1295,6 @@ fn scan_windows_appx_packages_for_claude(
     candidates: &mut Vec<ClaudeDesktopLaunchCandidate>,
     seen: &mut HashSet<String>,
 ) -> bool {
-    use std::os::windows::process::CommandExt;
-
     let configured_roots = split_scan_roots(scan_roots);
     let normalized_roots = configured_roots
         .iter()
@@ -1314,18 +1302,15 @@ fn scan_windows_appx_packages_for_claude(
         .filter(|root| !root.is_empty())
         .collect::<Vec<_>>();
 
-    let mut command = Command::new("powershell.exe");
-    command
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
+    let mut command = modules::process_timeout::build_powershell_command(
+        "powershell.exe",
+        &[
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
             "Get-AppxPackage | Where-Object { $_.Name -like '*Claude*' -or $_.PackageFamilyName -like '*Claude*' -or $_.PackageFullName -like '*Claude*' } | ForEach-Object { $_.InstallLocation }",
-        ])
-        .creation_flags(0x08000000)
-        .stdin(Stdio::null());
+        ],
+    );
     let output =
         modules::process_timeout::output_with_timeout(&mut command, WINDOWS_CLAUDE_PROBE_TIMEOUT);
     let Ok(output) = output else {
@@ -1884,10 +1869,6 @@ fn focus_window_by_pid(pid: u32) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn focus_window_by_pid(pid: u32) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-
-    let _spawn_guard = crate::modules::app_lifecycle::acquire_process_spawn_guard("PowerShell")
-        .map_err(|error| error.to_string())?;
     let command = format!(
         r#"$targetPid={pid};$h=[IntPtr]::Zero;for($i=0;$i -lt 20;$i++){{$p=Get-Process -Id $targetPid -ErrorAction Stop;$h=$p.MainWindowHandle;if ($h -ne 0) {{ break }};Start-Sleep -Milliseconds 150}};if ($h -eq 0) {{ throw 'MAIN_WINDOW_HANDLE_EMPTY' }};Add-Type @'
 using System;
@@ -1898,11 +1879,15 @@ public class Win32 {{
 }}
 '@;[Win32]::ShowWindowAsync($h, 9) | Out-Null;[Win32]::SetForegroundWindow($h) | Out-Null;"#
     );
-    let output = Command::new("powershell")
-        .creation_flags(0x08000000)
-        .args(["-NoProfile", "-NonInteractive", "-Command", &command])
-        .output()
-        .map_err(|e| format!("调用 PowerShell 失败: {}", e))?;
+    let mut probe = crate::modules::process_timeout::build_powershell_command(
+        "powershell",
+        &["-Command", &command],
+    );
+    let output = crate::modules::process_timeout::output_with_timeout(
+        &mut probe,
+        std::time::Duration::from_secs(10),
+    )
+    .map_err(|e| format!("调用 PowerShell 失败: {}", e))?;
     if output.status.success() {
         Ok(())
     } else {
