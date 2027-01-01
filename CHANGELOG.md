@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 
 - Mail previews read up to 512 KiB of the response and omit private request URLs from errors. [#4236](https://github.com/jlcodes99/cockpit-tools/pull/4236)
+- The local WebSocket rejects connections from untrusted web pages. Account-switch clients that supply a token must provide a valid one. Existing clients that omit it remain compatible. [#4239](https://github.com/jlcodes99/cockpit-tools/pull/4239)
 - Interrupted writes preserve the previous file when saving Kiro instance settings, importing Codex accounts or syncing conversations. [#4238](https://github.com/jlcodes99/cockpit-tools/pull/4238)
 - Automatic Codex switches can restart the desktop client only if it was already running. Retrying after a path fix rechecks the current account, target and running state. Manual switches keep their existing setting. [#4214](https://github.com/jlcodes99/cockpit-tools/pull/4214)
 - Codex API subscription ranking now places Business Pro Lite above Business, Team and Plus, and below Pro Lite. Expired subscriptions keep their existing downgrade rules. [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)
