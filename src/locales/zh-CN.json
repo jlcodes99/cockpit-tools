@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "平台代理启用时使用平台代理，否则跟随默认代理设置。"
   },
   "common": {
+    "oauthCallbackInvalid": "无法验证本次登录回调，请重新发起登录。",
     "weeklyResetSoonFirst": "周额度最先重置优先",
     "remainingQuota": "剩余额度",
     "secondUnit": "秒",

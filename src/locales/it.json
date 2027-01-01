@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Usa il proxy della piattaforma se attivo, altrimenti le impostazioni proxy predefinite."
   },
   "common": {
+    "oauthCallbackInvalid": "Impossibile verificare la risposta di accesso. Accedi di nuovo.",
     "weeklyResetSoonFirst": "Primo rinnovo settimanale",
     "remainingQuota": "Quota residua",
     "secondUnit": "s",

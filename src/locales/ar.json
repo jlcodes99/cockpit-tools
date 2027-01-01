@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "يُستخدم وكيل المنصة إن كان مفعّلاً، وإلا تُستخدم إعدادات الوكيل الافتراضية."
   },
   "common": {
+    "oauthCallbackInvalid": "تعذّر التحقق من استجابة تسجيل الدخول. ابدأ تسجيل الدخول مجددًا.",
     "weeklyResetSoonFirst": "أقرب تجديد أسبوعي",
     "remainingQuota": "الحصة المتبقية",
     "secondUnit": "ث",

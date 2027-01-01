@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Wenn aktiviert, wird der Plattform-Proxy verwendet. Sonst gelten die Standard-Proxy-Einstellungen."
   },
   "common": {
+    "oauthCallbackInvalid": "Die Anmeldeantwort konnte nicht bestätigt werden. Bitte erneut anmelden.",
     "weeklyResetSoonFirst": "Nächste wöchentliche Rücksetzung",
     "remainingQuota": "Restkontingent",
     "secondUnit": "Sek.",

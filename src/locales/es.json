@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Usa el proxy de la plataforma si está activado y la configuración de proxy predeterminada en caso contrario."
   },
   "common": {
+    "oauthCallbackInvalid": "No se pudo verificar la respuesta de inicio de sesión. Vuelve a iniciar sesión.",
     "weeklyResetSoonFirst": "Reinicio semanal más próximo",
     "remainingQuota": "Cuota restante",
     "secondUnit": "s",

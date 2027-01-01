@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The local WebSocket rejects connections from untrusted web pages. Account-switch clients that supply a token must provide a valid one. Existing clients that omit it remain compatible. [#4239](https://github.com/jlcodes99/cockpit-tools/pull/4239)
 - Account imports, deletions and WebDAV restores check file names and paths. An invalid account path no longer causes a batch deletion to remove other valid accounts first. [#4240](https://github.com/jlcodes99/cockpit-tools/pull/4240)
 - Interrupted writes preserve the previous file when saving Kiro instance settings, importing Codex accounts or syncing conversations. [#4238](https://github.com/jlcodes99/cockpit-tools/pull/4238)
+- Trae sign-in checks that the callback belongs to the expected site and pending login. On macOS, closing a client checks the target process to avoid closing a different instance. [#4242](https://github.com/jlcodes99/cockpit-tools/pull/4242)
 - Automatic Codex switches can restart the desktop client only if it was already running. Retrying after a path fix rechecks the current account, target and running state. Manual switches keep their existing setting. [#4214](https://github.com/jlcodes99/cockpit-tools/pull/4214)
 - Codex API subscription ranking now places Business Pro Lite above Business, Team and Plus, and below Pro Lite. Expired subscriptions keep their existing downgrade rules. [#4215](https://github.com/jlcodes99/cockpit-tools/pull/4215)
 

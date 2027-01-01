@@ -2157,9 +2157,17 @@ fn request_windsurf_graceful_close(pid: u32) {
     #[cfg(target_os = "macos")]
     {
         let script = format!(
-            "tell application \"System Events\" to set frontmost of (first process whose unix id is {}) to true\n\
-tell application \"System Events\" to keystroke \"q\" using command down",
-            pid
+            "tell application \"System Events\"\n\
+    set targetProc to first process whose unix id is {pid}\n\
+    set frontmost of targetProc to true\n\
+    delay 0.1\n\
+    if (unix id of first process whose frontmost is true) is {pid} then\n\
+        keystroke \"q\" using command down\n\
+    else\n\
+        error \"target process did not become frontmost\"\n\
+    end if\n\
+end tell",
+            pid = pid
         );
         match Command::new("osascript").args(["-e", &script]).output() {
             Ok(output) => {

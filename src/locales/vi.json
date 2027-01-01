@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Dùng proxy nền tảng khi được bật, nếu không sẽ theo cài đặt proxy mặc định."
   },
   "common": {
+    "oauthCallbackInvalid": "Không thể xác minh phản hồi đăng nhập. Hãy đăng nhập lại.",
     "weeklyResetSoonFirst": "Đặt lại tuần sớm nhất",
     "remainingQuota": "Hạn mức còn lại",
     "secondUnit": "giây",

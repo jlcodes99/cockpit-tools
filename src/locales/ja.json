@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "プラットフォームのプロキシが有効な場合はそれを使用し、それ以外は既定のプロキシ設定に従います。"
   },
   "common": {
+    "oauthCallbackInvalid": "ログイン応答を確認できませんでした。もう一度ログインしてください。",
     "weeklyResetSoonFirst": "週間枠のリセットが早い順",
     "remainingQuota": "残りの利用枠",
     "secondUnit": "秒",

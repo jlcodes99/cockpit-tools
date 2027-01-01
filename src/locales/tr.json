@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Etkinse platformun vekil sunucusunu, aksi hâlde varsayılan vekil sunucu ayarlarını kullanır."
   },
   "common": {
+    "oauthCallbackInvalid": "Oturum açma yanıtı doğrulanamadı. Yeniden oturum açın.",
     "weeklyResetSoonFirst": "En yakın haftalık sıfırlama",
     "remainingQuota": "Kalan kota",
     "secondUnit": "sn",

@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Menggunakan proksi platform jika aktif, atau pengaturan proksi bawaan jika tidak aktif."
   },
   "common": {
+    "oauthCallbackInvalid": "Respons masuk tidak dapat diverifikasi. Silakan masuk kembali.",
     "weeklyResetSoonFirst": "Reset mingguan terdekat",
     "remainingQuota": "Sisa kuota",
     "secondUnit": "dtk",

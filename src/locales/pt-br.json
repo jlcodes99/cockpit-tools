@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Usa o proxy da plataforma quando ativado e as configurações de proxy padrão nos demais casos."
   },
   "common": {
+    "oauthCallbackInvalid": "Não foi possível verificar a resposta de login. Entre novamente.",
     "weeklyResetSoonFirst": "Redefinição semanal mais próxima",
     "remainingQuota": "Cota restante",
     "secondUnit": "s",

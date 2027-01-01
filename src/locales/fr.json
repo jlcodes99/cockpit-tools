@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Utilise le proxy de la plateforme s’il est activé, sinon les réglages de proxy par défaut."
   },
   "common": {
+    "oauthCallbackInvalid": "La réponse de connexion n’a pas pu être vérifiée. Reconnectez-vous.",
     "weeklyResetSoonFirst": "Prochaine réinitialisation hebdo",
     "remainingQuota": "Quota restant",
     "secondUnit": "s",

@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Použije se proxy platformy, pokud je zapnutá, jinak výchozí nastavení proxy."
   },
   "common": {
+    "oauthCallbackInvalid": "Odpověď přihlášení se nepodařilo ověřit. Přihlaste se znovu.",
     "weeklyResetSoonFirst": "Nejbližší týdenní obnova",
     "remainingQuota": "Zbývající kvóta",
     "secondUnit": "s",

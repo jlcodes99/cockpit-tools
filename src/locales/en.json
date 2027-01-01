@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Uses the platform proxy when enabled and the default proxy settings otherwise."
   },
   "common": {
+    "oauthCallbackInvalid": "The sign-in response could not be verified. Start sign-in again.",
     "weeklyResetSoonFirst": "Soonest weekly reset",
     "remainingQuota": "Remaining quota",
     "secondUnit": "sec",

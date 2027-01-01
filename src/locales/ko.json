@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "플랫폼 프록시가 켜져 있으면 해당 프록시를 사용하고, 꺼져 있으면 기본 프록시 설정을 따릅니다."
   },
   "common": {
+    "oauthCallbackInvalid": "로그인 응답을 확인할 수 없습니다. 다시 로그인하세요.",
     "weeklyResetSoonFirst": "주간 한도 초기화 임박순",
     "remainingQuota": "남은 할당량",
     "secondUnit": "초",

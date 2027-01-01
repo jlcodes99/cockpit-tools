@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "啟用時使用平台代理伺服器，否則依照預設代理伺服器設定。"
   },
   "common": {
+    "oauthCallbackInvalid": "無法驗證本次登入回呼，請重新登入。",
     "weeklyResetSoonFirst": "優先選用週額度即將重設的帳號",
     "remainingQuota": "剩餘額度",
     "secondUnit": "秒",

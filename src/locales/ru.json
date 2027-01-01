@@ -554,6 +554,7 @@
     "inheritsPlatformHint": "Использует прокси платформы, если он включён, или настройки прокси по умолчанию."
   },
   "common": {
+    "oauthCallbackInvalid": "Не удалось проверить ответ авторизации. Войдите заново.",
     "weeklyResetSoonFirst": "Ближайший недельный сброс",
     "remainingQuota": "Остаток квоты",
     "secondUnit": "с",
