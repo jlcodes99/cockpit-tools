@@ -122,6 +122,7 @@ fn query_usage_request_page(
     instance_names: &HashMap<String, String>,
 ) -> Result<CodexSessionUsagePage, String> {
     const PAGE_SIZE: usize = 50;
+    let pricing = SessionPricing::load();
     let (mut conditions, mut params) = usage_filters(query, usage_projects_complete(conn));
     if let Some(cursor) = cursor {
         conditions.push_str(" AND timestamp <= ? AND (timestamp,request_id) < (?,?)");
@@ -164,7 +165,7 @@ fn query_usage_request_page(
                 session_id: row.get(4)?,
                 session_title: row.get(5)?,
                 estimated_cost_usd:
-                    crate::modules::codex_local_access::estimate_known_model_token_cost_usd(
+                    pricing.estimate(
                         &model,
                         input_tokens,
                         cached_input_tokens,
@@ -400,15 +401,6 @@ fn attach_gateway_request_performance_from_conn(
             }
         }
     }
-}
-
-fn known_usage_cost(model: &str, row: &CodexSessionUsageBreakdownRow) -> Option<f64> {
-    crate::modules::codex_local_access::estimate_known_model_token_cost_usd(
-        model,
-        row.input_tokens,
-        row.cached_input_tokens,
-        row.output_tokens,
-    )
 }
 
 fn usage_options(rows: &[CodexSessionUsageBreakdownRow]) -> Vec<CodexSessionUsageInstanceOption> {

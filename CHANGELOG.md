@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Codex session summaries and request details now use saved API Service model rates. Query again after a price change to update reference costs without rebuilding history. [#4220](https://github.com/jlcodes99/cockpit-tools/pull/4220) [#4219](https://github.com/jlcodes99/cockpit-tools/issues/4219)
 - Orca conversation replay keeps standalone worker notifications even when they have no matching tool call. [#4227](https://github.com/jlcodes99/cockpit-tools/pull/4227) [#4226](https://github.com/jlcodes99/cockpit-tools/issues/4226)
 - Codex API Service treats a global proxy entered as an IP address and port as HTTP. An explicit service proxy still takes precedence. [#4225](https://github.com/jlcodes99/cockpit-tools/pull/4225)
 - Account transfers merge duplicate legacy records and recognize Zed and WorkBuddy exports. Deleting the last account no longer brings back a stale list. [#4230](https://github.com/jlcodes99/cockpit-tools/pull/4230)

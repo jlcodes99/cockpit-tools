@@ -1911,6 +1911,22 @@ fn is_retired_builtin_model_pricing(pricing: &CodexLocalAccessModelPricing) -> b
     same_model_pricing_fields(pricing, &price_book_entry_to_model_pricing(entry))
 }
 
+fn configured_model_pricings(
+    version: u64,
+    prices: Vec<CodexLocalAccessModelPricing>,
+) -> Vec<CodexLocalAccessModelPricing> {
+    // Use the same view of legacy defaults as the gateway without writing to its config.
+    if version < 3 {
+        return Vec::new();
+    }
+    let normalized = normalize_model_pricings(prices);
+    if version < DEFAULT_MODEL_PRICING_VERSION {
+        drop_superseded_default_56_model_pricings(normalized)
+    } else {
+        normalized
+    }
+}
+
 fn drop_superseded_default_56_model_pricings(
     model_pricings: Vec<CodexLocalAccessModelPricing>,
 ) -> Vec<CodexLocalAccessModelPricing> {
@@ -2019,22 +2035,21 @@ fn normalize_reprice_model_ids(model_ids: Vec<String>) -> Vec<String> {
 }
 
 fn find_custom_model_pricing<'a>(
-    collection: &'a CodexLocalAccessCollection,
+    prices: &'a [CodexLocalAccessModelPricing],
     model_id: &str,
 ) -> Option<&'a CodexLocalAccessModelPricing> {
     let trimmed = model_id.trim();
     if trimmed.is_empty() {
         return None;
     }
-    if let Some(exact) = collection
-        .model_pricings
+    if let Some(exact) = prices
         .iter()
         .find(|item| item.model_id.eq_ignore_ascii_case(trimmed))
     {
         return Some(exact);
     }
     let normalized = normalize_known_pricing_model(trimmed)?;
-    collection.model_pricings.iter().find(|item| {
+    prices.iter().find(|item| {
         item.model_id.eq_ignore_ascii_case(normalized.as_str())
             || normalize_known_pricing_model(&item.model_id).as_deref()
                 == Some(normalized.as_str())
@@ -2054,7 +2069,7 @@ fn resolve_base_model_pricing_at(
     timestamp_ms: i64,
 ) -> Option<CodexLocalAccessModelPricing> {
     if let Some(collection) = collection {
-        if let Some(custom) = find_custom_model_pricing(collection, model_id) {
+        if let Some(custom) = find_custom_model_pricing(&collection.model_pricings, model_id) {
             return Some(custom.clone());
         }
     }
@@ -2165,6 +2180,73 @@ pub fn estimate_model_token_cost_usd(
 ) -> f64 {
     estimate_known_model_token_cost_usd(model, input_tokens, cached_input_tokens, output_tokens)
         .unwrap_or(0.0)
+}
+
+/// Read only the price list, once per report or request page. Session usage
+/// must not start the gateway or repair its configuration.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SessionPricing {
+    #[serde(default)]
+    model_pricings: Vec<CodexLocalAccessModelPricing>,
+    #[serde(default)]
+    model_pricing_version: u64,
+    #[serde(skip)]
+    unavailable: bool,
+}
+
+impl SessionPricing {
+    fn read(path: &std::path::Path) -> Result<Self, String> {
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error.to_string()),
+        };
+        let mut prices: Self = serde_json::from_reader(std::io::BufReader::new(file))
+            .map_err(|err| format!("invalid price configuration at {}:{}", err.line(), err.column()))?;
+        prices.model_pricings = configured_model_pricings(prices.model_pricing_version, prices.model_pricings);
+        Ok(prices)
+    }
+
+    pub(crate) fn load() -> Self {
+        local_access_file_path().and_then(|path| Self::read(&path)).unwrap_or_else(|error| {
+            // Preserve the token report, but don't invent a fallback price for a failed read.
+            logger::log_warn(&format!("[Session Usage] model prices unavailable: {error}"));
+            Self { unavailable: true, ..Self::default() }
+        })
+    }
+
+    pub(crate) fn estimate(&self, model: &str, input: u64, cached: u64, output: u64) -> Option<f64> {
+        if self.unavailable {
+            return None;
+        }
+        if let Some(price) = find_custom_model_pricing(&self.model_pricings, model) {
+            return Some(calculate_usage_cost_usd_from_tokens(input, output, cached, price));
+        }
+        estimate_known_model_token_cost_usd(model, input, cached, output)
+    }
+}
+
+#[test]
+fn session_pricing_reads_saved_overrides_and_distinguishes_invalid_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("pricing.json");
+    let model = "gpt-5.4";
+    let builtin = SessionPricing::read(&path).unwrap().estimate(model, 1_000_000, 500_000, 250_000);
+    assert!(builtin.is_some());
+    for (version, rate) in [(DEFAULT_MODEL_PRICING_VERSION, 80), (3, 90), (2, 90)] {
+        let config = serde_json::json!({
+            "modelPricingVersion":version,
+            "modelPricings":[{"modelId":model,"inputUsdPerMillion":rate,"cachedInputUsdPerMillion":1,
+                "outputUsdPerMillion":4}]
+        });
+        std::fs::write(&path, config.to_string()).unwrap();
+        let actual = SessionPricing::read(&path).unwrap().estimate(model, 1_000_000, 500_000, 250_000);
+        assert_eq!(actual, if version < 3 { builtin } else { Some(rate as f64 * 0.5 + 1.5) });
+    }
+    std::fs::write(&path, "{").unwrap();
+    assert!(SessionPricing::read(&path).is_err());
+    assert_eq!(SessionPricing { unavailable: true, ..Default::default() }.estimate(model, 1, 0, 0), None);
 }
 
 pub fn estimate_known_model_token_cost_usd(

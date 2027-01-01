@@ -1978,25 +1978,14 @@ fn sanitize_collection_structure(
     collection.model_aliases = normalized_model_aliases;
 
     let original_model_pricings = std::mem::take(&mut collection.model_pricings);
-    let normalized_model_pricings = normalize_model_pricings(original_model_pricings.clone());
-    if normalized_model_pricings != original_model_pricings {
-        changed = true;
-    }
-    collection.model_pricings = if collection.model_pricing_version < DEFAULT_MODEL_PRICING_VERSION
-    {
-        drop_superseded_default_56_model_pricings(normalized_model_pricings)
-    } else {
-        normalized_model_pricings
-    };
+    collection.model_pricings = configured_model_pricings(
+        collection.model_pricing_version,
+        original_model_pricings.clone(),
+    );
     if collection.model_pricings != original_model_pricings {
         changed = true;
     }
     if collection.model_pricing_version < DEFAULT_MODEL_PRICING_VERSION {
-        // Versions before 3 require a full reseed; subsequent price updates
-        // discard only recognized old defaults above and preserve user rates.
-        if collection.model_pricing_version < 3 {
-            collection.model_pricings = Vec::new();
-        }
         collection.model_pricing_version = DEFAULT_MODEL_PRICING_VERSION;
         changed = true;
     }
