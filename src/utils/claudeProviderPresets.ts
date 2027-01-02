@@ -5,6 +5,12 @@ import {
   APIKEY_FUN_REGISTER_URL,
   APIKEY_FUN_SOURCE_TAG,
 } from './apikeyFunLinks';
+import {
+  HIPS_ANTHROPIC_BASE_URL,
+  HIPS_API_KEY_URL,
+  HIPS_MODEL_CATALOG,
+  HIPS_WEBSITE,
+} from './hipsProvider';
 
 export type ClaudeApiKeyField = 'ANTHROPIC_AUTH_TOKEN' | 'ANTHROPIC_API_KEY';
 
@@ -703,6 +709,17 @@ const CC_SWITCH_DIRECT_CLAUDE_PROVIDER_PRESETS: readonly ClaudeApiProviderPreset
       ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5.5',
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5.5',
     }),
+  }),
+  createClaudeApiProviderPreset({
+    id: 'hips',
+    name: 'HIPS',
+    baseUrl: HIPS_ANTHROPIC_BASE_URL,
+    website: HIPS_WEBSITE,
+    apiKeyUrl: HIPS_API_KEY_URL,
+    extraEnv: modelEnv('kimi-k3.1-pro', {
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-v4.1-flash',
+    }),
+    modelCatalog: [...HIPS_MODEL_CATALOG],
   }),
 ];
 

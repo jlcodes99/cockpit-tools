@@ -190,6 +190,29 @@ test("Brocoding Claude Desktop preset maps the desktop roles locally", () => {
   );
 });
 
+test("HIPS Claude Code preset maps every role to a HIPS model", () => {
+  const preset = findClaudeApiProviderPresetById("hips");
+  assert.ok(preset);
+  assert.deepEqual(preset.baseUrls, ["https://ai.hips.com"]);
+  assert.equal(inferClaudeApiKeyField(preset), "ANTHROPIC_AUTH_TOKEN");
+  assert.equal(preset.extraEnv?.ANTHROPIC_MODEL, "kimi-k3.1-pro");
+  assert.equal(preset.extraEnv?.ANTHROPIC_DEFAULT_HAIKU_MODEL, "deepseek-v4.1-flash");
+  for (const model of Object.values(preset.extraEnv ?? {})) {
+    assert.ok(preset.modelCatalog?.includes(model));
+  }
+});
+
+test("HIPS Claude Desktop preset maps the desktop roles locally", () => {
+  const preset = findClaudeDesktopGatewayProviderPresetById("hips");
+  assert.ok(preset);
+  assert.equal(preset.authScheme, "bearer");
+  assert.equal(preset.connectionMode, "local_mapping");
+  assert.deepEqual(
+    preset.modelMappings.map((mapping) => mapping.upstreamModel),
+    ["kimi-k3.1-pro", "kimi-k3.1-pro", "deepseek-v4.1-flash"],
+  );
+});
+
 test("both MiniMax Claude Code catalogs offer M4", () => {
   for (const presetId of ["minimax", "minimax_global"]) {
     const preset = findClaudeApiProviderPresetById(presetId);
