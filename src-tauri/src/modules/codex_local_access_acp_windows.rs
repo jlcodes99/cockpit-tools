@@ -740,13 +740,15 @@ mod tests {
                 .insert(id.clone(), models.clone());
         }
         let mut catalog = json!({"models":[],"data":[]});
-        append_acp_pool_catalog(&mut catalog, &pool, None);
+        use crate::modules::codex_native_api::workbuddy_cli::{Binding, TEST_PROFILES};
+        let profiles = || vec![Binding::fixture(first), Binding::fixture(second)];
+        TEST_PROFILES.sync_scope(profiles(), || append_acp_pool_catalog(&mut catalog, &pool, None));
         assert_eq!(catalog["models"][0]["context_window"], 960000);
         assert_eq!(catalog["data"][0]["context_window"], 960000);
         let mut key = build_local_access_api_key(None);
         key.inherit_account_pool = Some(false);
         key.account_ids = vec![first.into()];
-        append_acp_pool_catalog(&mut catalog, &pool, Some(&key));
+        TEST_PROFILES.sync_scope(profiles(), || append_acp_pool_catalog(&mut catalog, &pool, Some(&key)));
         assert_eq!(catalog["models"][0]["context_window"], 1000000);
         assert_eq!(catalog["models"][0]["auto_compact_token_limit"], 900000);
         apply(first, &mut models);

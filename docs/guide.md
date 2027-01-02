@@ -70,7 +70,7 @@ brew install --cask --force cockpit-tools
 | 类别 | 平台与入口 |
 | --- | --- |
 | 编程助手 | [Codex](#codex) · [Antigravity / Antigravity IDE / agy](#antigravity) · [Claude Code / Claude Desktop](#claude) · [GitHub Copilot](#copilot) |
-| 编辑器与终端 | [Devin (Windsurf)](#devin) · [Grok Build (Cursor)](#grok-build) · [Grok CLI](#grok) · [Kiro](#kiro) · [Zed](#zed) · [ZCode](#zcode) |
+| 编辑器与终端 | [Devin (Windsurf)](#devin) · [Grok Build (Cursor)](#grok-build) · [Grok CLI](#grok) · [CodeBuddy CLI](#codebuddy-cli) · [Kiro](#kiro) · [Zed](#zed) · [ZCode](#zcode) |
 | CodeBuddy / Qoder | [CodeBuddy](#codebuddy) · [WorkBuddy Code CN (CodeBuddy CN)](#workbuddy-code-cn) · [Qoder](#qoder) · [Qoder CN](#qoder-cn) |
 | Trae 系列 | [Trae](#trae) · [TraeWork](#trae) · [Trae CN](#trae) · [TraeWork CN](#trae) |
 | 桌面应用 | [Gemini Desktop](#gemini) (仅 macOS) · [WorkBuddy](#workbuddy) · [WorkBuddy AI](#workbuddy-ai) (macOS 和 Windows) · [MiniMax Code](#minimax) |
@@ -415,7 +415,23 @@ Grok CLI 默认实例通常直接沿用官方 `~/.grok` 目录，启动时不设
 #### CLI
 
 - 在 CodeBuddy 或 WorkBuddy Code CN 的账号总览选择账号，即可启动官方 `codebuddy` CLI。需预先安装 [CodeBuddy Code CLI](https://www.codebuddy.cn/docs/cli/installation)。
-- 在对应版本的「应用多开」切换到 CLI，可管理绑定该版本账号的命名实例。每个实例拥有自己的工作目录和 CLI 配置。
+- 需要独立的微信登录、按项目多开或继续 CLI 对话时，请打开下方的 **CodeBuddy CLI** 平台。
+
+<a name="codebuddy-cli"></a>
+
+### CodeBuddy CLI
+
+1. 在「更多平台」或「快速前往」打开 **CodeBuddy CLI**，点击「添加账号」，用微信授权国内站个人账号。首次使用需要 Node.js 和 npm。缺少支持的版本时，Cockpit 会把官方 CodeBuddy Code 2.192.0 安装到自己的目录。
+2. 在账号卡片、列表或账号库点击「启动」。弹框默认选中 **CodeBuddy CLI**。选择工作目录和终端，点「终端执行」。每个账号独立保存登录和上次使用的工作目录，不更改终端默认账号。复制的启动命令不含登录令牌。
+3. 同一弹框也可选 **T3 Code** 或 **Codex**。前者打开账号关联页，后者打开启动预览。两者都使用所选 CLI 登录，无需加入共享 API 账号池。旧桌面登录无法用于这两个入口，已有独立 CLI 登录可继续使用。
+
+**账号总览**　展开「账号管理说明」可查看登录方式、本地文件和网络请求范围。在卡片或列表中编辑标签和备注，可按名称、标签或备注搜索，也可选中账号加入分组。移入回收站会停止自动刷新并暂停新的启动与绑定。登录目录、会话和实例配置会留在本机，恢复后可继续使用。已过期的登录需要重新授权。
+
+**会话管理**　从右侧选择 CLI 账号，搜索标题或工作目录，展开目录后可复制会话 ID，也可点「继续对话」选择终端。Cockpit 会用原账号和原目录打开官方 CLI。默认列表只显示原工作目录可用的会话。项目已移动或临时目录已清理时，点「目录不可用」，展开项目并选择「换目录继续」。指定已有工作目录后，Cockpit 会在同一账号下建立会话副本，保留原始记录。此操作只延续对话，不会找回项目文件。会话列表来源于该账号在本机的 CLI 记录。若正在运行的终端刚刚写入新内容，点击刷新可重新检查记录。
+
+**应用多开**　新建实例时填写名称，绑定一个 CLI 账号和已有工作目录。可以复制、编辑、启动和移除实例。例如，给同一账号分别创建「前端」和「服务端」实例，两个终端共用该账号的登录，各自开启新的对话。移除实例只删除这条启动配置，保留工作目录和会话。
+
+**积分**　卡片显示腾讯返回的总余额、可识别的资源包和已知的 24 小时内到期积分。点「积分明细」可查询最近 5 笔消耗的时间、模型和积分。平台设置与通用设置中的 CodeBuddy CLI 共用同一刷新间隔，独立于桌面端和 API 账号池。关闭定时刷新后，登录成功时仍会查询一次，也可手动刷新。
 
 <a name="qoder"></a>
 
@@ -520,7 +536,7 @@ Qoder 和 Qoder CN 各有独立的账号列表，请从对应平台添加账号�
 
 ### 自动刷新配额
 
-Antigravity、Codex、GitHub Copilot、Devin、Kiro、Grok Build、Grok CLI、CodeBuddy、WorkBuddy Code CN、Qoder、Trae 系列和 Zed 等平台可以分别设置刷新间隔。Grok CLI 的 xAI OAuth 账号还支持自动刷新登录令牌。
+Antigravity、Codex、GitHub Copilot、Devin、Kiro、Grok Build、Grok CLI、CodeBuddy、CodeBuddy CLI、WorkBuddy Code CN、Qoder、Trae 系列和 Zed 等平台可以分别设置刷新间隔。Grok CLI 的 xAI OAuth 账号还支持自动刷新登录令牌。
 
 建议从 **5–10 分钟** 开始。频繁切号时可缩短到 **2 分钟**，请求次数也会增加。开启配额重置唤醒后，部分平台会提示最短刷新间隔。
 

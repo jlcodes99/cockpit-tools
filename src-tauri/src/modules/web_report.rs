@@ -190,7 +190,7 @@ async fn run_refresh_for_service(policy: ServiceRefreshPolicy) -> Result<(), Str
             .await
             .map(|_| ()),
         "kiro" => super::kiro_account::refresh_all_tokens().await.map(|_| ()),
-        "cursor" => super::cursor_account::refresh_all_tokens()
+        "cursor" => super::cursor_account::refresh_tokens(true, None)
             .await
             .map(|_| ()),
 

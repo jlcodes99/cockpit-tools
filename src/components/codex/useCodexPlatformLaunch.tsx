@@ -132,6 +132,7 @@ export function useCodexPlatformLaunch(
   }
 
   async function execute(start: boolean, cli: boolean, imageAccountIds: string[], imageAccountModels: Record<string, string>) {
+    if (info?.needsLogin) throw new Error(formatAcpCodexError(t, 'workbuddy_cli_login_required'));
     if (!source || !info || !settings || !current) throw new Error(error || t('codex.launchPreview.configLoading'));
     const launchMode = cli ? 'cli' : 'app';
     let id = target === CREATE ? createdId.current ?? CREATE : target;
@@ -228,5 +229,5 @@ export function useCodexPlatformLaunch(
       <button type="button" className="btn btn-outline btn-sm" onClick={() => void browse()}>{t('instances.launchDialog.chooseDirectory')}</button>
     </div>}
   </div>;
-  return { ...info, fields, target, options, setTarget, execute, canLaunch: !!current, instanceCli: client?.launchMode === 'cli' };
+  return { ...info, fields, target, options, setTarget, execute, canLaunch: !!current && !info.needsLogin, instanceCli: client?.launchMode === 'cli' };
 }

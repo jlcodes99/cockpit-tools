@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::models::codebuddy::CodebuddyAccount;
+use crate::modules::codex_native_api::workbuddy_cli::accounts as personal;
+use crate::modules::codebuddy_cli_sessions as sessions;
 use crate::modules::{account, atomic_write, secure_account_storage};
 
 pub(crate) const RUN_ARG: &str = "--cockpit-codebuddy-cli";
@@ -152,7 +154,7 @@ pub(crate) struct AccountRef {
 pub(crate) struct Instance {
     pub id: uuid::Uuid,
     pub name: String,
-    pub account: AccountRef,
+    pub account: LaunchAccount,
     pub working_dir: PathBuf,
 }
 
@@ -161,16 +163,32 @@ pub(crate) struct Instance {
 pub(crate) struct InstanceDraft {
     pub id: Option<uuid::Uuid>,
     pub name: String,
-    pub account: AccountRef,
+    pub account: LaunchAccount,
     pub working_dir: PathBuf,
+}
+
+/// Existing editor shortcuts keep their serialized account reference. An
+/// independent login is identified solely by its Cockpit CLI login ID.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum LaunchAccount {
+    Personal {
+        #[serde(rename = "cliLoginId")]
+        id: String,
+    },
+    Editor(AccountRef),
 }
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct LaunchRequest {
     data_dir: PathBuf,
-    account: AccountRef,
+    account: LaunchAccount,
     working_dir: PathBuf,
     instance_id: Option<uuid::Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resume: Option<sessions::SessionRef>,
+    #[serde(default)]
+    recover: bool,
     language: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     custom_command: Option<String>,
@@ -255,7 +273,10 @@ pub(crate) fn save_instance(draft: InstanceDraft) -> Result<Vec<Instance>, Strin
     if !valid_working_dir(&draft.working_dir) {
         return Err("workingDirInvalid".into());
     }
-    read_account(&data_dir, &draft.account)?;
+    match &draft.account {
+        LaunchAccount::Editor(reference) => { read_account(&data_dir, reference)?; }
+        LaunchAccount::Personal { id } => { personal::home(id)?; }
+    }
     let id = draft.id.unwrap_or_else(uuid::Uuid::new_v4);
     let instance = Instance {
         id,
@@ -299,20 +320,24 @@ fn launch_profile_dir(request: &LaunchRequest) -> PathBuf {
     account_profile_dir(&request.data_dir, &request.account)
 }
 
-fn account_profile_dir(data_dir: &Path, account: &AccountRef) -> PathBuf {
-    let digest = Sha256::digest(account.account_id.as_bytes());
+fn account_profile_dir(data_dir: &Path, account: &LaunchAccount) -> PathBuf {
+    let (folder, id) = match account {
+        LaunchAccount::Editor(account) => (account.region.account_dir(), &account.account_id),
+        LaunchAccount::Personal { id } => ("codebuddy_cli", id),
+    };
+    let digest = Sha256::digest(id.as_bytes());
     data_dir
         .join("codebuddy_cli_profiles/accounts")
-        .join(account.region.account_dir())
+        .join(folder)
         .join(format!("{digest:x}"))
 }
 
-pub(crate) fn working_dir(account: &AccountRef) -> Result<Option<PathBuf>, String> {
+pub(crate) fn working_dir(account: &LaunchAccount) -> Result<Option<PathBuf>, String> {
     let data_dir = account::get_data_dir().map_err(|_| "storageError")?;
     read_working_dir(&data_dir, account)
 }
 
-fn read_working_dir(data_dir: &Path, account: &AccountRef) -> Result<Option<PathBuf>, String> {
+fn read_working_dir(data_dir: &Path, account: &LaunchAccount) -> Result<Option<PathBuf>, String> {
     let path = account_profile_dir(data_dir, account).join(WORKING_DIR_FILE);
     match fs::read_to_string(path) {
         Ok(content) => serde_json::from_str(&content).map_err(|_| "storageError".into()),
@@ -340,9 +365,15 @@ pub(crate) enum LaunchTarget {
     Instance {
         id: uuid::Uuid,
         working_dir: Option<PathBuf>,
+        cli_login_id: Option<String>,
+    },
+    Session {
+        cli_login_id: String,
+        session: sessions::SessionRef,
+        working_dir: Option<PathBuf>,
     },
     Account {
-        account: AccountRef,
+        account: LaunchAccount,
         working_dir: Option<PathBuf>,
         #[serde(default)]
         remember_working_dir: bool,
@@ -353,6 +384,7 @@ impl LaunchTarget {
     pub(crate) fn remembers_working_dir(&self) -> bool {
         match self {
             Self::Instance { working_dir, .. } => working_dir.is_some(),
+            Self::Session { .. } => false,
             Self::Account {
                 remember_working_dir,
                 ..
@@ -366,12 +398,33 @@ pub(crate) fn prepare_launch(
     custom_command: Option<String>,
 ) -> Result<LaunchRequest, String> {
     let data_dir = crate::modules::account::get_data_dir().map_err(|_| "storageError")?;
+    let mut resume = None;
+    let mut recover = false;
     let (account, working_dir, instance_id) = match target {
-        LaunchTarget::Instance { id, working_dir } => {
+        LaunchTarget::Session { cli_login_id, session, working_dir } => {
+            let original = sessions::verify(&personal::home(&cli_login_id)?, &session)?;
+            let cwd = if let Some(chosen) = working_dir {
+                recover = true;
+                sessions::restore::canonical(&chosen)?
+            } else {
+                if !sessions::restore::matches(&original, &session.project) {
+                    return Err("workingDirInvalid".into());
+                }
+                original
+            };
+            resume = Some(session);
+            (LaunchAccount::Personal { id: cli_login_id }, cwd, None)
+        }
+        LaunchTarget::Instance { id, working_dir, cli_login_id } => {
             let instance = list_instances()?
                 .into_iter()
                 .find(|instance| instance.id == id)
                 .ok_or("instanceMissing")?;
+            if let Some(expected) = cli_login_id {
+                if instance.account != (LaunchAccount::Personal { id: expected }) {
+                    return Err("instanceMissing".into());
+                }
+            }
             (
                 instance.account,
                 working_dir.unwrap_or(instance.working_dir),
@@ -393,18 +446,46 @@ pub(crate) fn prepare_launch(
     if !valid_working_dir(&working_dir) {
         return Err("workingDirInvalid".into());
     }
-    credential(&data_dir, &account)?;
+    let custom_command = match &account {
+        LaunchAccount::Editor(reference) => {
+            find_cli().ok_or("cliMissing")?;
+            credential(&data_dir, reference)?;
+            custom_command.filter(|value| !value.trim().is_empty())
+        }
+        LaunchAccount::Personal { id } => {
+            // Validate before handing off, then resolve the same ID again in
+            // the terminal process, including for a previously copied command.
+            super::codex_native_api::workbuddy_cli::accounts::terminal_command(&data_dir, id)?;
+            None
+        }
+    };
     Ok(LaunchRequest {
         data_dir,
         account,
         working_dir,
         instance_id,
+        resume,
+        recover,
         language: super::config::get_user_config().language,
-        custom_command: custom_command.filter(|value| !value.trim().is_empty()),
+        custom_command,
     })
 }
 
 impl LaunchRequest {
+    // Resolve a recovery only on a real launch. Merely previewing or copying
+    // the command must not create a duplicate history file.
+    pub(crate) fn prepare_recovery(&mut self) -> Result<(), String> {
+        if !self.recover { return Ok(()); }
+        let (LaunchAccount::Personal { id }, Some(session)) = (&self.account, &self.resume) else {
+            return Err("sessionMissing".into());
+        };
+        personal::terminal_command(&self.data_dir, id)?;
+        let home = personal::saved_home(&self.data_dir, id)?;
+        self.resume = Some(sessions::restore::copy_into(&home, session, &self.working_dir)?);
+        self.recover = false;
+        Ok(())
+    }
+
     pub(crate) fn remember_working_dir(&self) -> Result<(), String> {
         if let Some(id) = self.instance_id {
             update_instances(&self.data_dir, |instances| {
@@ -441,11 +522,33 @@ impl LaunchRequest {
         serde_json::from_slice(&decoded).map_err(|_| "launchFailed".into())
     }
 
-    fn cli_command(&self, binary: &Path) -> Result<Command, String> {
-        let token = credential(&self.data_dir, &self.account)?;
+    fn cli_command(&self) -> Result<Command, String> {
         if !valid_working_dir(&self.working_dir) {
             return Err("workingDirInvalid".into());
         }
+        let account = match &self.account {
+            LaunchAccount::Personal { id } => {
+                let mut command = super::codex_native_api::workbuddy_cli::accounts::terminal_command(
+                    &self.data_dir,
+                    id,
+                )?;
+                if let Some(session) = &self.resume {
+                    // A previously copied launch command is not proof of ownership.
+                    let home = personal::saved_home(&self.data_dir, id)?;
+                    if sessions::verify(&home, session)? != self.working_dir
+                        || !sessions::restore::matches(&self.working_dir, &session.project) {
+                        return Err("sessionMissing".into());
+                    }
+                    command.arg("--resume").arg(&session.session_id);
+                }
+                command.current_dir(&self.working_dir);
+                return Ok(command);
+            }
+            LaunchAccount::Editor(account) => account,
+        };
+        let binary = find_cli().ok_or("cliMissing")?;
+        let binary = binary.as_path();
+        let token = credential(&self.data_dir, account)?;
         let profile = launch_profile_dir(self);
         fs::create_dir_all(&profile).map_err(|_| "storageError")?;
 
@@ -497,7 +600,7 @@ impl LaunchRequest {
             .env_remove("CODEBUDDY_CUSTOM_HEADERS")
             .env("CODEBUDDY_CONFIG_DIR", profile)
             .env("CODEBUDDY_AUTH_TOKEN", token);
-        if self.account.region == Region::China {
+        if account.region == Region::China {
             command.env("CODEBUDDY_INTERNET_ENVIRONMENT", "internal");
         } else {
             // The official CLI defaults to international and resolves enterprise regions from the token.
@@ -585,11 +688,8 @@ fn attach_parent_console_if_needed() {
     }
 }
 
-fn run_launch_request(request: LaunchRequest) -> Result<i32, String> {
-    let command = find_cli()
-        .ok_or_else(|| String::from("cliMissing"))
-        .and_then(|binary| request.cli_command(&binary));
-    let mut command = match command {
+fn run_launch_request(mut request: LaunchRequest) -> Result<i32, String> {
+    let mut command = match request.prepare_recovery().and_then(|_| request.cli_command()) {
         Ok(command) => command,
         Err(error) => return Ok(report_terminal_error(&request.language, &error)),
     };
@@ -659,12 +759,14 @@ pub(crate) fn run_follow_pointer_from_terminal(pointer_file: &Path) -> i32 {
     let language = pointer.language.clone();
     let request = LaunchRequest {
         data_dir: pointer.data_dir,
-        account: AccountRef {
+        account: LaunchAccount::Editor(AccountRef {
             region: pointer.region,
             account_id: pointer.account_id,
-        },
+        }),
         working_dir,
         instance_id: None,
+        resume: None,
+        recover: false,
         language: pointer.language,
         custom_command: None,
     };
@@ -674,7 +776,12 @@ pub(crate) fn run_follow_pointer_from_terminal(pointer_file: &Path) -> i32 {
 
 pub(crate) fn report_terminal_error(lang: &str, code: &str) -> i32 {
     use std::io::Write;
-    let message = super::i18n::translate(lang, &format!("codebuddyCli.errors.{code}"), &[]);
+    let key = match code {
+        "cliLoginRequired" => "common.shared.oauth.reauthorizationRequired".to_owned(),
+        "cliRuntimeMissing" => "codebuddyCliLogin.runtime".to_owned(),
+        _ => format!("codebuddyCli.errors.{code}"),
+    };
+    let message = super::i18n::translate(lang, &key, &[]);
     #[cfg(target_os = "windows")]
     if let Ok(mut output) = fs::OpenOptions::new().write(true).open("CONOUT$") {
         let _ = writeln!(output, "{message}");

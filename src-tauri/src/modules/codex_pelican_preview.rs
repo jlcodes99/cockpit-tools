@@ -8,6 +8,8 @@ use tokio::sync::{oneshot, watch, Semaphore};
 use tokio::time::{timeout, Duration};
 
 const PREFIX: &str = "pelican-preview-";
+static FRAME_STOP: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::channel(()).0);
+static FRAME_SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(8)));
 static SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(2)));
 static REPLACE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
     LazyLock::new(|| tokio::sync::Mutex::new(()));
@@ -62,6 +64,7 @@ thread_local! {
 pub async fn close_all(app: &tauri::AppHandle) -> Result<(), String> {
     let _replace_guard = REPLACE_LOCK.lock().await;
     BROWSER_STOPS.lock().await.clear();
+    FRAME_STOP.send_replace(());
     let (tx, rx) = oneshot::channel();
     app.run_on_main_thread(move || {
         PREVIEWS.with(|previews| {
@@ -158,9 +161,13 @@ const PREVIEW_LOCKDOWN: &str = r#"(() => {
 })()"#;
 
 fn response_bytes(html: &str) -> Vec<u8> {
+    preview_response(html, CSP)
+}
+
+fn preview_response(html: &str, policy: &str) -> Vec<u8> {
     let header = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nContent-Security-Policy: {}\r\nX-Content-Type-Options: nosniff\r\nX-DNS-Prefetch-Control: off\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\nPermissions-Policy: camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()\r\nConnection: close\r\n\r\n",
-        html.len(), CSP,
+        html.len(), policy,
     );
     [header.as_bytes(), html.as_bytes()].concat()
 }
@@ -186,18 +193,19 @@ async fn serve_connection(
     path: Arc<String>,
     host: Arc<String>,
     response: Arc<Vec<u8>>,
-) {
+) -> bool {
     let result = timeout(Duration::from_secs(5), async {
         let mut request = Vec::new();
         let mut buffer = [0u8; 1024];
         while request.len() < 8192 && !request.windows(4).any(|w| w == b"\r\n\r\n") {
             let read = socket.read(&mut buffer).await?;
             if read == 0 {
-                return Ok::<_, std::io::Error>(());
+                return Ok::<_, std::io::Error>(false);
             }
             request.extend_from_slice(&buffer[..read]);
         }
-        if request.len() < 8192 && valid_request(&request, &path, &host) {
+        let expected = request.len() < 8192 && valid_request(&request, &path, &host);
+        if expected {
             socket.write_all(&response).await?;
         } else {
             socket
@@ -206,12 +214,62 @@ async fn serve_connection(
                 )
                 .await?;
         }
-        socket.shutdown().await
+        socket.shutdown().await?;
+        Ok(expected)
     })
     .await;
-    if let Ok(Err(error)) = result {
-        crate::modules::logger::log_warn(&format!("[PelicanPreview] connection: {error}"));
+    match result {
+        Ok(Ok(served)) => served,
+        Ok(Err(error)) => {
+            crate::modules::logger::log_warn(&format!("[PelicanPreview] connection: {error}"));
+            false
+        }
+        Err(_) => false,
     }
+}
+
+// srcdoc, data: and blob: inherit the app policy. Only the opaque sandbox may
+// execute model-authored inline scripts. A single GET consumes this local URL.
+#[tauri::command]
+pub async fn codex_pelican_frame(batch_id: String, item_id: String) -> Result<String, String> {
+    let mut stop = FRAME_STOP.subscribe();
+    let permit = timeout(Duration::from_secs(10), FRAME_SLOTS.clone().acquire_owned())
+        .await.map_err(|_| "pelican.error.storageTimeout")?
+        .map_err(|_| "pelican.error.workerFailed")?;
+    let artifact = super::codex_pelican::artifact(batch_id, item_id).await?;
+    let html = artifact.html.ok_or("pelican.noHtml")?;
+    let (url, serve) = frame_response(html).await?;
+    tokio::spawn(async move {
+        let _permit = permit;
+        tokio::select! {
+            biased;
+            _ = stop.changed() => {},
+            _ = timeout(Duration::from_secs(20), serve) => {},
+        }
+    });
+    Ok(url)
+}
+
+async fn frame_response(html: String) -> Result<(String, impl std::future::Future<Output = ()>), String> {
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await.map_err(|_| "pelican.error.workerFailed")?;
+    let host = Arc::new(listener.local_addr().map_err(|_| "pelican.error.workerFailed")?.to_string());
+    let path = Arc::new(format!("/cockpit-pelican/{}/result.html", uuid::Uuid::new_v4()));
+    let url = format!("http://{host}{path}");
+    let mut ancestors = "frame-ancestors tauri://localhost http://tauri.localhost https://tauri.localhost".to_string();
+    if cfg!(debug_assertions) {
+        ancestors.push_str(" http://localhost:1420");
+    }
+    let policy = CSP.replace("frame-ancestors 'none'", &ancestors);
+    let response = Arc::new(preview_response(&format!("<script>{PREVIEW_LOCKDOWN}</script>{html}"), &policy));
+    let serve = async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            if serve_connection(socket, path.clone(), host.clone(), response.clone()).await {
+                break;
+            }
+        }
+    };
+    Ok((url, serve))
 }
 
 #[tauri::command]
@@ -369,4 +427,33 @@ pub async fn codex_pelican_preview(
         .await
         .map_err(|_| "PELICAN_TIMEOUT".to_string())?
         .map_err(|_| "Preview window creation interrupted".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn frame_url_is_private_single_use_and_sandboxed_while_browser_stays_unembeddable() {
+        let (url, serve) = frame_response("<svg>fixture</svg>".into()).await.unwrap();
+        assert!(url.starts_with("http://127.0.0.1:") && url.contains("/cockpit-pelican/"));
+        let task = tokio::spawn(serve);
+        let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().unwrap();
+        let wrong = client.get(&url).header("Host", "other.invalid").send().await.unwrap();
+        assert_eq!(wrong.status(), 404);
+        let missing = client.get(format!("{url}?wrong")).send().await.unwrap();
+        assert_eq!(missing.status(), 404);
+        let response = client.get(&url).send().await.unwrap();
+        let policy = response.headers()["Content-Security-Policy"].to_str().unwrap();
+        for expected in ["sandbox allow-scripts", "connect-src 'none'", "frame-src 'none'",
+            "frame-ancestors tauri://localhost", "base-uri 'none'", "form-action 'none'"] {
+            assert!(policy.contains(expected), "{policy}");
+        }
+        assert!(!policy.contains("allow-same-origin"));
+        assert!(CSP.contains("frame-ancestors 'none'"));
+        let html = response.text().await.unwrap();
+        assert!(html.starts_with("<script>") && html.ends_with("<svg>fixture</svg>"));
+        task.await.unwrap();
+        assert!(client.get(&url).send().await.is_err());
+    }
 }

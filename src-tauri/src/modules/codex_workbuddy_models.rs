@@ -1,18 +1,16 @@
 //! Refreshes linked WorkBuddy model IDs after linking or on explicit request.
-use super::{codex_account, workbuddy_model_probe};
+use super::codex_account;
 use futures_util::{stream, StreamExt};
 use std::{
     collections::HashMap,
     future::Future,
     sync::{LazyLock, Mutex},
-    time::Duration,
 };
 use tokio::sync::{watch, Semaphore};
 
 type RefreshResult = Result<(), String>;
 type RefreshReceiver = watch::Receiver<Option<RefreshResult>>;
 const MAX_PROBES: usize = 3;
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 static PROBES: Semaphore = Semaphore::const_new(MAX_PROBES);
 static REFRESHES: LazyLock<Mutex<HashMap<String, RefreshReceiver>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -62,44 +60,23 @@ async fn refresh_once(account_id: String) -> RefreshResult {
         .acquire()
         .await
         .map_err(|_| "WORKBUDDY_MODEL_CATALOG_REFRESH_FAILED")?;
-    let (account, source) = tokio::task::spawn_blocking(move || {
-        let account = codex_account::load_workbuddy_catalog_refresh_account(&account_id)?;
-        let source = codex_account::workbuddy_upstream_account(&account)
-            .ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_UNAVAILABLE")?;
-        if source.access_token.trim().is_empty()
-            || source
-                .expires_at
-                .is_some_and(|at| at <= chrono::Utc::now().timestamp_millis())
-            || source.status.as_deref().is_some_and(|status| {
-                matches!(
-                    status,
-                    "expired" | "reauth_required" | "reauthorization_required"
-                )
-            })
-        {
-            return Err("WORKBUDDY_MODEL_CATALOG_REAUTH_REQUIRED".into());
-        }
-        Ok::<_, String>((account, source))
+    let account = tokio::task::spawn_blocking(move || {
+        codex_account::load_workbuddy_catalog_refresh_account(&account_id)
     })
     .await
     .map_err(|_| "WORKBUDDY_MODEL_CATALOG_ACCOUNT_UNAVAILABLE")??;
-    // Do not report an empty/invalid response as a successful replacement.
-    // The existing catalog remains durable on every fetch/parse/save failure.
-    let models = tokio::time::timeout(
-        PROBE_TIMEOUT,
-        workbuddy_model_probe::fetch_cloud_models(&source),
+    let id = account
+        .api_credential_ref
+        .clone()
+        .ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_UNAVAILABLE")?;
+    let models = super::codex_local_access::refresh_acp_models(
+        super::codex_local_access::AcpLaunchPlatform::Workbuddy,
+        id,
     )
-    .await
-    .map_err(|_| "WORKBUDDY_MODEL_CATALOG_TIMEOUT")?
-    .map_err(|_| "WORKBUDDY_MODEL_CATALOG_FETCH_FAILED")?
-    .into_iter()
-    .map(|model| model.id)
-    .collect();
-    tokio::task::spawn_blocking(move || {
-        codex_account::save_workbuddy_provider_model_catalog(&account, &source, models)
-    })
-    .await
-    .map_err(|_| "WORKBUDDY_MODEL_CATALOG_SAVE_FAILED")?
+    .await?;
+    tokio::task::spawn_blocking(move || codex_account::save_cli_catalog(&account, models))
+        .await
+        .map_err(|_| "WORKBUDDY_MODEL_CATALOG_SAVE_FAILED")?
 }
 
 pub(crate) async fn refresh_all() -> RefreshResult {

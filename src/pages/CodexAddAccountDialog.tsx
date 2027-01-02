@@ -1,3 +1,4 @@
+import { CodexImportProxyPicker } from "../components/codex/CodexImportProxyPicker";
 import { CodexAccountApiKeyForm } from "./CodexAccountApiKeyForm";
 import { useModalFocusTrap } from "../hooks/useModalFocusTrap";
 import { OAuthCopyButton } from "../components/authorization/OAuthCopyButton";
@@ -115,7 +116,13 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
     tempLoginRunning,
     tokenImportProgress,
     tokenInput,
+    importProxy,
+    setImportProxy,
   } = props;
+  const importProxyIncomplete = typeof importProxy === "string" ? !importProxy.trim()
+    : importProxy !== null && !importProxy.itemId;
+  const proxyPicker = <CodexImportProxyPicker value={importProxy} onChange={setImportProxy}
+    busy={importing || localImportBusy} />;
   const localPlaceholderKey = resolveOllamaLocalPlaceholderKey(apiBaseUrlInput);
   const hasApiKeyInput = Boolean(apiKeyInput.trim() || localPlaceholderKey);
   const addStatusRef = useRef<HTMLDivElement>(null);
@@ -603,6 +610,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                     autoComplete="off"
                                     spellCheck={false}
                                     value={oauthProxyInput}
+                                    disabled={deviceAuthStarting || oauthCompletingRef.current}
                                     onChange={(event) => handleOauthProxyInputChange(event.target.value)}
                                     placeholder={t("codex.oauthProxy.urlPlaceholder")}
                                     aria-invalid={Boolean(oauthProxyFieldError)}
@@ -613,7 +621,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                     type="button"
                                     className="btn btn-secondary"
                                     onClick={handleOauthProxyStart}
-                                    disabled={oauthProxyReady || oauthCompletingRef.current}
+                                    disabled={oauthProxyReady || deviceAuthStarting || oauthCompletingRef.current}
                                   >
                                     {t(oauthProxyReady ? "codex.oauthProxy.active" : "codex.oauthProxy.start")}
                                   </button>
@@ -656,7 +664,7 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                             className={oauthMethod === "device" ? "active" : ""}
                             onClick={() => void handleStartDeviceAuth()}
                             disabled={
-                              deviceAuthStarting || oauthCompletingRef.current || oauthProxyEnabled
+                              deviceAuthStarting || oauthCompletingRef.current
                             }
                             role="tab"
                             aria-selected={oauthMethod === "device"}
@@ -723,10 +731,10 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                                 {t("common.shared.oauth.waiting", "等待授权")}
                               </span>
                             </div>
-                            <AuthorizationLinkField
+                            {!oauthProxyEnabled && <AuthorizationLinkField
                               key={deviceAuthInfo.loginId}
                               url={deviceAuthInfo.verificationUrl}
-                            />
+                            />}
                             <label>
                               {t(
                                 "common.shared.oauth.deviceCode",
@@ -763,10 +771,12 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                             <button
                               type="button"
                               className="btn btn-primary btn-full"
-                              onClick={() => setBrowserModeDialog({ target: "device" })}
+                              onClick={() => oauthProxyEnabled
+                                ? void handleOpenOauthIncognitoWindow()
+                                : setBrowserModeDialog({ target: "device" })}
                             >
                               <ExternalLink size={16} />
-                              {t(
+                              {oauthProxyEnabled ? t("codex.oauthProxy.openWindow") : t(
                                 "common.shared.oauth.openBrowser",
                                 "打开授权页面",
                               )}
@@ -1079,10 +1089,11 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                           />
                           <span className="codex-import-api-service-switch" />
                         </label>
+                        {proxyPicker}
                         <button
                           className="btn btn-primary btn-full"
                           onClick={handleTokenImport}
-                          disabled={importing || !tokenInput.trim()}
+                          disabled={importing || !tokenInput.trim() || importProxyIncomplete}
                         >
                           {importing ? (
                             <RefreshCw size={16} className="loading-spinner" />
@@ -1103,10 +1114,11 @@ export function CodexAddAccountDialog(props: CodexAccountsViewProps) {
                             "从本地已登录的会话中导入 Codex 账号。",
                           )}
                         </p>
+                        {proxyPicker}
                         <button
                           className="btn btn-primary btn-full"
                           onClick={handleImportFromLocal}
-                          disabled={importing}
+                          disabled={importing || importProxyIncomplete}
                         >
                           {importing ? (
                             <RefreshCw size={16} className="loading-spinner" />

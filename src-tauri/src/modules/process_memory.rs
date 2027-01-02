@@ -107,7 +107,7 @@ pub(crate) fn reset_main_webview_visibility_cache() {
 #[cfg(target_os = "macos")]
 mod macos_visibility {
     use objc2::rc::Retained;
-    use objc2::{define_class, msg_send, sel, DefinedClass as _, MainThreadOnly};
+    use objc2::{define_class, msg_send, sel, MainThreadOnly};
     use objc2_app_kit::{
         NSApplication, NSApplicationDidHideNotification, NSApplicationDidUnhideNotification,
         NSWindow, NSWindowDidChangeOcclusionStateNotification,

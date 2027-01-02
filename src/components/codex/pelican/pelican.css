@@ -667,10 +667,39 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 11px;
-  border: 1px solid var(--border-color, #e1e5eb);
-  border-radius: 10px;
-  background: var(--bg-secondary, #f6f7f9);
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border-light);
+}
+.pelican-fp-evidence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.pelican-fp-evidence-tag,
+.pelican-fp-evidence-head .pelican-fp-chip > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pelican-fp-evidence-head .pelican-fp-chip {
+  min-width: 0;
+  max-width: 100%;
+}
+.pelican-fp-evidence-head .pelican-fp-chip > svg { flex: none; }
+.pelican-fp-evidence-tag {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.pelican-fp-evidence-tag.is-primary {
+  color: var(--text-info);
+  font-weight: 700;
 }
 .pelican-fp-top1 {
   display: flex;
@@ -811,6 +840,13 @@
   line-height: 1.45;
 }
 
+.pelican-fp-aux-box {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light);
+}
 .pelican-fp-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -819,6 +855,22 @@
   color: var(--text-secondary, #627084);
   font-variant-numeric: tabular-nums;
 }
+.pelican-fp-metric-speed {
+  cursor: help;
+  text-decoration: underline dotted color-mix(in srgb, var(--text-secondary) 65%, transparent);
+  text-underline-offset: 2px;
+}
+.pelican-fp-metric-speed:hover,
+.pelican-fp-metric-speed:focus-visible {
+  color: var(--text-primary);
+  text-decoration-color: currentColor;
+}
+.pelican-fp-metric-speed:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.pelican-fp-metric-signal { color: var(--text-primary); }
 .pelican-fp-actions {
   display: flex;
   flex-wrap: wrap;
@@ -873,7 +925,14 @@
   gap: 8px;
   align-items: center;
 }
-.pelican-account-filters > * { min-width: 0; }
+.pelican-account-filters > *, .pelican-model-options > * { min-width: 0; }
+.pelican-model-options {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pelican-model-options .single-select-dropdown { flex: 1 1 120px; }
 .pelican-account-list .pelican-account-identity { min-width: 0; }
 .pelican-account-identity > :is(span, small) {
   min-width: 0;

@@ -1,9 +1,6 @@
-// Codex 账号模块：将 WorkBuddy 账号以引用方式接入 Native ACP Gateway。
-// 只保存 WorkBuddy 账号 ID，不把 access token/refresh token 写入 Codex 账号或 auth.json。
-
+// Codex 保存稳定的 CLI 账号引用和模型目录，登录凭据由 CodeBuddy Code 独立管理。
 pub(crate) const WORKBUDDY_ACP_PROVIDER_KIND: &str = "workbuddy_acp";
 pub(crate) const WORKBUDDY_ACP_BASE_URL: &str = "workbuddy-acp://native";
-pub(crate) const WORKBUDDY_PROVIDER_MODEL_CATALOG: &[&str] = &["workbuddy-default"];
 pub(crate) fn acp_source(
     account: &CodexAccount,
 ) -> Option<(crate::modules::codex_local_access::AcpLaunchPlatform, &str)> {
@@ -26,22 +23,6 @@ pub(crate) fn is_workbuddy_upstream_provider(account: &CodexAccount) -> bool {
             .is_some_and(|value| !value.trim().is_empty())
 }
 
-pub(crate) fn workbuddy_upstream_account(
-    account: &CodexAccount,
-) -> Option<crate::models::workbuddy::WorkbuddyAccount> {
-    let id = account.api_credential_ref.as_deref()?.trim();
-    (!id.is_empty())
-        .then(|| crate::modules::workbuddy_account::load_account(id))
-        .flatten()
-}
-
-pub(crate) fn workbuddy_provider_model_catalog() -> Vec<String> {
-    WORKBUDDY_PROVIDER_MODEL_CATALOG
-        .iter()
-        .map(|model| (*model).to_string())
-        .collect()
-}
-
 pub(crate) fn upsert_acp_account(
     platform: crate::modules::codex_local_access::AcpLaunchPlatform,
     source_id: &str,
@@ -51,28 +32,34 @@ pub(crate) fn upsert_acp_account(
     use crate::modules::codex_local_access::AcpLaunchPlatform;
     let _binding = if matches!(platform, AcpLaunchPlatform::Workbuddy) {
         Some(crate::modules::provider_identity::binding_writes(
-            &crate::modules::account::get_data_dir()?, ["workbuddy"],
+            &crate::modules::account::get_data_dir()?,
+            ["workbuddy"],
         )?)
     } else {
         None
     };
-    let (email, label, plan, scope) = match platform {
-        AcpLaunchPlatform::Workbuddy => {
-            let source = crate::modules::workbuddy_account::load_account(source_id)
-                .filter(|a| a.id == source_id)
-                .ok_or("WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE")?;
-            let scope = workbuddy_model_catalog_scope(&source);
-            let plan = crate::modules::t3code_provider_bindings::extensions::workbuddy_plan(&source, false)
-                .map(str::to_owned);
-            (source.email, source.nickname, plan, Some(scope))
+    let personal = (platform == AcpLaunchPlatform::Workbuddy)
+        .then(|| crate::modules::codex_native_api::workbuddy_cli::accounts::personal(source_id))
+        .flatten();
+    let (email, label, plan, scope) = match (platform, personal) {
+        (AcpLaunchPlatform::Workbuddy, Some(cli)) => {
+            let scope = cli_catalog_scope(source_id, &cli.subject);
+            (
+                cli.email.clone(),
+                Some(cli.email),
+                cli.plan_type,
+                Some(scope),
+            )
         }
-        AcpLaunchPlatform::Antigravity => {
+        (AcpLaunchPlatform::Workbuddy, None) => return Err("workbuddy_cli_login_required".into()),
+        (AcpLaunchPlatform::Antigravity, _) => {
             let source = crate::modules::account::load_account(source_id)
                 .map_err(|_| "ANTIGRAVITY_ACP_SOURCE_UNAVAILABLE")?;
             (
                 source.email,
                 source.name,
-                crate::modules::t3code_provider_bindings::antigravity_plan(source.quota.as_ref()).map(str::to_owned),
+                crate::modules::t3code_provider_bindings::antigravity_plan(source.quota.as_ref())
+                    .map(str::to_owned),
                 None,
             )
         }
@@ -115,6 +102,7 @@ pub(crate) fn upsert_acp_account(
     if account.workbuddy_model_catalog_scope != scope {
         account.acp_models.clear();
         account.api_model_catalog.clear();
+        account.api_model_mappings.clear();
     }
     account.workbuddy_model_catalog_scope = scope;
     if !models.is_empty() {
@@ -156,52 +144,58 @@ pub(crate) fn upsert_acp_account(
     Ok(account)
 }
 
-pub(crate) fn workbuddy_model_catalog_scope(
-    source: &crate::models::workbuddy::WorkbuddyAccount,
-) -> String {
+fn cli_catalog_scope(id: &str, subject: &str) -> String {
     use sha2::Digest;
-    // Deliberately excludes tokens; token rotation alone does not change a
-    // directory's identity/tenant scope. Lengths are framed by JSON encoding.
-    let identity = serde_json::to_vec(&[
-        Some(source.id.as_str()),
-        source.uid.as_deref(),
-        source
-            .enterprise_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty()),
-        source.domain.as_deref(),
-    ])
-    .expect("identity tuple is serializable");
-    format!("{:x}", sha2::Sha256::digest(identity))
+    let identity = serde_json::json!(["codebuddy_cli", id, subject]);
+    format!("{:x}", sha2::Sha256::digest(identity.to_string()))
 }
 
-pub(crate) fn workbuddy_model_catalog_scope_matches(
-    account: &CodexAccount,
-    source: &crate::models::workbuddy::WorkbuddyAccount,
-) -> bool {
-    account
-        .workbuddy_model_catalog_scope
+fn current_workbuddy_scope(account: &CodexAccount) -> Option<String> {
+    let id = account.api_credential_ref.as_deref()?;
+    if let Some(cli) = crate::modules::codex_native_api::workbuddy_cli::accounts::personal(id) {
+        return Some(cli_catalog_scope(id, &cli.subject));
+    }
+    None
+}
+
+pub(crate) fn save_cli_catalog(
+    expected: &CodexAccount,
+    models: Vec<crate::models::codex_local_access::AcpPoolModel>,
+) -> Result<(), String> {
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "WORKBUDDY_MODEL_CATALOG_SAVE_FAILED")?;
+    let mut current = load_account_with_unprojected_catalog(&expected.id, None)?
+        .ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED")?;
+    if models.is_empty() || !cli_catalog_refresh_is_current(expected, &current) {
+        return Err("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED".into());
+    }
+    let id = current
+        .api_credential_ref
         .as_deref()
-        .is_none_or(|scope| scope == workbuddy_model_catalog_scope(source))
-}
-
-pub(crate) fn workbuddy_route_scope_matches(
-    account: &CodexAccount,
-    source: &crate::models::workbuddy::WorkbuddyAccount,
-    selected_scope: Option<&str>,
-) -> bool {
-    workbuddy_model_catalog_scope_matches(account, source)
-        && selected_scope.is_none_or(|scope| scope == workbuddy_model_catalog_scope(source))
+        .ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED")?;
+    let source = crate::modules::codex_native_api::workbuddy_cli::accounts::personal(id)
+        .ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED")?;
+    let scope = cli_catalog_scope(id, &source.subject);
+    if current.workbuddy_model_catalog_scope.as_deref() != Some(&scope) {
+        current.api_model_mappings.clear();
+    }
+    current.workbuddy_model_catalog_scope = Some(scope);
+    current.api_model_catalog = models
+        .iter()
+        .map(|m| format!("workbuddy/{}", m.id))
+        .collect();
+    current.api_supports_vision = models.iter().any(|m| m.supports_images);
+    current.acp_models = models;
+    save_account_with_tombstone_guard(&current)
 }
 
 /// A scoped cache must not advertise another tenant's models after a source
 /// account is re-imported. This is a read projection, never a destructive save.
 fn hide_stale_workbuddy_model_catalog(account: &mut CodexAccount) {
     if is_workbuddy_upstream_provider(account)
-        && account.workbuddy_model_catalog_scope.is_some()
-        && workbuddy_upstream_account(account)
-            .is_none_or(|source| !workbuddy_model_catalog_scope_matches(account, &source))
+        && (account.workbuddy_model_catalog_scope.is_none()
+            || current_workbuddy_scope(account) != account.workbuddy_model_catalog_scope)
     {
         account.acp_models.clear();
         account.api_model_catalog.clear();
@@ -220,68 +214,16 @@ pub(crate) fn load_workbuddy_catalog_refresh_account(id: &str) -> Result<CodexAc
         .ok_or_else(|| "WORKBUDDY_MODEL_CATALOG_ACCOUNT_UNAVAILABLE".into())
 }
 
-/// Commit only the fetched directory, never an account snapshot from before the
-/// network await. A concurrent relink, deletion or manual catalog edit wins.
-pub(crate) fn save_workbuddy_provider_model_catalog(
-    expected: &CodexAccount,
-    source: &crate::models::workbuddy::WorkbuddyAccount,
-    mut models: Vec<String>,
-) -> Result<(), String> {
-    if models.is_empty() {
-        return Err("WORKBUDDY_MODEL_CATALOG_EMPTY".into());
-    }
-    if !models.iter().any(|model| model == "workbuddy-default") {
-        models.push("workbuddy-default".into());
-    }
-    let _guard = CODEX_ACCOUNT_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "WORKBUDDY_MODEL_CATALOG_SAVE_FAILED")?;
-    let mut current = load_account_with_unprojected_catalog(&expected.id, None)?
-        .ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED")?;
-    let source_id = expected
-        .api_credential_ref
-        .as_deref()
-        .ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED")?;
-    crate::modules::workbuddy_account::with_locked_account(source_id, |latest| {
-        let latest = latest.ok_or("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED")?;
-        if !workbuddy_model_catalog_refresh_is_current(expected, &current, source, &latest) {
-            return Err("WORKBUDDY_MODEL_CATALOG_ACCOUNT_CHANGED".into());
-        }
-        let scope = workbuddy_model_catalog_scope(&latest);
-        if current.workbuddy_model_catalog_scope.as_deref() == Some(&scope)
-            && current.api_model_catalog == models
-        {
-            return Ok(());
-        }
-        if !workbuddy_model_catalog_scope_matches(&current, &latest) {
-            current.api_model_mappings.clear();
-        }
-        current.api_model_catalog = models;
-        current.workbuddy_model_catalog_scope = Some(scope);
-        save_account_with_tombstone_guard(&current)
-    })
-}
-
-fn workbuddy_model_catalog_refresh_is_current(
-    expected: &CodexAccount,
-    current: &CodexAccount,
-    source: &crate::models::workbuddy::WorkbuddyAccount,
-    latest: &crate::models::workbuddy::WorkbuddyAccount,
-) -> bool {
+// A label edit is unrelated to the request. A concurrent relink, manual
+// catalog edit or replacement of the underlying source must win.
+fn cli_catalog_refresh_is_current(expected: &CodexAccount, current: &CodexAccount) -> bool {
     is_workbuddy_upstream_provider(current)
         && current.api_base_url.as_deref() == Some(WORKBUDDY_ACP_BASE_URL)
         && current.api_credential_ref == expected.api_credential_ref
         && current.token_generation == expected.token_generation
         && current.api_model_catalog == expected.api_model_catalog
+        && current.acp_models == expected.acp_models
         && current.workbuddy_model_catalog_scope == expected.workbuddy_model_catalog_scope
-        && source.id == latest.id
-        && source.access_token == latest.access_token
-        && source.status == latest.status
-        && source.expires_at == latest.expires_at
-        && latest
-            .expires_at
-            .is_none_or(|at| at > chrono::Utc::now().timestamp_millis())
-        && workbuddy_model_catalog_scope(source) == workbuddy_model_catalog_scope(latest)
 }
 
 #[cfg(test)]
@@ -297,12 +239,11 @@ mod workbuddy_provider_tests {
             Some(WORKBUDDY_ACP_BASE_URL.into()),
             Some(WORKBUDDY_ACP_PROVIDER_KIND.into()),
             Some("WorkBuddy".into()),
-            workbuddy_provider_model_catalog(),
+            vec!["workbuddy/fixture".into()],
         );
         account.openai_api_key = None;
         account.api_credential_kind = Some(WORKBUDDY_ACP_PROVIDER_KIND.into());
         account.api_credential_ref = Some("fixture-source".into());
-        // Existing 1.5.1 links must work without being removed and re-added.
         account.plan_type = Some(COCKPIT_API_LOGIN_PLAN_TYPE.into());
         account
     }
@@ -310,92 +251,37 @@ mod workbuddy_provider_tests {
     #[test]
     fn model_directory_refresh_rejects_stale_account_or_source_scope() {
         let expected = linked_account();
-        let source = source_account();
-        assert!(workbuddy_model_catalog_refresh_is_current(
-            &expected, &expected, &source, &source
-        ));
         let mut current = expected.clone();
         current.account_name = Some("Edited while fetching".into());
-        assert!(workbuddy_model_catalog_refresh_is_current(
-            &expected, &current, &source, &source
-        ));
-        current.api_model_catalog = vec!["manual-selection".into()];
-        assert!(!workbuddy_model_catalog_refresh_is_current(
-            &expected, &current, &source, &source
-        ));
+        assert!(cli_catalog_refresh_is_current(&expected, &current));
+        current.api_model_catalog.clear();
+        assert!(!cli_catalog_refresh_is_current(&expected, &current));
         current = expected.clone();
         current.api_credential_ref = Some("another-source".into());
-        assert!(!workbuddy_model_catalog_refresh_is_current(
-            &expected, &current, &source, &source
-        ));
+        assert!(!cli_catalog_refresh_is_current(&expected, &current));
         current = expected.clone();
         current.token_generation += 1;
-        assert!(!workbuddy_model_catalog_refresh_is_current(
-            &expected, &current, &source, &source
-        ));
-        let mut latest = source.clone();
-        latest.enterprise_id = Some("enterprise-b".into());
-        assert!(!workbuddy_model_catalog_refresh_is_current(
-            &expected, &expected, &source, &latest
-        ));
-        latest = source.clone();
-        latest.access_token = "rotated-token".into();
-        assert!(!workbuddy_model_catalog_refresh_is_current(
-            &expected, &expected, &source, &latest
-        ));
-        latest = source.clone();
-        latest.uid = Some("different-user".into());
-        assert!(!workbuddy_model_catalog_refresh_is_current(
-            &expected, &expected, &source, &latest
-        ));
-        latest = source.clone();
-        latest.domain = Some("different-domain".into());
-        assert!(!workbuddy_model_catalog_refresh_is_current(
-            &expected, &expected, &source, &latest
-        ));
+        assert!(!cli_catalog_refresh_is_current(&expected, &current));
+        current = expected.clone();
+        current.workbuddy_model_catalog_scope = Some(cli_catalog_scope("fixture-source", "alice"));
+        assert!(!cli_catalog_refresh_is_current(&expected, &current));
+        assert_ne!(
+            cli_catalog_scope("fixture-source", "alice"),
+            cli_catalog_scope("fixture-source", "bob")
+        );
     }
 
     #[test]
-    fn workbuddy_route_scope_rejects_an_old_selection_after_tenant_refresh() {
-        let mut account = linked_account();
-        let mut source = source_account();
-        let selected = workbuddy_model_catalog_scope(&source);
-        account.workbuddy_model_catalog_scope = Some(selected.clone());
-
-        source.access_token = "synthetic-rotated-token".into();
-        source.enterprise_id = Some(" enterprise-a ".into());
-        assert!(workbuddy_route_scope_matches(
-            &account,
-            &source,
-            Some(&selected)
-        ));
-
-        source.enterprise_id = Some("enterprise-b".into());
-        assert!(!workbuddy_model_catalog_scope_matches(&account, &source));
-        let new_scope = workbuddy_model_catalog_scope(&source);
-        account.workbuddy_model_catalog_scope = Some(new_scope.clone());
-        assert!(!workbuddy_route_scope_matches(
-            &account,
-            &source,
-            Some(&selected)
-        ));
-        assert!(workbuddy_route_scope_matches(
-            &account,
-            &source,
-            Some(&new_scope)
-        ));
-    }
-
-    fn source_account() -> crate::models::workbuddy::WorkbuddyAccount {
-        serde_json::from_value(serde_json::json!({
-            "id": "fixture-source",
-            "email": "fixture@example.invalid",
-            "access_token": "synthetic-token",
-            "enterprise_id": "enterprise-a",
-            "uid": "uid-a",
-            "created_at": 1,
-            "last_used": 1,
-        }))
-        .unwrap()
+    fn workbuddy_old_catalogs_cannot_advertise_models_before_cli_login() {
+        for scope in [None, Some("desktop".to_owned())] {
+            let mut account = linked_account();
+            account.workbuddy_model_catalog_scope = scope;
+            hide_stale_workbuddy_model_catalog(&mut account);
+            assert!(account.api_model_catalog.is_empty());
+            assert_eq!(
+                account.api_credential_ref.as_deref(),
+                Some("fixture-source")
+            );
+        }
     }
 }

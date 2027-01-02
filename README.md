@@ -115,7 +115,7 @@ brew install --cask cockpit-tools
 | 类别 | 平台与入口 |
 | --- | --- |
 | 编程助手 | [Codex](docs/guide.md#codex) · [Antigravity / Antigravity IDE / agy](docs/guide.md#antigravity) · [Claude Code / Claude Desktop](docs/guide.md#claude) · [GitHub Copilot](docs/guide.md#copilot) |
-| 编辑器与终端 | [Devin (Windsurf)](docs/guide.md#devin) · [Grok Build (Cursor)](docs/guide.md#grok-build) · [Grok CLI](docs/guide.md#grok) · [Kiro](docs/guide.md#kiro) · [Zed](docs/guide.md#zed) · [ZCode](docs/guide.md#zcode) |
+| 编辑器与终端 | [Devin (Windsurf)](docs/guide.md#devin) · [Grok Build (Cursor)](docs/guide.md#grok-build) · [Grok CLI](docs/guide.md#grok) · [CodeBuddy CLI](docs/guide.md#codebuddy-cli) · [Kiro](docs/guide.md#kiro) · [Zed](docs/guide.md#zed) · [ZCode](docs/guide.md#zcode) |
 | CodeBuddy / Qoder | [CodeBuddy](docs/guide.md#codebuddy) · [WorkBuddy Code CN (CodeBuddy CN)](docs/guide.md#workbuddy-code-cn) · [Qoder](docs/guide.md#qoder) · [Qoder CN](docs/guide.md#qoder-cn) |
 | Trae 系列 | [Trae](docs/guide.md#trae) · [TraeWork](docs/guide.md#trae) · [Trae CN](docs/guide.md#trae) · [TraeWork CN](docs/guide.md#trae) |
 | 桌面应用 | [Gemini Desktop](docs/guide.md#gemini) (仅 macOS) · [WorkBuddy](docs/guide.md#workbuddy) · [WorkBuddy AI](docs/guide.md#workbuddy-ai) (macOS 和 Windows) · [MiniMax Code](docs/guide.md#minimax) |

@@ -868,13 +868,6 @@ struct DisplayIdentity {
 struct AcpIdentity {
     id: String,
     email: Option<String>,
-    nickname: Option<String>,
-    plan_type: Option<String>,
-    payment_type: Option<String>,
-    // Used only to resolve the local package. AccountDisplay carries just the label.
-    profile_raw: Option<Value>,
-    quota_raw: Option<Value>,
-    usage_raw: Option<Value>,
     quota: Option<AntigravityTier>,
 }
 
@@ -966,7 +959,14 @@ pub(super) fn read_display_identity(data_dir: &Path, id: &str) -> Option<Account
     }
     let member = injection_acp_member(id);
     let (directory, source) = match member {
-        Some((AcpLaunchPlatform::Workbuddy, source)) => ("workbuddy_accounts", source),
+        Some((AcpLaunchPlatform::Workbuddy, source)) => {
+            let account = crate::modules::codex_native_api::workbuddy_cli::accounts::personal(source)?;
+            return Some(AccountDisplay {
+                name: safe_display_name(Some(account.email)),
+                email: None,
+                plan: text(account.plan_type),
+            });
+        }
         Some((AcpLaunchPlatform::Antigravity, source)) => ("accounts", source),
         None => ("codex_accounts", id),
     };
@@ -986,30 +986,14 @@ pub(super) fn read_display_identity(data_dir: &Path, id: &str) -> Option<Account
         _ => {}
     }
     use crate::modules::secure_account_storage::read_account_file_readonly;
-    if let Some((platform, _)) = member {
+    if member.is_some() {
         let account: AcpIdentity = read_account_file_readonly(&path, &key).ok()?;
         if account.id != source {
             return None;
         }
         let email = safe_display_name(account.email);
-        let (name, plan) = match platform {
-            AcpLaunchPlatform::Workbuddy => (
-                safe_display_name(account.nickname).or_else(|| email.clone()),
-                text(crate::modules::codebuddy_plan::display_label(
-                    account.profile_raw.as_ref(),
-                    account.quota_raw.as_ref(),
-                    account.usage_raw.as_ref(),
-                    account.payment_type.as_deref(),
-                    account.plan_type.as_deref(),
-                )),
-            ),
-            AcpLaunchPlatform::Antigravity => (
-                email.clone(),
-                account
-                    .quota
-                    .and_then(|q| text(q.subscription_tier).or_else(|| text(q.tier_id))),
-            ),
-        };
+        let name = email.clone();
+        let plan = account.quota.and_then(|q| text(q.subscription_tier).or_else(|| text(q.tier_id)));
         return Some(AccountDisplay { name, email, plan });
     }
     let identity: DisplayIdentity = read_account_file_readonly(&path, &key).ok()?;
@@ -1137,15 +1121,15 @@ mod account_display_tests {
         ]}});
         enrich_account_display_names(root, &mut output, None);
         let rows = &output["requests"]["rows"];
-        assert_eq!(rows[0]["accountDisplayName"], "Buddy");
-        assert_eq!(rows[0]["accountPlatform"], "WorkBuddy");
-        assert_eq!(rows[0]["plan"], "PRO");
+        assert_ne!(rows[0]["accountDisplayName"], "Buddy");
+        assert_eq!(rows[0]["accountPlatform"], "CodeBuddy CLI");
+        assert!(rows[0]["plan"].is_null());
         assert_eq!(rows[1]["accountDisplayName"], "ag@example.test");
         assert_eq!(rows[1]["accountPlatform"], "Antigravity");
         assert_eq!(rows[2]["accountDisplayName"], "local@example.test");
         assert!(rows[2]["accountPlatform"].is_null());
         assert_eq!(rows[3]["accountDisplayName"], "recorded@example.test");
-        assert_eq!(rows[4]["accountPlatform"], "WorkBuddy");
+        assert_eq!(rows[4]["accountPlatform"], "CodeBuddy CLI");
         assert!(rows[4]["accountEmail"].is_null());
         assert_eq!(rows[4]["accountReference"].as_str().unwrap().len(), 8);
         assert!(!output.to_string().contains("do-not-expose"));

@@ -10,8 +10,8 @@ function nodes(tree: any): any[] {
   return tree?.props ? [tree, ...nodes(tree.props.children)] : [];
 }
 
-test('a reordered model keeps its ID, source, default marker and reasoning values under their headings', t => {
-  const view = loadHookModule(new URL('./CodexExperimentalModelEditor.tsx', import.meta.url), {
+function editorFixture() {
+  return loadHookModule(new URL('./CodexExperimentalModelEditor.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '../DialogFrame': {}, '../SingleSelectDropdown': {}, './CodexModelConfigTransferModal': {},
     './CodexProviderModelFetch': {}, '../../utils/platformMeta': {}, '../../utils/dropdownPlacement': {},
@@ -20,6 +20,10 @@ test('a reordered model keeps its ID, source, default marker and reasoning value
     '../../utils/codexModelContext': { validateModelContext: () => null, getCodexModelContextTemplate: () => undefined },
     '../../services/codexService': { getCodexBaseCatalogSource: async () => 'cache', getCodexModelReasoningEfforts: async () => ({}) },
   }, { window: new EventTarget() });
+}
+
+test('a reordered model keeps its ID, source, default marker and reasoning values under their headings', t => {
+  const view = editorFixture();
   t.after(view.unmount);
   const id = 'team/' + 'long-model-'.repeat(8);
   const props = {
@@ -53,4 +57,24 @@ test('a reordered model keeps its ID, source, default marker and reasoning value
   const empty = render();
   assert.ok(!empty.some(n => n.props.role === 'region'));
   assert.ok(empty.some(n => n.props.children === 'common.noData'));
+});
+
+test('only the permanent Reserve entry is locked in the model list', t => {
+  const view = editorFixture();
+  t.after(view.unmount);
+  const models = ['GPT-Reserve', 'custom/gpt-reserve', 'demo']
+    .map(model_id => ({ model_id, display_name: model_id }));
+  let updated = models;
+  const output = view.render(() => view.exports.CodexExperimentalModelEditor({
+    mode: 'inline', models, onChange: (next: typeof models) => { updated = next; },
+  }));
+  const remove = nodes(output).filter(n => n.type === 'button' &&
+    (n.props.title === 'codex.experimentalModelCatalog.models.remove' ||
+      n.props.title === 'codex.experimentalModels.reserveFixed'));
+  assert.equal(remove.length, 3);
+  assert.equal(remove[0].props.disabled, true);
+  assert.equal(remove[0].props['aria-label'], 'codex.experimentalModels.reserveFixed');
+  assert.equal(remove[1].props.disabled, false);
+  remove[1].props.onClick();
+  assert.deepEqual(updated.map(model => model.model_id), ['GPT-Reserve', 'demo']);
 });

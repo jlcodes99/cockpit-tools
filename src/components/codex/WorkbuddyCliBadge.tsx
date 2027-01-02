@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { ChevronDown, CircleAlert, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useWorkbuddyAccountStore } from '../../stores/useWorkbuddyAccountStore';
+import { useCodebuddyCliLoginStore } from '../../stores/useCodebuddyCliLoginStore';
 import type { CodexLocalAccessState } from '../../types/codexLocalAccess';
 import { useWorkbuddyCliCredits } from '../../hooks/useWorkbuddyCliCredits';
 import { WorkbuddyCliCreditSummary } from '../workbuddy/WorkbuddyCliCreditSummary';
@@ -28,14 +28,14 @@ export function WorkbuddyCliBadge({ source, paused = [], mask }: {
   mask: (name: string) => string;
 }) {
   const { t } = useTranslation();
-  const accounts = useWorkbuddyAccountStore(store => store.accounts);
+  const accounts = useCodebuddyCliLoginStore(store => store.accounts);
   const { lookup, refresh } = useWorkbuddyCliCredits(source.members);
   const hint = [`CodeBuddy Code ${source.version ?? ''}`.trim(), t('codex.apiService.workbuddyCli.hint')].join(' · ');
   const rows = (source.members?.length ? source.members : [source]).map(member => {
     const { memberId, inPool } = member;
     const account = accounts.find(item => 'workbuddy-oauth:' + item.id === memberId);
     // Never fall back to a provider ID or email when there is no display name.
-    const nickname = account?.nickname?.trim();
+    const nickname = account?.name?.trim();
     const name = nickname && nickname !== account?.id && !/workbuddy-oauth:|[@/\\]/i.test(nickname)
       ? mask(nickname) : null;
     const warning = setupWarning(source.setupError ?? member.setupError, t)

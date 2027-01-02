@@ -213,6 +213,9 @@ const CodebuddyAccountsPage = lazy(() =>
 const CodebuddyCnAccountsPage = lazy(() =>
   import('./pages/CodebuddyCnAccountsPage').then((module) => ({ default: module.CodebuddyCnAccountsPage })),
 );
+const CodebuddyCliAccountsPage = lazy(() =>
+  import('./pages/CodebuddyCliAccountsPage').then((module) => ({ default: module.CodebuddyCliAccountsPage })),
+);
 const QoderAccountsPage = lazy(() =>
   import('./pages/QoderAccountsPage').then((module) => ({ default: module.QoderAccountsPage })),
 );
@@ -306,6 +309,7 @@ const RENDERABLE_PAGE_VALUES: readonly Page[] = [
   'grok',
   'codebuddy',
   'codebuddy-cn',
+  'codebuddy-cli',
   'qoder',
   'qoder-cn',
   'zcode',
@@ -793,6 +797,8 @@ function MainApp() {
     if (preferred !== 'last') setCurrentPage(preferred);
   }, []);
   const setPage = useMainWindowNavigation(setCurrentPage, applyStartupPreference);
+  const [cliForT3, setCliForT3] = useState<string>();
+  const openCliInT3 = (id: string) => { setCliForT3(id); setPage('t3code'); };
   const { accounts: mountCodexAccounts, service: mountCodexService } = useCodexPageMounts(page);
 
   useEffect(() => {
@@ -3376,7 +3382,7 @@ function MainApp() {
       void useAccountStore.getState().fetchAccounts({ background: true });
     }
     if (payload?.platformId === 'codex' &&
-        (payload.reason === 'model-catalog-refresh' || payload.reason === 'account-pins')) {
+        (payload.reason === 'model-catalog-refresh' || payload.reason === 'account-pins' || payload.reason === 'account-alias')) {
       void useCodexAccountStore.getState().fetchAccounts();
     }
   }), []);
@@ -3816,7 +3822,7 @@ function MainApp() {
               <WorkspaceTools onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
                 onOpenLogViewer={() => setLogViewerMode('expanded')} />
             ) : (
-              <DashboardPage onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
+              <DashboardPage onOpenT3={openCliInT3} onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
                 onEasterEggTriggerClick={handleBreakoutEntryTriggerClick} />
             )}
           </VisibleBootPage>
@@ -3887,6 +3893,9 @@ function MainApp() {
           <VisibleBootPage when={page === 'codebuddy-cn'}>
             <CodebuddyCnAccountsPage />
           </VisibleBootPage>
+          <VisibleBootPage when={page === 'codebuddy-cli'}>
+            <CodebuddyCliAccountsPage onOpenT3={openCliInT3} />
+          </VisibleBootPage>
           <VisibleBootPage when={page === 'qoder'}>
             <QoderAccountsPage />
           </VisibleBootPage>
@@ -3897,7 +3906,7 @@ function MainApp() {
             <ZcodeAccountsPage />
           </VisibleBootPage>
           <VisibleBootPage when={page === 't3code'}>
-            <T3codeAccountsPage onNavigate={setPage} />
+            <T3codeAccountsPage onNavigate={setPage} cliAccount={cliForT3} onCliHandled={() => setCliForT3(undefined)} />
           </VisibleBootPage>
           <VisibleBootPage when={page === 'orca'}>
             <OrcaAccountsPage onNavigate={setPage} />
@@ -3918,7 +3927,7 @@ function MainApp() {
             <WorkbuddyAiAccountsPage />
           </VisibleBootPage>
           <VisibleBootPage when={page === 'workbuddy'}>
-            <WorkbuddyAccountsPage />
+            <WorkbuddyAccountsPage onOpenCliLogin={() => setPage('codebuddy-cli')} />
           </VisibleBootPage>
           <VisibleBootPage when={page === 'minimaxcode'}>
             <MinimaxCodeAccountsPage />

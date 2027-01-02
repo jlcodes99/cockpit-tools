@@ -572,6 +572,12 @@ fn service_availability_sync_only_owned_port_without_replacing_user_edits() {
 #[cfg(test)]
 #[test]
 fn maintained_api_catalog_keeps_selected_acp_efforts_and_order_after_restart() {
+    use crate::modules::codex_native_api::workbuddy_cli::{Binding, TEST_PROFILES};
+    TEST_PROFILES.sync_scope(vec![Binding::fixture("workbuddy-oauth:wb")], check_maintained_cli_catalog);
+}
+
+#[cfg(test)]
+fn check_maintained_cli_catalog() {
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path();
     let mut pool = new_empty_local_access_collection().unwrap();
@@ -615,4 +621,60 @@ fn maintained_api_catalog_keeps_selected_acp_efforts_and_order_after_restart() {
     assert!(updated_profile_websocket_catalog(&path, true).unwrap().is_none());
     write_maintained_profile_catalog(profile, &pool, true, &profile_model_accounts(&pool)).unwrap();
     assert!(std::fs::read(&path).unwrap() == first);
+}
+
+#[test]
+fn workbuddy_default_effort_round_trips_only_for_supported_profile_levels() {
+    use crate::models::codex::CodexExperimentalModelDefinition;
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path();
+    let slug = "workbuddy/kimi-k3.2-flash";
+    let mut model = CodexExperimentalModelDefinition {
+        model_id: slug.into(),
+        display_name: "Kimi K3.2 Flash".into(),
+        reasoning_efforts: None,
+        default_reasoning_effort: None,
+        ultra_reasoning_effort: None,
+        context_window: Some(1_000_000),
+        auto_compact_token_limit: Some(900_000),
+    };
+    let save = |item| {
+        codex_account::save_model_catalog_for_base_dir_preserving_context(
+            profile, true, vec![item], Some(slug.into()),
+        )
+    };
+    save(model.clone()).unwrap();
+    let path = profile.join(CODEX_MANAGED_MODEL_CATALOG_FILE);
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap();
+    let mut catalog = read();
+    let entry = catalog["models"].as_array_mut().unwrap().iter_mut()
+        .find(|entry| entry["slug"] == slug).unwrap();
+    entry["supported_reasoning_levels"] = json!([
+        {"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"}
+    ]);
+    entry["default_reasoning_level"] = json!("max");
+    std::fs::write(&path, serde_json::to_vec(&catalog).unwrap()).unwrap();
+    let supported = codex_account::model_reasoning_efforts_for_profile(profile, &[model.clone()]);
+    assert!(supported[slug].iter().any(|v| v == "max"));
+    model.default_reasoning_effort = Some("max".into());
+    for _ in 0..2 {
+        save(model.clone()).unwrap();
+        let saved = codex_account::read_quick_config_from_config_toml(profile).unwrap();
+        let reopened = saved.experimental_model_catalog_models.iter()
+            .find(|m| m.model_id == slug).unwrap();
+        assert_eq!(reopened.default_reasoning_effort.as_deref(), Some("max"));
+        assert!(reopened.reasoning_efforts.is_none());
+        let catalog = read();
+        let entry = catalog["models"].as_array().unwrap().iter()
+            .find(|m| m["slug"] == slug).unwrap();
+        assert_eq!(entry["default_reasoning_level"], "max");
+        assert_eq!(entry["supported_reasoning_levels"].as_array().unwrap().len(), 5);
+    }
+    let good = read();
+    model.reasoning_efforts = Some(vec!["low".into(), "high".into()]);
+    assert!(save(model.clone()).is_err());
+    model.reasoning_efforts = None;
+    model.model_id = "workbuddy/other".into();
+    assert!(save(model).is_err());
+    assert_eq!(read(), good);
 }

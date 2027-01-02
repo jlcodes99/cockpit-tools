@@ -3,13 +3,21 @@ import test from 'node:test';
 import { accountPoolDetails, consumeAccountRecoveryResult, summarizeAccountPoolHealth } from '../components/codex/codexLocalAccessModalModel';
 import type { Account } from '../types/account';
 import type { CodexLocalAccessAccountHealth, CodexLocalAccessCollection } from '../types/codexLocalAccess';
-import { PACKAGE_CODE } from '../types/workbuddy';
+import type { WorkbuddyCliMember } from '../types/codexLocalAccess';
 import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import { buildCodexApiServiceAccountView } from './codexApiServiceAccountView';
 
 const memberIds = ['antigravity-oauth:present', 'workbuddy-oauth:present', 'workbuddy-oauth:removed'];
 const collection = { accountIds: memberIds, gatewayMode: 'native' } as CodexLocalAccessCollection;
+function profiles(...entries: [string, string | null, number?][]) {
+  return new Map<string, WorkbuddyCliMember>(entries.map(([memberId, setupError, remaining]) => [
+    memberId, { memberId, setupError, inPool: true, credits: remaining == null ? undefined : {
+      remaining, updatedAt: 1000, nextExpiryAt: null, expiring24h: null, stale: false, refreshing: false, error: null,
+    } },
+  ]));
+}
 const sources = {
+  workbuddyCli: profiles([memberIds[1], null]),
   antigravityAccounts: [{ id: 'present', email: 'antigravity@example.invalid' } as Account],
   workbuddyAccounts: [{
     id: 'present', email: 'workbuddy@example.invalid', access_token: '', created_at: 1, last_used: 1,
@@ -53,6 +61,7 @@ test('platform health honors disabled and expired grants without marking failed 
   const view = buildCodexApiServiceAccountView([], collection, {
     ...sources,
     antigravityAccounts: [{ ...sources.antigravityAccounts[0], disabled: true }],
+    workbuddyCli: profiles([memberIds[1], 'auth_required'], [memberIds[2], 'identity_unverified']),
     workbuddyAccounts: [
       { ...sources.workbuddyAccounts[0], status: 'reauth_required' },
       { ...sources.workbuddyAccounts[0], id: 'removed', quota_query_last_error: 'timeout' },
@@ -91,7 +100,7 @@ test('named and direct key scopes keep unknown ACP members distinct from missing
   const disabled = {
     ...sources,
     antigravityAccounts: [{ ...sources.antigravityAccounts[0], disabled: true }],
-    workbuddyAccounts: [{ ...sources.workbuddyAccounts[0], status: 'reauth_required' }],
+    workbuddyCli: profiles([memberIds[1], 'auth_required']),
   };
   assert.equal(summarize(disabled).missing, 0);
   assert.equal(summarize(disabled).authError, 1);
@@ -99,10 +108,7 @@ test('named and direct key scopes keep unknown ACP members distinct from missing
   const view = buildCodexApiServiceAccountView([], scoped, disabled);
   assert.ok(!view.memberAccounts.some((account) => account.id === memberIds[0]));
   assert.deepEqual(scoped.accountIds, []);
-  const depleted = { ...sources, workbuddyAccounts: [{
-    ...sources.workbuddyAccounts[0],
-    quota_raw: { userResource: { data: { resources: [{ commodity_code: PACKAGE_CODE.freeMon, total: 500, remaining: 0 }] } } },
-  }] };
+  const depleted = { ...sources, workbuddyCli: profiles([memberIds[1], null, 0]) };
   assert.equal(summarize(depleted).quotaLimited, 1);
   assert.equal(summarize(sources).available, 2);
   state.accountHealth[1] = health(memberIds[1], true);
@@ -120,9 +126,11 @@ test('overview fetches independent sources and a failed read stays unconfirmed',
     } };
     return Object.assign((select: (s: typeof state) => unknown) => select(state), { getState: () => state });
   };
+  const cliState = { accounts: [], loaded: true, readError: 'timeout', load: source(null).getState().fetchAccounts };
   const h = loadHookModule(new URL('../hooks/useCodexApiServiceAccounts.ts', import.meta.url), {
     '../stores/useAccountStore': { useAccountStore: source(null) },
-    '../stores/useWorkbuddyAccountStore': { useWorkbuddyAccountStore: source('timeout') },
+    '../stores/useWorkbuddyAccountStore': { useWorkbuddyAccountStore: source(null) },
+    '../stores/useCodebuddyCliLoginStore': { useCodebuddyCliLoginStore: (select: any) => select(cliState) },
     '../presentation/codexAcpQuotaPool': { serviceQuotaPools: () => null },
     './useWorkbuddyCliCredits': { useWorkbuddyCliCredits: () => ({ lookup: () => undefined }) },
     './useChatGptPlanOverview': { useChatGptPlanOverview: () => ({}) },
@@ -220,7 +228,7 @@ test('CLI account health follows CLI setup, not desktop failures or billing-only
 });
 
 test('API service and overview derive primary balances from updated CLI observations, not menu snapshots', async () => {
-  const store = { accounts: [], loading: false, error: null, fetchAccounts: async () => {} };
+  const store = { accounts: [], loaded: true, loading: false, error: null, load: async () => {}, fetchAccounts: async () => {} };
   const provider = Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store });
   let latest = 321;
   const cli = {
@@ -232,6 +240,7 @@ test('API service and overview derive primary balances from updated CLI observat
   const page = loadHookModule(new URL('../hooks/useCodexApiServiceAccounts.ts', import.meta.url), {
     '../stores/useAccountStore': { useAccountStore: provider },
     '../stores/useWorkbuddyAccountStore': { useWorkbuddyAccountStore: provider },
+    '../stores/useCodebuddyCliLoginStore': { useCodebuddyCliLoginStore: provider },
     './useChatGptPlanOverview': { useChatGptPlanOverview: () => ({ accounts: [], displaySourceIds: new Map() }) },
     './useWorkbuddyCliCredits': { useWorkbuddyCliCredits: () => ({
       lookup: () => ({ ...cli.members[0].credits, remaining: latest }),
@@ -243,9 +252,20 @@ test('API service and overview derive primary balances from updated CLI observat
   const render = () => page.render(() => page.exports.useCodexApiServiceAccounts([], collection, false, cli));
   assert.equal(render().quotaPoolSummary.platforms.find((p: {platform: string}) => p.platform === 'workbuddy').credits, 321);
   assert.equal(await render().refreshWorkbuddyCli('present'), true);
-  assert.equal(render().refreshWorkbuddyCli('unbound'), undefined);
+  assert.equal(await render().refreshWorkbuddyCli('unbound'), false);
   latest = 0;
   assert.equal(render().quotaPoolSummary.platforms.find((p: {platform: string}) => p.platform === 'workbuddy').credits, 0);
   assert.equal(await render().refreshWorkbuddyCli('present'), false);
   page.unmount();
+});
+
+test('only the independent login is offered to a new pool even when desktop accounts are loaded', () => {
+  const view = buildCodexApiServiceAccountView([], { ...collection, accountIds: [] }, {
+    ...sources, antigravityAccounts: [], workbuddyCli: profiles(['workbuddy-oauth:independent', null]),
+    cliLogins: [{ id: 'independent', name: 'CLI user', planType: 'PRO', needsLogin: false, credits: {
+      remaining: 0, updatedAt: 1000, nextExpiryAt: null, expiring24h: null, stale: false, refreshing: false, error: null,
+    } }],
+  });
+  assert.deepEqual(view.memberAccounts.map(row => [row.id, row.account_name, row.api_provider_name]),
+    [['workbuddy-oauth:independent', 'CLI user', 'CodeBuddy CLI']]);
 });

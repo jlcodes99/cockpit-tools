@@ -1,7 +1,7 @@
-//! Project only the access token into the existing private ACP launcher file.
-//! The account store and desktop session remain owned by Cockpit and WorkBuddy.
+//! Synchronize private ACP launchers. Independent CLI bindings never receive
+//! desktop tokens, including during a rotation of the matching account.
 use super::*;
-use crate::modules::{logger, workbuddy_account};
+use crate::modules::{codex_native_api::workbuddy_cli, logger};
 use extensions::PLATFORM_WORKBUDDY as WB;
 use tokio::sync::Notify;
 
@@ -37,34 +37,116 @@ fn managed_root(
         || binding.account_id.is_empty()
         || id.is_empty()
         || Path::new(id).file_name()?.to_str()? != id
-        || entry["driver"].as_str() != extensions::t3_raw_driver_for_platform(WB)
     {
         return None;
     }
     let root = extensions::cockpit_provider_dir(dir, WB, id);
-    (entry["config"]["commandArgs"] == json!([root.join("launch.cjs")])).then_some(root)
+    if entry.is_null() {
+        // Older T3 versions could remove the provider from settings while
+        // leaving both Cockpit's binding record and the private token file.
+        return (root.join("auth-secret.json").is_file()
+            && root.join("binding-meta.json").is_file())
+        .then_some(root);
+    }
+    (entry["driver"].as_str() == extensions::t3_raw_driver_for_platform(WB)
+        && entry["config"]["commandArgs"] == json!([root.join("launch.cjs")]))
+    .then_some(root)
 }
 
-fn project(root: &Path, account: &str, token: &str, live: bool) -> Result<bool, String> {
+fn unbound(account: &str) -> Value {
+    json!({"source":"login-required","domestic":true,"accountId":account})
+}
+
+// T3 uses displayName for "Starting …". A label-only change must not
+// detach the provider, rotate its generation, or interrupt a running turn.
+pub(super) fn update_cli_label(entry: &mut Map<String, Value>, account: Option<&str>) {
+    let name = entry
+        .get("displayName")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let label = extensions::default_display_name(WB);
+    let next = if name.is_empty() || name == "WorkBuddy" {
+        label.to_owned()
+    } else if let (Some(suffix), Some(account)) = (name.strip_prefix("WorkBuddy · "), account) {
+        // Only migrate the old generated parallel-account label. A custom
+        // name that happens to start with WorkBuddy belongs to the user.
+        let raw = account.trim();
+        let local = raw.split('@').next().unwrap_or(raw).trim();
+        if suffix != raw && suffix != local && !(local.chars().count() > 20
+            && suffix == format!("{}...", local.chars().take(20).collect::<String>()))
+        {
+            return;
+        }
+        format!("{label} · {suffix}")
+    } else {
+        return;
+    };
+    entry.insert("displayName".into(), json!(next));
+}
+
+fn use_cli_runtime(entry: &mut Value, node: &Value) -> bool {
+    if !node.is_string() {
+        return false;
+    }
+    let mut changed = entry["config"]["commandPath"] != *node;
+    if changed {
+        entry["config"]["commandPath"] = node.clone();
+    }
+    if let Some(env) = entry.get_mut("environment").and_then(Value::as_array_mut) {
+        let len = env.len();
+        env.retain(|v| v["name"] != "ELECTRON_RUN_AS_NODE");
+        changed |= env.len() != len;
+    }
+    changed
+}
+
+fn project_cli(
+    root: &Path,
+    account: &str,
+    mut next: Value,
+    live: bool,
+    entry: &mut Value,
+) -> Result<bool, String> {
     let meta = read_json(&root.join("binding-meta.json"))?;
-    if meta["platform"] != WB || meta["accountId"] != account || token.trim().is_empty() {
+    if meta["platform"] != WB || meta["accountId"] != account || next["accountId"] != account {
         return Ok(false);
     }
     let path = root.join("auth-secret.json");
-    let mut secret = read_json(&path)?;
-    if secret["domestic"] != true {
+    let launcher = root.join("launch.cjs");
+    let mut prior = read_json(&path)?;
+    if prior["domestic"] != true || prior["accountId"].as_str().is_some_and(|id| id != account) {
         return Ok(false);
     }
-    let changed = secret["accessToken"] != token;
-    let pending = secret["reloadPending"] == true;
-    if changed || (pending && !live) {
-        secret["accessToken"] = json!(token);
-        if live {
-            secret["reloadPending"] = json!(true);
-        } else if let Some(map) = secret.as_object_mut() {
-            map.remove("reloadPending");
+    if entry.is_null() {
+        // Never recreate a removed provider or attach it to a new login.
+        // Only retire a desktop secret whose two local owner records agree.
+        if prior.get("accessToken").is_some() || prior.get("refreshToken").is_some() {
+            extensions::write_private_file(&path, &unbound(account).to_string())?;
         }
-        extensions::write_private_file(&path, &secret.to_string())?;
+        return Ok(false);
+    }
+    if let Some(fields) = entry.as_object_mut() {
+        update_cli_label(fields, meta["email"].as_str());
+    }
+    let pending = prior
+        .as_object_mut()
+        .and_then(|value| value.remove("reloadPending"))
+        .is_some_and(|value| value == true);
+    let replace = fs::read_to_string(&launcher).map_err(|e| e.to_string())?
+        != extensions::WORKBUDDY_CLI_LAUNCHER;
+    let runtime_changed = use_cli_runtime(entry, &next["node"]);
+    let changed = runtime_changed || replace || prior != next;
+    if replace {
+        // The CLI wrapper refuses a desktop-format file. An interrupted
+        // migration must never start a CLI with the previous desktop token.
+        extensions::write_private_file(&launcher, extensions::WORKBUDDY_CLI_LAUNCHER)?;
+    }
+    if changed || (pending && !live) {
+        if live {
+            next["reloadPending"] = json!(true);
+        }
+        extensions::write_private_file(&path, &next.to_string())?;
     }
     Ok(live && (changed || pending))
 }
@@ -74,21 +156,63 @@ pub(super) fn sync_files(dir: &Path, running: bool) -> Result<Vec<(String, Strin
     if !bindings.values().any(|b| !b.unlinked && b.driver == WB) {
         return Ok(vec![]);
     }
-    let settings = read_t3_settings_json(dir)?;
+    let original = read_t3_settings_json(dir)?;
+    let mut settings = original.clone();
     let mut pending = Vec::new();
     for (id, binding) in bindings {
         let Some(root) = managed_root(dir, &id, &binding, &settings["providerInstances"][&id])
         else {
             continue;
         };
-        let Some(account) = workbuddy_account::renewal::current_for_acp(&binding.account_id) else {
+        if settings["providerInstances"]
+            .as_object()
+            .is_some_and(|rows| !rows.contains_key(&id))
+        {
+            if project_cli(
+                &root,
+                &binding.account_id,
+                unbound(&binding.account_id),
+                false,
+                &mut Value::Null,
+            )
+            .is_err()
+            {
+                logger::log_warn("[T3 Code] Could not retire the removed provider's desktop login");
+            }
+            continue;
+        }
+        let Some(mut entry) = settings["providerInstances"]
+            .get(&id)
+            .filter(|value| value.is_object())
+            .cloned()
+        else {
             continue;
         };
-        match project(&root, &binding.account_id, &account.access_token, running) {
-            Ok(true) => pending.push((id, binding.account_id)),
-            Ok(false) => (),
-            Err(_) => logger::log_warn("[T3 Code] WorkBuddy ACP credential file update failed"),
+        let next = match workbuddy_cli::t3_profile(&binding.account_id) {
+            Ok(Some(settings)) => settings,
+            Ok(None) => unbound(&binding.account_id),
+            Err(_) => {
+                logger::log_warn(
+                    "[T3 Code] CodeBuddy CLI setup unavailable. Disabling the legacy launcher",
+                );
+                unbound(&binding.account_id)
+            }
+        };
+        match project_cli(&root, &binding.account_id, next, running, &mut entry) {
+            Ok(reload) => {
+                settings["providerInstances"][&id] = entry;
+                if reload {
+                    pending.push((id, binding.account_id));
+                }
+            }
+            Err(_) => logger::log_warn("[T3 Code] Could not update a managed CLI launcher"),
         }
+    }
+    if settings != original {
+        if read_t3_settings_json(dir)? != original {
+            return Err("T3 settings changed".into());
+        }
+        write_t3_settings_json(dir, &settings)?;
     }
     Ok(pending)
 }
@@ -166,36 +290,33 @@ async fn reload(t3: &str, dir: &Path, id: &str, account: &str) -> Result<bool, S
     Ok(false)
 }
 
-async fn sync_all() -> Result<(bool, bool), String> {
+async fn sync_all() -> Result<bool, String> {
     let dirs = tokio::task::spawn_blocking(locations)
         .await
         .map_err(|e| e.to_string())??;
     let mut deferred = false;
-    let mut watching = false;
     for (t3, dir) in dirs {
         let result = tokio::task::spawn_blocking({
             let (t3, dir) = (t3.clone(), dir.clone());
             move || {
-                if !antigravity_proxy::checked_bindings(&dir)?.values().any(|b| !b.unlinked && b.driver == WB) {
-                    return Ok((false, Some(vec![])));
-                }
-                // Keychain and process discovery must not delay foreground provider writes.
-                if workbuddy_account::prepare_local_auth_key().is_err() {
-                    logger::log_warn("[T3 Code] WorkBuddy desktop credentials unavailable, using Cockpit account");
+                if !antigravity_proxy::checked_bindings(&dir)?
+                    .values()
+                    .any(|b| !b.unlinked && b.driver == WB)
+                {
+                    return Ok(Some(vec![]));
                 }
                 let running = resolve_t3_running_for_instance(&t3);
                 let Ok(_guard) = reserve_provider_write(&dir) else {
-                    return Ok((true,None));
+                    return Ok(None);
                 };
-                sync_files(&dir, running).map(|pending| (true,Some(pending)))
+                sync_files(&dir, running).map(Some)
             }
         })
         .await;
-        let Ok(Ok((bound, pending))) = result else {
-            logger::log_warn("[T3 Code] WorkBuddy binding sync deferred");
+        let Ok(Ok(pending)) = result else {
+            logger::log_warn("[T3 Code] Could not reconcile CodeBuddy CLI bindings");
             continue;
         };
-        watching |= bound;
         let Some(pending) = pending else {
             deferred = true;
             continue;
@@ -209,36 +330,24 @@ async fn sync_all() -> Result<(bool, bool), String> {
             }
         }
     }
-    Ok((watching, deferred))
+    Ok(deferred)
 }
 
-// One worker coalesces account updates. Check only the desktop file timestamp
-// between events, including when the desktop rotates independently of Cockpit.
+// Reconcile on startup, binding changes and CLI sign-in. Desktop login
+// rotation has no role in an independent CLI session.
 pub(crate) async fn run() {
-    let mut previous = None;
-    let mut dirty = true;
-    let mut watching = true;
     loop {
-        let stamp = tokio::task::spawn_blocking(|| {
-            workbuddy_account::workbuddy_auth_file(None)
-                .ok()
-                .and_then(|p| fs::metadata(p).ok()?.modified().ok())
-        })
-        .await
-        .ok()
-        .flatten();
-        let mut deferred = false;
-        if dirty || stamp != previous {
-            previous = stamp;
-            match sync_all().await {
-                Ok(state) => (watching, deferred) = state,
-                Err(_) => logger::log_warn("[T3 Code] Could not reconcile WorkBuddy bindings"),
+        let deferred = match sync_all().await {
+            Ok(busy) => busy,
+            Err(_) => {
+                logger::log_warn("[T3 Code] Could not load CLI provider locations");
+                false
             }
-        }
-        dirty = tokio::select! {
-            _ = CHANGED.notified() => true,
-            _ = tokio::time::sleep(Duration::from_secs(10)), if watching => deferred,
         };
+        tokio::select! {
+            _ = CHANGED.notified() => (),
+            _ = tokio::time::sleep(Duration::from_secs(10)), if deferred => (),
+        }
     }
 }
 
@@ -259,38 +368,146 @@ mod tests {
     }
 
     #[test]
-    fn workbuddy_existing_binding_follows_rotation_without_copying_refresh_credentials() {
+    fn workbuddy_removed_provider_retires_only_its_own_desktop_token_without_recreation() {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
+        let dir = temp.path();
+        let settings = json!({"providerInstances":{"unrelated":{"driver":"external"}}});
+        write_t3_settings_json(dir, &settings).unwrap();
+        let root = extensions::cockpit_provider_dir(dir, WB, "retired");
+        fs::create_dir_all(&root).unwrap();
+        let bindings = PersistedBindingsMap::from([(
+            "retired".into(),
+            PersistedProviderBinding {
+                driver: WB.into(),
+                account_id: "a".into(),
+                ..Default::default()
+            },
+        )]);
+        fs::write(
+            bindings_meta_path(dir),
+            serde_json::to_vec(&bindings).unwrap(),
+        )
+        .unwrap();
         let path = root.join("auth-secret.json");
+        let meta = root.join("binding-meta.json");
+        fs::write(
+            &path,
+            r#"{"domestic":true,"accessToken":"old","refreshToken":"secret"}"#,
+        )
+        .unwrap();
+        fs::write(&meta, r#"{"platform":"workbuddy","accountId":"another"}"#).unwrap();
+        assert!(sync_files(dir, true).unwrap().is_empty());
+        assert_eq!(read_json(&path).unwrap()["accessToken"], "old");
+        fs::write(&meta, r#"{"platform":"workbuddy","accountId":"a"}"#).unwrap();
+        for _ in 0..2 {
+            assert!(sync_files(dir, true).unwrap().is_empty());
+            assert_eq!(read_json(&path).unwrap(), unbound("a"));
+            assert_eq!(read_t3_settings_json(dir).unwrap(), settings);
+        }
+    }
+
+    #[test]
+    fn workbuddy_missing_cli_retires_the_token_and_requires_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         fs::write(
             root.join("binding-meta.json"),
             r#"{"platform":"workbuddy","accountId":"a"}"#,
         )
         .unwrap();
         fs::write(
-            &path,
-            r#"{"domestic":true,"accessToken":"old","cliPath":"fixture"}"#,
+            root.join("auth-secret.json"),
+            r#"{"domestic":true,"accessToken":"old","refreshToken":"secret"}"#,
         )
         .unwrap();
-        assert!(!project(root, "b", "wrong", true).unwrap());
-        assert!(!project(root, "a", " ", true).unwrap());
-        assert_eq!(read_json(&path).unwrap()["accessToken"], "old");
-        assert!(project(root, "a", "new", true).unwrap());
+        fs::write(root.join("launch.cjs"), "old wrapper").unwrap();
+        assert!(project_cli(root, "a", unbound("a"), true, &mut json!({})).unwrap());
+        let data = read_json(&root.join("auth-secret.json")).unwrap();
+        assert_eq!(data["source"], "login-required");
+        assert!(!data.to_string().contains("Token"));
+        assert!(!project_cli(root, "a", unbound("a"), false, &mut json!({})).unwrap());
         assert_eq!(
-            read_json(&path).unwrap(),
-            json!({"domestic":true,"accessToken":"new","cliPath":"fixture","reloadPending":true})
+            read_json(&root.join("auth-secret.json")).unwrap(),
+            unbound("a")
         );
-        // A pending live reload survives an interrupted worker. A cold launch
-        // consumes the latest file without detaching an unrelated session.
-        assert!(project(root, "a", "new", true).unwrap());
-        assert!(!project(root, "a", "new", false).unwrap());
-        assert!(!project(root, "a", "new", true).unwrap());
-        assert!(!project(root, "a", "newest", false).unwrap());
+    }
+
+    #[test]
+    fn workbuddy_stops_using_electron_as_the_host_without_changing_other_t3_settings() {
+        let mut entry = json!({"config":{"commandPath":"WorkBuddy","commandArgs":["launch.cjs"]},
+            "environment":[{"name":"ELECTRON_RUN_AS_NODE","value":"1"},{"name":"OTHER","value":"keep"}]});
+        assert!(!use_cli_runtime(&mut entry, &Value::Null));
+        assert!(use_cli_runtime(&mut entry, &json!("node")));
+        assert!(!use_cli_runtime(&mut entry, &json!("node")));
+        assert_eq!(entry["config"]["commandArgs"], json!(["launch.cjs"]));
         assert_eq!(
-            read_json(&path).unwrap(),
-            json!({"domestic":true,"accessToken":"newest","cliPath":"fixture"})
+            entry["environment"],
+            json!([{"name":"OTHER","value":"keep"}])
         );
+    }
+
+    #[test]
+    fn workbuddy_cli_renames_generated_labels_without_a_runtime_reload_or_a_session_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let cli = json!({"source":"official-cli","domestic":true,"accountId":"a","node":"node"});
+        fs::write(root.join("binding-meta.json"),
+            r#"{"platform":"workbuddy","accountId":"a","email":"Alex"}"#).unwrap();
+        fs::write(root.join("launch.cjs"), extensions::WORKBUDDY_CLI_LAUNCHER).unwrap();
+        let secret = root.join("auth-secret.json");
+        fs::write(&secret, cli.to_string()).unwrap();
+        for (old, expected) in [
+            ("WorkBuddy", "CodeBuddy CLI"),
+            ("WorkBuddy · Alex", "CodeBuddy CLI · Alex"),
+            ("WorkBuddy · Personal", "WorkBuddy · Personal"),
+            ("Office", "Office"),
+            ("CodeBuddy CLI", "CodeBuddy CLI"),
+        ] {
+            let mut entry = json!({"displayName": old, "driver":"acpRegistry",
+                "config":{"commandPath":"node","commandArgs":["launch.cjs"]},"enabled":true});
+            let mut want = entry.clone();
+            want["displayName"] = json!(expected);
+            for _ in 0..2 {
+                assert!(!project_cli(root, "a", cli.clone(), true, &mut entry).unwrap());
+                assert_eq!(entry, want);
+                assert_eq!(read_json(&secret).unwrap(), cli);
+            }
+        }
+        let mut wrong = json!({"displayName":"WorkBuddy"});
+        assert!(!project_cli(root, "b", cli, true, &mut wrong).unwrap());
+        assert_eq!(wrong["displayName"], "WorkBuddy");
+    }
+
+    #[test]
+    fn workbuddy_cli_migration_removes_desktop_tokens_and_preserves_other_bindings() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let secret = root.join("auth-secret.json");
+        let launcher = root.join("launch.cjs");
+        fs::write(
+            root.join("binding-meta.json"),
+            r#"{"platform":"workbuddy","accountId":"a"}"#,
+        )
+        .unwrap();
+        fs::write(
+            &secret,
+            r#"{"domestic":true,"accessToken":"old","cliPath":"old"}"#,
+        )
+        .unwrap();
+        fs::write(&launcher, "old domestic launcher").unwrap();
+        let cli = json!({"source":"official-cli","domestic":true,"accountId":"a","home":"test"});
+        assert!(!project_cli(root, "b", cli.clone(), true, &mut json!({})).unwrap());
+        assert_eq!(read_json(&secret).unwrap()["accessToken"], "old");
+        assert!(project_cli(root, "a", cli.clone(), true, &mut json!({})).unwrap());
+        assert_eq!(
+            fs::read_to_string(&launcher).unwrap(),
+            extensions::WORKBUDDY_CLI_LAUNCHER
+        );
+        assert!(read_json(&secret).unwrap().get("accessToken").is_none());
+        assert!(project_cli(root, "a", cli.clone(), true, &mut json!({})).unwrap());
+        assert!(!project_cli(root, "a", cli.clone(), false, &mut json!({})).unwrap());
+        assert!(!project_cli(root, "a", cli.clone(), true, &mut json!({})).unwrap());
+        assert_eq!(read_json(&secret).unwrap(), cli);
     }
 
     #[test]

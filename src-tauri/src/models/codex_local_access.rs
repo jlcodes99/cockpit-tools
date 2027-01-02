@@ -423,6 +423,10 @@ fn default_websocket_connect_timeout_ms() -> u64 {
     30 * 1000
 }
 
+fn default_websocket_connect_budget_ms() -> u64 {
+    60 * 1000
+}
+
 fn default_websocket_initial_message_timeout_ms() -> u64 {
     30 * 1000
 }
@@ -496,6 +500,8 @@ pub struct CodexLocalAccessTimeouts {
     pub sidecar_stream_keepalive_seconds: u16,
     #[serde(default = "default_websocket_connect_timeout_ms")]
     pub websocket_connect_timeout_ms: u64,
+    #[serde(default = "default_websocket_connect_budget_ms")]
+    pub websocket_connect_budget_ms: u64,
     #[serde(default = "default_websocket_initial_message_timeout_ms")]
     pub websocket_initial_message_timeout_ms: u64,
     #[serde(default = "default_websocket_fragment_timeout_ms")]
@@ -534,6 +540,7 @@ impl Default for CodexLocalAccessTimeouts {
             sidecar_stream_open_max_attempts: default_sidecar_stream_open_max_attempts(),
             sidecar_stream_keepalive_seconds: default_sidecar_stream_keepalive_seconds(),
             websocket_connect_timeout_ms: default_websocket_connect_timeout_ms(),
+            websocket_connect_budget_ms: default_websocket_connect_budget_ms(),
             websocket_initial_message_timeout_ms: default_websocket_initial_message_timeout_ms(),
             websocket_fragment_timeout_ms: default_websocket_fragment_timeout_ms(),
             websocket_idle_timeout_ms: default_websocket_idle_timeout_ms(),
@@ -1109,6 +1116,9 @@ pub struct CodexLocalAccessCollection {
     pub account_concurrency_limits: HashMap<String, u16>,
     #[serde(default)]
     pub model_aliases: Vec<CodexLocalAccessModelAlias>,
+    /// Public model ID for Codex summaries on the native gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_model: Option<String>,
     /// 仅实例供应商网关使用：不把模型别名写进 sidecar 的 `oauth-model-alias`。
     /// 该别名只用于把对话请求改写到 API Key 供应商；写进 OAuth 通道会把经 ChatGPT 账号
     /// 执行的请求（例如生图转发）改成上游模型名，被 ChatGPT 后端以「不支持该模型」拒绝。
@@ -1133,6 +1143,8 @@ pub struct CodexLocalAccessCollection {
     /// Opt in to the native Chat adapter's local tool discovery bridge.
     #[serde(default)]
     pub chat_client_tool_search: bool,
+    #[serde(default)]
+    pub chat_skip_old_reasoning: bool,
     /// Zero (including older configurations without this field) uses the eligible pool.
     #[serde(default)]
     pub max_retry_credentials: u16,
@@ -1710,6 +1722,8 @@ pub struct CodexSessionAffinity {
 #[serde(rename_all = "camelCase")]
 pub struct CodexLocalAccessRequestAttempt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_failover: Option<crate::modules::codex_native_api::diagnostics::QuotaFailover>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_outcome: Option<crate::modules::codex_native_api::diagnostics::ClientOutcome>,
     /// Derived for the local detail dialog only, never part of request storage.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -2016,8 +2030,19 @@ pub struct WorkbuddyCliMemberStatus {
     pub credits: WorkbuddyCliCredits,
 }
 
-/// Only numeric billing facts, observation time and a public error category
-/// leave the Rust process. The desktop OAuth account is a separate source.
+/// Only the recognized credit categories and their numeric billing facts
+/// cross the UI boundary. Never forward provider package names or raw rows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliCreditGroup {
+    pub kind: &'static str,
+    pub remaining: f64,
+    pub total: Option<f64>,
+    pub reset_at_ms: Option<i64>,
+    pub expires_at_ms: Option<i64>,
+}
+
+/// The desktop OAuth account is a separate source.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkbuddyCliCredits {
@@ -2028,7 +2053,11 @@ pub struct WorkbuddyCliCredits {
     /// a billing-only permission denial does not.
     #[serde(skip)]
     pub login_unavailable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_type: Option<String>,
     pub remaining: Option<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<WorkbuddyCliCreditGroup>,
     pub expiring_24h: Option<f64>,
     pub next_expiry_at: Option<i64>,
     pub updated_at: Option<i64>,

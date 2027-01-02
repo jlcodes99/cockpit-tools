@@ -31,6 +31,18 @@ test('desktop switch errors use localized keys while path recovery remains intac
   assert.equal(formatAntigravitySwitchError(t, new AntigravityPostSwitchLaunchError(restartNotice)), restartNotice);
 });
 
+test('first login distinguishes the grant, access token, identity and region failures', () => {
+  const t = ((key: string) => key) as TFunction;
+  for (const [code, key] of [
+    ['ANTIGRAVITY_OAUTH_MODE_MISMATCH', 'mode'],
+    ['ANTIGRAVITY_OAUTH_ACCESS_INVALID', 'access'],
+    ['ANTIGRAVITY_OAUTH_STATUS_UNKNOWN', 'identity'],
+    ['ANTIGRAVITY_QUOTA_CLI_REGION_INELIGIBLE', 'region'],
+  ]) {
+    assert.equal(formatAntigravitySwitchError(t, new Error(code)), 'accounts.oauth.diagnostic.' + key);
+  }
+});
+
 test('agy exchange transport and input errors retain diagnostics without blaming the account', () => {
   const t = ((key: string) => key) as TFunction;
   for (const reason of ['EOF', 'net/http: TLS handshake timeout']) {

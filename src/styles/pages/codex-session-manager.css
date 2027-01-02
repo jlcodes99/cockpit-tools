@@ -787,9 +787,9 @@
 }
 
 .codebuddy-session-manager .codex-session-manager__search {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
-  grid-template-columns: minmax(220px, 420px) auto 160px;
+  grid-template-columns: minmax(0, 1fr) auto 160px;
 }
 
 .codebuddy-session-manager .codex-session-manager__kind-filter.single-select-dropdown {
@@ -800,12 +800,15 @@
 
 .codebuddy-session-manager .codex-session-manager__actions {
   justify-content: flex-end;
-  flex: 0 0 auto;
+  flex: none;
+  width: auto;
 }
 
 .codebuddy-session-manager .codex-session-manager__action-button {
-  flex: 0 0 auto;
-  min-width: 104px;
+  flex: none;
+  width: var(--ws-control, 36px);
+  height: var(--ws-control, 36px);
+  padding: 0;
 }
 
 .codebuddy-session-manager .codebuddy-session-copy-error {
@@ -869,22 +872,17 @@
   white-space: nowrap;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 560px) {
   .codebuddy-session-manager .codex-session-manager__header {
-    flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
   }
 
   .codebuddy-session-manager .codex-session-manager__search {
-    width: 100%;
-    grid-template-columns: minmax(0, 1fr) auto 160px;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .codebuddy-session-manager .codex-session-manager__actions {
-    width: 100%;
-  }
-
-  .codebuddy-session-manager .codex-session-manager__action-button {
+  .codebuddy-session-manager .codex-session-manager__kind-filter.single-select-dropdown {
+    justify-self: start;
     width: 100%;
   }
 }

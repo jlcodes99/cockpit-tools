@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadHookModule } from '../../../tests/helpers/reactHookHarness.ts';
 
-test('instance alias picker masks account names, keeps the plan, and edits only the selected ID', () => {
+test('instance alias picker masks account names, keeps the plan, and edits only the selected ID', async () => {
   const saved: [string, string][] = [];
   const accounts = [{ id: 'A', email: 'long@example.org' }, { id: 'B', email: 'second@example.org' }];
   const Dropdown = () => null;
@@ -32,7 +32,7 @@ test('instance alias picker masks account names, keeps the plan, and edits only 
   const [, second] = harness.flush().props.children;
   assert.equal(second.props.value, 'B');
   second.props.onChange({ target: { value: 'new name' } });
-  harness.flush().props.onSubmit({ preventDefault() {} });
+  await harness.flush().props.onSubmit({ preventDefault() {} });
   assert.deepEqual(saved, [['B', 'new name']]);
   assert.equal(closes, 1);
   const [, draft, buttons] = harness.flush().props.children;

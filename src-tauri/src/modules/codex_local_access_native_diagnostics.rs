@@ -89,6 +89,7 @@ fn native_diagnostic_detail(
                 request_size: item.request_size,
                 upstream_request_bytes: item.upstream_request_bytes,
                 responses_history_rejection: item.responses_history_rejection,
+                quota_failover: item.quota_failover,
                 overload_retry: item.overload_retry,
                 transport: item.transport,
                 started_at_ms: item.started_at_ms,

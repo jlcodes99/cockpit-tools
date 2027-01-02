@@ -306,7 +306,8 @@ export function CodebuddySessionManager({ platform, accounts = [] }: Props) {
             type="button"
             onClick={loadSessions}
             disabled={loading}
-            title={t('common.refresh', '刷新')}
+            title={t('common.refresh')}
+            aria-label={t('common.refresh')}
           >
             <RefreshCw size={14} />
           </button>

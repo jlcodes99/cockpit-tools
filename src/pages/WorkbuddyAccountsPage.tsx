@@ -101,7 +101,7 @@ const workbuddyPlatformConfig: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAcc
   CheckinModal: WorkbuddyCheckinModal,
 };
 
-export function WorkbuddyAccountsPage() {
+export function WorkbuddyAccountsPage({ onOpenCliLogin }: { onOpenCliLogin: () => void }) {
   const [activeTab, setActiveTab] = useState<PlatformOverviewTab>('overview');
   const [reauthTarget, setReauthTarget] = useState<WorkbuddyAccount | null>(null);
   const [creditAccountId, setCreditAccountId] = useState<string | null>(null);
@@ -301,6 +301,7 @@ export function WorkbuddyAccountsPage() {
           accountLabel={page.maskAccountText(getWorkbuddyAccountDisplayEmail(launchAccount))}
           maskAccountText={page.maskAccountText}
           badge={launchPlan && <span className={`tier-badge account-picker-plan ${launchPlan.className}`}>{launchPlan.label}</span>}
+          onOpenCliLogin={onOpenCliLogin}
           onLaunchOriginal={async () => {
             await store.switchAccount(launchAccount.id);
             guideUsed('workbuddy', launchAccount.id);
@@ -310,6 +311,7 @@ export function WorkbuddyAccountsPage() {
       )}
       {(probeOpen || probeAccountId) && (
         <WorkbuddyModelProbeModal
+          mask={page.maskAccountText}
           accounts={store.accounts}
           currentAccountId={store.currentAccountId}
           selectedAccountIds={Array.from(page.selected)}

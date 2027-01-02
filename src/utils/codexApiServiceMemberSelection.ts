@@ -11,6 +11,7 @@ export interface CodexApiServiceMemberOptions {
   preferredAccountIds?: string[];
   sessionIdentityMappingEnabled?: boolean;
   chatClientToolSearch?: boolean;
+  chatSkipOldReasoning?: boolean;
   switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode;
   sessionAffinity?: boolean;
   sessionAffinityTtlMs?: number;
@@ -46,6 +47,7 @@ export async function saveCodexApiServiceMembers(
       options.sessionIdentityMappingEnabled,
       options.switchNoticeMode,
       options.chatClientToolSearch,
+      options.chatSkipOldReasoning,
     );
   } catch (error) {
     const message = String(error).replace(/^Error:\s*/, '');

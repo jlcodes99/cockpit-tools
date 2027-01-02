@@ -61,8 +61,8 @@ export const CODEX_TEMP_LOGIN_STEPS: CodexTempLoginPhase[] = [
 ];
 
 /** 打开官方客户端，由官方正常打开浏览器并完成授权。 */
-export async function startCodexTempLogin(): Promise<CodexTempLoginSession> {
-  return await invoke<CodexTempLoginSession>('start_codex_temp_login');
+export async function startCodexTempLogin(queueTarget?: string): Promise<CodexTempLoginSession> {
+  return await invoke<CodexTempLoginSession>('start_codex_temp_login', { queueTarget: queueTarget ?? null });
 }
 
 export async function cancelCodexTempLogin(sessionId: string): Promise<void> {

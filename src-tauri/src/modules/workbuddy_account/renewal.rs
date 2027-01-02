@@ -220,9 +220,6 @@ fn store_tokens(
         save_account_file(&current)?;
         current
     };
-    if before.access_token != saved.access_token {
-        crate::modules::t3code_provider_bindings::schedule_workbuddy_sync();
-    }
     if sync {
         if workbuddy_auth_file(None)
             .and_then(|path| write_auth_if_current(&saved, &path, Some(before)))

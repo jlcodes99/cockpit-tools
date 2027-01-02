@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { scheduleCodexAliasMigration } from '../utils/codexAccountAlias';
 import {
   CodexAccount,
   CodexAccountNoteUpdate,
@@ -250,6 +251,7 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
         return;
       }
       set({ accounts, accountsLoaded: true, loading: false });
+      scheduleCodexAliasMigration(accounts);
       persistCodexAccountsCache(accounts);
       void get().hydrateAccountProfilesIfNeeded(accounts.map((account) => account.id));
     } catch (e) {

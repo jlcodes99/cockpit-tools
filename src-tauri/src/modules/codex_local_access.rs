@@ -70,6 +70,7 @@ mod mixed_catalog;
 include!("codex_local_access_native_profiles.rs");
 include!("codex_local_access_service_tier_control.rs");
 include!("codex_local_access_provider_gateway.rs");
+include!("codex_local_access_provider_probe.rs");
 include!("codex_local_access_provider_lifecycle.rs");
 include!("codex_local_access_provider_auth_sync.rs");
 include!("codex_local_access_instance_gateways.rs");

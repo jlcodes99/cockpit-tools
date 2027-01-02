@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { isWindowsRuntime } from '../../utils/windowsOperationError';
 import { isPlatformRuntimeSupported } from '../../utils/platformRuntimeSupport';
-import { Activity, Check, RefreshCw, Server, ShieldCheck, StickyNote, TriangleAlert, X } from 'lucide-react';
+import { Activity, Check, LocateFixed, RefreshCw, Server, ShieldCheck, StickyNote, TriangleAlert, X } from 'lucide-react';
 import type { CodexAccount } from '../../types/codex';
 import { proxySummary } from '../../utils/codexProxyPresentation';
 import { isPrivacyModeEnabledByDefault, maskSensitiveValue } from '../../utils/privacy';
@@ -138,7 +138,7 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
                   <button type="button" className="btn btn-primary" onClick={() => { onClose(); if (onResources) onResources(); else goSection('resources'); }}>{t('codex.proxy.manager.proxies')}</button></div>
                   : <><label className="codex-proxy-field"><span>{t('codex.proxy.catalog.sources')}</span>
                     <SingleSelectDropdown variant="compact" value={editor.sourceId} disabled={measuring} ariaLabel={t('codex.proxy.catalog.sources')}
-                      search={{ label: t('codex.proxy.search'), emptyLabel: t('codex.proxy.noMatches') }}
+                      search={{ label: t('codex.proxy.catalog.searchSources'), emptyLabel: t('codex.proxy.catalog.noResults') }}
                       options={availableSources.map((entry) => ({ value: entry.id, label: entry.name }))} onChange={chooseSource} /></label>
                     {editor.source && <CodexProxyPicker compactManual source={editor.source} itemId={editor.itemId} selectedGroupId={editor.groupId}
                       selections={editor.selections} busy={Boolean(editor.busy)} latency={latency} onCatalogChange={acceptCatalog} onPendingChange={setCatalogPending} runtimeStatus={runtime.status}
@@ -184,7 +184,8 @@ export function CodexProxyAccountDialog({ accountId, initialTab, initialMode, on
 }
 
 /** Restoring shared defaults is a partial-success operation; failures remain in this dialog. */
-export function CodexProxyFollowDialog({ accounts, onApplied, onClose }: {
+export function CodexProxyFollowDialog({ accounts, onApplied, onLocate, onClose }: {
+  onLocate: (accountId: string) => boolean;
   accounts: CodexAccount[]; onApplied: (account: CodexAccount) => void; onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -235,8 +236,15 @@ export function CodexProxyFollowDialog({ accounts, onApplied, onClose }: {
         {summary.failed > 0 && <ul className="codex-proxy-account-follow-failures">{results.filter((entry) => !entry.ok).map((entry) => {
           const target = targets.find((item) => item.account.id === entry.accountId)?.account;
           return <li key={entry.accountId}>
-            {target && <CodexProxyAccountLabel account={target} name={proxyAccountLabels(target, resolveName).full} />}
-            <span>{t(entry.errorKey ?? 'codex.proxy.saveFailed')}</span>
+            {target && <button type="button" className="btn btn-secondary compact codex-proxy-follow-locate"
+              disabled={busy} onClick={() => {
+                if (onLocate(entry.accountId)) onClose();
+                else setError(t('instances.quota.accountMissing'));
+              }}>
+              <CodexProxyAccountLabel account={target} name={proxyAccountLabels(target, resolveName).full} />
+              <LocateFixed size={15} aria-hidden="true" />
+            </button>}
+            <span className="codex-proxy-follow-error">{t(entry.errorKey ?? 'codex.proxy.saveFailed')}</span>
           </li>;
         })}</ul>}
       </div>

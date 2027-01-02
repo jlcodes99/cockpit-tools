@@ -137,6 +137,33 @@ pub struct Binding {
 }
 
 impl Binding {
+    fn check_observed_owner(
+        &self,
+        existing: Option<&(String, String)>,
+        stage: &'static str,
+        kind: &'static str,
+    ) -> Result<(), ServiceError> {
+        let Some((account, owner)) = existing else {
+            return Ok(());
+        };
+        let mismatch = match (account != &self.account_id, owner != &self.owner_id) {
+            (false, false) => return Ok(()),
+            (true, false) => "account",
+            (false, true) => "owner",
+            (true, true) => "both",
+        };
+        // Only fixed labels are safe to include here. Never log the binding,
+        // the upstream reference (even hashed), or the transcript.
+        tracing::warn!(target: "codex_api", stage, kind, mismatch, "upstream_state_owner_conflict");
+        Err(ServiceError::new(
+            409,
+            "upstream_state_owner_conflict",
+            format!(
+                "Upstream state is already bound to a different owner. Resume with the original account and workspace, or start a new conversation without the old state. [stage={stage} kind={kind} mismatch={mismatch}]"
+            ),
+        ))
+    }
+
     /// Partial-history publication can fall back to the replay plan if the
     /// active generation is missing either the input or the parameters.
     pub(super) fn needs_partial_history_plan(&self) -> bool {
@@ -1369,15 +1396,7 @@ impl IdentityStore {
                 // provenance remains immutable; it is not a new server resource.
                 continue;
             }
-            if existing.as_ref().is_some_and(|(account, owner)| {
-                account != &binding.account_id || owner != &binding.owner_id
-            }) {
-                return Err(ServiceError::new(
-                    409,
-                    "upstream_state_owner_conflict",
-                    "Upstream state is already bound to a different owner",
-                ));
-            }
+            binding.check_observed_owner(existing.as_ref(), "record", reference.kind)?;
             transaction.execute(
                 "INSERT INTO native_opaque_v1(caller,kind,digest,account,owner,session,thread,turn,expires)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
@@ -1955,4 +1974,67 @@ fn observation_shares_history_until_a_retry_repairs_it() {
     retry.abort_rebuild();
     assert!(before.cancelled.load(Ordering::Acquire));
     assert!(original.steering_scope().generation.is_none());
+}
+
+#[test]
+fn owner_conflicts_distinguish_reference_and_partial_writes_without_exposing_ids() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let store = IdentityStore::open(dir.path().join("identity.sqlite")).unwrap();
+    let binding = Binding {
+        caller: "private-caller".into(),
+        session_identity_mapping_enabled: true,
+        account_id: "private-account".into(),
+        owner_id: "private-owner".into(),
+        session_id: Some("private-session".into()),
+        thread_id: Some("private-thread".into()),
+        turn_id: None,
+        parent_thread_id: None,
+        portable_body: false,
+        input_blobs: vec![],
+        generation: None,
+        pending_input: None,
+        partial_content_seen: Default::default(),
+    };
+    let created = json!({"type":"response.created","response":{"id":"private-response"}});
+    store.observe_event(&binding, &created).unwrap();
+    store.observe_event(&binding, &created).unwrap();
+    let headers = HeaderMap::from_iter([(
+        axum::http::header::HeaderName::from_static("x-codex-turn-state"),
+        axum::http::HeaderValue::from_static("private-turn"),
+    )]);
+    store.observe_headers(&binding, &headers).unwrap();
+    let check = |error: ServiceError, stage: &str, kind: &str, mismatch: &str| {
+        assert_eq!(error.status, 409);
+        assert_eq!(error.code, "upstream_state_owner_conflict");
+        assert!(error.message.contains("new conversation"), "{}", error.message);
+        assert!(error.message.contains(&format!("stage={stage}")));
+        assert!(error.message.contains(&format!("kind={kind}")));
+        assert!(error.message.contains(&format!("mismatch={mismatch}")));
+        assert!(!error.message.contains("private-"));
+    };
+    let mut changed = binding.clone();
+    changed.owner_id = "private-other-owner".into();
+    check(store.observe_headers(&changed, &headers).unwrap_err(), "record", "turn_state", "owner");
+    changed.account_id = "private-other-account".into();
+    check(store.observe_event(&changed, &created).unwrap_err(), "record", "parent_response", "both");
+    changed.owner_id.clone_from(&binding.owner_id);
+    changed.generation = Some(Arc::new(rebuild::Generation {
+        id: "private-generation".into(),
+        base_revision: 0,
+        activate: true,
+        input: Some(vec![json!({"type":"message","role":"user","content":"private-text"})]),
+        parameters: Some(json!({})),
+        output: Default::default(),
+        cancelled: Default::default(),
+    }));
+    let incomplete = json!({"type":"response.incomplete","response":{
+        "status":"incomplete","id":"private-response","output":[]
+    }});
+    check(store.observe_event(&changed, &incomplete).unwrap_err(), "partial_history", "parent_response", "account");
+    // Conflicting writes must leave the actual owner's records intact.
+    store.observe_headers(&binding, &headers).unwrap();
+    store.observe_event(&binding, &created).unwrap();
+    let independent = Binding { caller: "private-other-caller".into(), ..changed };
+    store.observe_headers(&independent, &headers).unwrap();
 }

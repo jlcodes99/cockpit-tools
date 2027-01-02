@@ -789,3 +789,11 @@
   flex: none;
   object-fit: contain;
 }
+
+.workspace-account-line:has(.workspace-order-actions) {
+  grid-template-columns: var(--ws-control) minmax(0, 1fr) var(--ws-actions);
+}
+.workspace-account-list:has(.workspace-order-actions) .workspace-library-head {
+  padding-inline-start: calc(var(--ws-list-inset) + var(--ws-control) + var(--ws-row-gap));
+}
+.workspace-order-actions { display: grid; align-content: center; gap: 2px; }

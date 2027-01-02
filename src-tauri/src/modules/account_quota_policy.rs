@@ -32,6 +32,35 @@ pub(super) fn retain_unsupported_snapshot(
     true
 }
 
+pub(super) fn login_required(account: &Account) -> bool {
+    matches!(
+        account.quota_error.as_ref().and_then(|error| error.reason.as_deref()),
+        Some("invalid_grant" | "invalid_token" | "ANTIGRAVITY_QUOTA_AUTH_REQUIRED")
+    )
+}
+
+pub(super) async fn persist_failure(
+    account: &mut Account,
+    started_at: i64,
+    error: AgyQuotaError,
+    persist: impl AsyncFnOnce(&mut Account, &TokenData, Option<AgyQuotaCheck>) -> AppResult<()>,
+) -> AppResult<()> {
+    account.quota_error = Some(QuotaErrorInfo {
+        code: None,
+        message: error.reason.clone(),
+        reason: Some(error.reason.clone()),
+        validation_url: None,
+        timestamp: chrono::Utc::now().timestamp(),
+    });
+    let check = AgyQuotaCheck {
+        started_at,
+        error: Some(error),
+        fallback_succeeded: false,
+    };
+    let expected_token = account.token.clone();
+    persist(account, &expected_token, Some(check)).await
+}
+
 pub(super) async fn finish(
     account: &mut Account,
     started_at: i64,
@@ -63,20 +92,7 @@ pub(super) async fn finish(
                 return Ok(quota);
             }
             let reason = error.reason.clone();
-            let check = AgyQuotaCheck {
-                started_at,
-                error: Some(error),
-                fallback_succeeded: false,
-            };
-            account.quota_error = Some(QuotaErrorInfo {
-                code: None,
-                message: reason.clone(),
-                reason: Some(reason.clone()),
-                validation_url: None,
-                timestamp: chrono::Utc::now().timestamp(),
-            });
-            let expected_token = account.token.clone();
-            persist(account, &expected_token, Some(check)).await?;
+            persist_failure(account, started_at, error, persist).await?;
             return Err(AppError::Account(reason));
         }
     };
@@ -133,6 +149,56 @@ mod tests {
             quota: QuotaData::new(),
             renewed_token: None,
         }
+    }
+
+    #[tokio::test]
+    async fn rejected_login_keeps_history_until_newer_refresh_or_reauthorization() {
+        use crate::modules::antigravity_cli_quota::QuotaError;
+        let Some(_root) = modules::account_storage_tests::isolated_data(concat!(
+            module_path!(), "::rejected_login_keeps_history_until_newer_refresh_or_reauthorization"
+        )) else { return };
+        let seed = account();
+        let mut cached = upsert_account(seed.email, None, seed.token).unwrap();
+        let mut quota = QuotaData::new();
+        quota.add_model("gemini-weekly".into(), None, 100, String::new());
+        cached.quota = Some(quota);
+        save_account(&cached).unwrap();
+        let mut old = load_account(&cached.id).unwrap();
+        let mut failed = old.clone();
+        persist_failure(&mut failed, 10, QuotaError::AuthRequired.into(), merge_quota_refresh_state)
+            .await.unwrap();
+        let mut stored = load_account(&cached.id).unwrap();
+        assert!(login_required(&stored));
+        assert!(QuotaRefreshTrigger::Auto.skip_failed_login(&stored));
+        assert!(!QuotaRefreshTrigger::ManualBatch.skip_failed_login(&stored));
+        assert!(!stored.disabled);
+        assert_eq!(stored.quota.as_ref().unwrap().models[0].percentage, 100);
+        assert_eq!(
+            stored.agy_quota_check.as_ref().unwrap().error.as_ref().unwrap().reason,
+            "ANTIGRAVITY_QUOTA_AUTH_REQUIRED"
+        );
+
+        finish(&mut stored, 12, Ok(snapshot()), merge_quota_refresh_state).await.unwrap();
+        assert!(!QuotaRefreshTrigger::Auto.skip_failed_login(&stored));
+        assert!(persist_failure(
+            &mut failed, 11, QuotaError::InvalidGrant.into(), merge_quota_refresh_state
+        ).await.is_err());
+        assert!(!login_required(&load_account(&cached.id).unwrap()));
+
+        persist_failure(&mut stored, 13, QuotaError::InvalidGrant.into(), merge_quota_refresh_state)
+            .await.unwrap();
+        let mut renewed = stored.token.clone();
+        renewed.refresh_token = "new-grant".into();
+        let authorized = upsert_account(stored.email, None, renewed).unwrap();
+        assert_eq!(authorized.id, cached.id);
+        assert!(authorized.agy_quota_check.is_none());
+        assert!(!login_required(&authorized));
+        assert!(persist_failure(
+            &mut old, 14, QuotaError::AuthRequired.into(), merge_quota_refresh_state
+        ).await.is_err());
+        let latest = load_account(&cached.id).unwrap();
+        assert!(!login_required(&latest));
+        assert_eq!(latest.token.refresh_token, "new-grant");
     }
 
     #[tokio::test]

@@ -1,3 +1,5 @@
+import { PelicanAccountPicker } from './PelicanAccountPicker';
+import { parsePelicanModels, pelicanPreferenceKey, savePelicanModel, sortedPelicanModels } from './pelicanModelDefaults';
 import { PelicanProviderSetup } from './PelicanProviderSetup';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,9 +24,7 @@ import {
 import { SingleSelectDropdown } from '../../SingleSelectDropdown';
 import { ModalErrorMessage, useModalErrorState } from '../../ModalErrorMessage';
 import { pelicanError } from './pelicanUtils';
-import { defaultPelicanConcurrency, eligiblePelicanAccounts, parsePelicanConcurrency } from './pelicanSetupModel';
-import { PelicanAccountPicker } from './PelicanAccountPicker';
-import { sortedPelicanModels } from './pelicanModelDefaults';
+import { defaultPelicanConcurrency, parsePelicanConcurrency, eligiblePelicanAccounts } from './pelicanSetupModel';
 import { PELICAN_BENCHMARKS, PELICAN_BENCHMARK_IDS, pelicanBenchmark, pelicanBenchmarkLabel, type PelicanBenchmark } from './pelicanBenchmarks';
 import { PelicanReference } from './PelicanReference';
 
@@ -59,6 +59,10 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
     String(providerMode ? draft.concurrency : defaultPelicanConcurrency(selectedAccountIdsStore.length)),
   );
   const concurrencyManuallyEdited = useRef(false);
+  const savedModel = parsePelicanModels(useDurableUiSetting(pelicanPreferenceKey(testMode)));
+  const currentEffort = fingerprintMode ? fingerprintEffort : effort;
+  const pinnedModel = savedModel.pinned;
+  const modelPinned = pinnedModel?.model === model.trim() && pinnedModel?.effort === currentEffort;
   const [presets, setPresets] = useState<CodexWakeupModelPreset[]>([]);
   const [localBusy, setBusy] = useState(false);
   const [preparingImages, setPreparingImages] = useState(false);
@@ -197,6 +201,41 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
     finally { setBusy(false); }
   };
 
+  const toggleModelPin = async () => {
+    if (busy || !model.trim()) return;
+    fieldChanged();
+    setBusy(true);
+    try {
+      await savePelicanModel(testMode, 'pinned', modelPinned ? undefined : {
+        model: model.trim(), effort: currentEffort,
+      });
+    } catch {
+      error.set(t('common.quickActions.failed'));
+    } finally { setBusy(false); }
+  };
+  const presetPicker = <div className="pelican-model-options">
+    {presets.length > 0 && <SingleSelectDropdown
+      value={presets.find(preset => preset.model === model)?.id ?? ''}
+      options={presets.map(preset => ({
+        value: preset.id, label: preset.name || preset.model, title: preset.model,
+        searchText: [preset.name, preset.model].join(' '),
+      }))}
+      search={{ label: t('workspaceUi.searchModels'), emptyLabel: t('workspaceUi.noMatches') }}
+      placeholder={t('pelican.model')} ariaLabel={t('pelican.model')} disabled={busy}
+      onChange={id => {
+        const preset = presets.find(entry => entry.id === id);
+        if (!preset) return;
+        setModel(preset.model);
+        if (!fingerprintMode) setEffort(preset.default_reasoning_effort);
+        fieldChanged();
+      }}
+    />}
+    <button type="button" className="btn btn-secondary btn-sm" aria-pressed={modelPinned}
+      disabled={busy || !model.trim()} onClick={() => void toggleModelPin()}>
+      {t(modelPinned ? 'pelican.unpinModel' : 'pelican.pinModel')}
+    </button>
+  </div>;
+
   const matchedBenchmark = pelicanBenchmark(prompt);
   const currentBenchmark = customMode ? 'custom' : matchedBenchmark;
   const isPinned = Boolean(pinnedPrompt) && pinnedPrompt === prompt;
@@ -222,10 +261,6 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
     });
   }
 
-  const modelOptions = presets.map(preset => ({
-    value: preset.id, label: preset.name || preset.model, title: preset.model,
-    searchText: [preset.name, preset.model].join(' '),
-  }));
   const showAccountPicker = !providerMode;
   const showProviderPicker = providerMode;
   const showFingerprintAccountModel = !providerMode || selectedIds.length > 0;
@@ -313,20 +348,7 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
                   onChange={(event) => { setModel(event.target.value); fieldChanged(); }}
                 />
                 {fieldError === 'model' && <span className="pelican-field-error" role="alert">{t('pelican.required')}</span>}
-                {presets.length > 0 && (
-                  <SingleSelectDropdown
-                    value={presets.find((preset) => preset.model === model)?.id ?? ''}
-                    options={modelOptions}
-                    search={{ label: t('workspaceUi.searchModels'), emptyLabel: t('workspaceUi.noMatches') }}
-                    placeholder={t('pelican.model')}
-                    ariaLabel={t('pelican.model')}
-                    disabled={busy}
-                    onChange={(id) => {
-                      const preset = presets.find((entry) => entry.id === id);
-                      if (preset) { setModel(preset.model); setEffort(preset.default_reasoning_effort); fieldChanged(); }
-                    }}
-                  />
-                )}
+                {presetPicker}
               </label>
             )}
             <label>{t('pelican.effort')}
@@ -424,20 +446,7 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
                   onChange={(event) => { setModel(event.target.value); fieldChanged(); }}
                 />
                 {fieldError === 'model' && <span className="pelican-field-error" role="alert">{t('pelican.required')}</span>}
-                {presets.length > 0 && (
-                  <SingleSelectDropdown
-                    value={presets.find((preset) => preset.model === model)?.id ?? ''}
-                    options={modelOptions}
-                    search={{ label: t('workspaceUi.searchModels'), emptyLabel: t('workspaceUi.noMatches') }}
-                    placeholder={t('pelican.model')}
-                    ariaLabel={t('pelican.model')}
-                    disabled={busy}
-                    onChange={(id) => {
-                      const preset = presets.find((entry) => entry.id === id);
-                      if (preset) { setModel(preset.model); fieldChanged(); }
-                    }}
-                  />
-                )}
+                {presetPicker}
               </label>
             )}
             <label>{t('pelican.effort')}
@@ -490,19 +499,9 @@ export function PelicanSetup({ mask }: { mask: (value: string) => string }) {
         />
       )}
 
-      {showAccountPicker && (
-        <PelicanAccountPicker
-          accounts={eligible}
-          selected={selected}
-          mask={mask}
-          busy={busy}
-          invalid={fieldError === 'accounts'}
-          onChange={(next) => {
-            setSelectedAccountIdsStore([...next]);
-            fieldChanged();
-          }}
-        />
-      )}
+      {showAccountPicker && <PelicanAccountPicker accounts={eligible} selected={selected}
+        onChange={next => { setSelectedAccountIdsStore([...next]); fieldChanged(); }}
+        mask={mask} busy={busy} invalid={fieldError === 'accounts'} />}
 
       {fingerprintMode && (
         <details className="pelican-fp-advanced" open={fingerprintOptions.image || fingerprintOptions.tokenizer}>

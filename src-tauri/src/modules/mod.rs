@@ -80,6 +80,7 @@ mod buddy_desktop_session;
 pub mod codebuddy_account;
 mod codebuddy_plan;
 pub(crate) mod codebuddy_cli;
+pub(crate) mod codebuddy_cli_sessions;
 pub(crate) mod codebuddy_terminal_follow;
 pub mod codebuddy_cn_account;
 #[path = "../../../crates/cockpit-core/src/modules/codebuddy_cli_auth.rs"]

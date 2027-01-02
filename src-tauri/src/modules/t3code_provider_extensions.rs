@@ -14,7 +14,7 @@ use crate::models::t3code::{T3CodeBindableAccountView, T3CodeQuotaRemaining, T3C
 use crate::models::workbuddy::WorkbuddyAccount;
 use crate::modules::{
     atomic_write, codebuddy_account, codebuddy_cn_account, config, grok_account,
-    minimax_code_account, workbuddy_account, workbuddy_ai_account,
+    minimax_code_account, workbuddy_ai_account,
 };
 
 use super::{
@@ -74,7 +74,7 @@ pub fn default_display_name(platform: &str) -> &'static str {
         DRIVER_CODEX => "Codex",
         DRIVER_ANTIGRAVITY => "Antigravity",
         DRIVER_CLAUDE => "Claude",
-        PLATFORM_WORKBUDDY => "WorkBuddy",
+        PLATFORM_WORKBUDDY => "CodeBuddy CLI",
         PLATFORM_WORKBUDDY_AI => "WorkBuddy AI",
         PLATFORM_CODEBUDDY => "CodeBuddy",
         PLATFORM_CODEBUDDY_CN => "CodeBuddy CN",
@@ -458,6 +458,28 @@ pub(crate) fn workbuddy_display_plan(account: &WorkbuddyAccount) -> Option<Strin
         .or_else(|| workbuddy_plan(account, false).map(str::to_owned))
 }
 
+use crate::modules::codex_native_api::workbuddy_cli;
+
+fn standalone_cli_view(platform: &str, row: workbuddy_cli::accounts::Account) -> T3CodeBindableAccountView {
+    let windows = row.balance()
+        .map(credit_window).into_iter().collect();
+    T3CodeBindableAccountView {
+        id: row.id,
+        driver: platform.to_string(),
+        email: row.name.clone(),
+        display_name: Some(row.name),
+        plan_badge: row.plan_type.unwrap_or_else(|| "UNKNOWN".to_owned()),
+        region: None, plan_badge_kind: None,
+        auth_mode: "oauth".to_string(),
+        auth_expired: row.needs_login,
+        is_api_service: false, workspace_id: None,
+        quota_updated_at: normalize_quota_timestamp(row.credits.updated_at),
+        windows,
+        quota_summary_groups: None, provider_quota: None,
+        primary_percent: None, secondary_percent: None, speed_tok_per_sec: None, cache_hit_percent: None,
+    }
+}
+
 fn build_workbuddy_family_view(
     platform: &str,
     acc: WorkbuddyAccount,
@@ -737,9 +759,8 @@ pub(super) fn load_extra_bindable_account(
     id: &str,
 ) -> Option<T3CodeBindableAccountView> {
     match platform {
-        PLATFORM_WORKBUDDY => {
-            build_workbuddy_family_view(platform, workbuddy_account::load_account(id)?)
-        }
+        PLATFORM_WORKBUDDY => workbuddy_cli::accounts::get(id)
+            .map(|row| standalone_cli_view(platform, row)),
         PLATFORM_WORKBUDDY_AI => {
             build_workbuddy_family_view(platform, workbuddy_ai_account::load(id).ok()?)
         }
@@ -762,10 +783,10 @@ pub(crate) fn build_extra_bindable_accounts(
         .iter()
         .filter_map(|&platform| {
             let accounts = match platform {
-                PLATFORM_WORKBUDDY => workbuddy_account::list_accounts()
-                    .into_iter()
-                    .filter_map(|account| build_workbuddy_family_view(platform, account))
-                    .collect(),
+                PLATFORM_WORKBUDDY => workbuddy_cli::accounts::list().unwrap_or_else(|_| {
+                    crate::modules::logger::log_warn("[T3 Code] Cannot read independent CodeBuddy CLI logins");
+                    Vec::new()
+                }).into_iter().map(|row| standalone_cli_view(platform, row)).collect(),
                 PLATFORM_WORKBUDDY_AI => workbuddy_ai_account::list()
                     .unwrap_or_default()
                     .into_iter()
@@ -881,9 +902,7 @@ pub async fn refresh_extended_account_quota(
         return provider.refresh_quota(account_id).await;
     }
     match platform {
-        PLATFORM_WORKBUDDY => workbuddy_account::refresh_account_token(account_id)
-            .await
-            .map(|_| ()),
+        PLATFORM_WORKBUDDY => workbuddy_cli::credits::refresh_account(account_id).await,
         PLATFORM_WORKBUDDY_AI => {
             crate::commands::workbuddy_ai::refresh_workbuddy_ai_token(account_id.to_string())
                 .await
@@ -962,70 +981,6 @@ pub(crate) fn resolve_cli_binary(
     None
 }
 
-pub(crate) fn resolve_workbuddy_domestic_executable() -> Result<PathBuf, String> {
-    let cfg_path = config::get_user_config().workbuddy_app_path;
-    let trimmed = cfg_path.trim();
-
-    #[cfg(target_os = "macos")]
-    {
-        let mut bundles = Vec::new();
-        if !trimmed.is_empty() {
-            let p = PathBuf::from(trimmed);
-            if p.extension().is_some_and(|e| e == "app") {
-                bundles.push(p);
-            } else if let Some(bundle) = p.ancestors().nth(3).filter(|b| b.extension().is_some_and(|e| e == "app")) {
-                bundles.push(bundle.to_path_buf());
-            } else if p.is_file() {
-                return Ok(p);
-            }
-        }
-        bundles.push(PathBuf::from("/Applications/WorkBuddy.app"));
-        if let Some(home) = dirs::home_dir() {
-            bundles.push(home.join("Applications/WorkBuddy.app"));
-        }
-        for bundle in bundles {
-            for bin_name in ["Electron", "WorkBuddy"] {
-                let exe = bundle.join("Contents/MacOS").join(bin_name);
-                if exe.is_file() && workbuddy_ai_account::executable_at(&bundle).is_none() {
-                    return Ok(exe);
-                }
-            }
-        }
-        Err("未找到 WorkBuddy 桌面客户端，请先安装 WorkBuddy 或在设置中指定路径".to_string())
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let mut candidates = Vec::new();
-        if !trimmed.is_empty() {
-            let p = PathBuf::from(trimmed);
-            if p.is_dir() {
-                candidates.push(p.join("WorkBuddy.exe"));
-            } else {
-                candidates.push(p);
-            }
-        }
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            candidates.push(PathBuf::from(local).join("Programs\\WorkBuddy\\WorkBuddy.exe"));
-        }
-        if let Ok(pf) = std::env::var("PROGRAMFILES") {
-            candidates.push(PathBuf::from(pf).join("WorkBuddy\\WorkBuddy.exe"));
-        }
-        for exe in candidates {
-            if exe.is_file() && workbuddy_ai_account::executable_at(&exe).is_none() {
-                return Ok(exe);
-            }
-        }
-        Err("未找到 WorkBuddy 桌面客户端，请先安装 WorkBuddy 或在设置中指定路径".to_string())
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let _ = trimmed;
-        Err("当前系统暂不支持 WorkBuddy 桌面版内置组件启动".to_string())
-    }
-}
-
 pub(crate) fn resolve_workbuddy_ai_executable() -> Result<PathBuf, String> {
     let cfg_path = config::get_user_config().workbuddy_ai_app_path;
     let trimmed = cfg_path.trim();
@@ -1083,7 +1038,9 @@ fn resolve_node_host_for_wrapper() -> Result<(PathBuf, bool), String> {
     Ok((t3_exe, true))
 }
 
-pub(crate) const WORKBUDDY_NODE_LAUNCHER_JS: &str = r#"const { mkdirSync, readFileSync } = require('node:fs');
+pub(super) const WORKBUDDY_CLI_LAUNCHER: &str = include_str!("t3code_workbuddy_cli.cjs");
+
+const WORKBUDDY_AI_NODE_LAUNCHER: &str = r#"const { mkdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { StringDecoder } = require('node:string_decoder');
@@ -1136,13 +1093,9 @@ process.env.CODEBUDDY_DISABLE_SESSION_HISTORY_CLEANUP = '1';
 process.env.CODEBUDDY_PLUGIN_BACKGROUND_MANAGEMENT = '0';
 process.env.DISABLE_AUTOUPDATER = '1';
 
-if (secret.domestic) {
-  process.env.CODEBUDDY_INTERNET_ENVIRONMENT = 'internal';
-  process.env.CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT = 'internal';
-} else {
-  delete process.env.CODEBUDDY_INTERNET_ENVIRONMENT;
-  delete process.env.CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT;
-}
+if (secret.domestic !== false) throw new Error('WorkBuddy AI account required');
+delete process.env.CODEBUDDY_INTERNET_ENVIRONMENT;
+delete process.env.CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT;
 
 useAcpStdout();
 const cliPath = secret.cliPath;
@@ -1335,38 +1288,34 @@ pub fn write_extended_account_binding(
 
     match platform {
         PLATFORM_WORKBUDDY | PLATFORM_WORKBUDDY_AI => {
-            let domestic = platform == PLATFORM_WORKBUDDY;
-            let account = if domestic {
-                workbuddy_account::renewal::current_for_acp(account_id)
-                    .ok_or_else(|| "WorkBuddy 账号不存在".to_string())?
+            // Keep the historical WorkBuddy driver ID so existing T3 threads
+            // stay attached. Domestic accounts must have a personal CLI login.
+            let (command, settings, launcher) = if platform == PLATFORM_WORKBUDDY {
+                let settings = workbuddy_cli::t3_profile(account_id)?.ok_or("workbuddy_cli_login_required")?;
+                email = workbuddy_cli::accounts::get(account_id)
+                    .ok_or("workbuddy_cli_login_required")?.name;
+                (settings["node"].clone(), settings, WORKBUDDY_CLI_LAUNCHER)
             } else {
-                workbuddy_ai_account::load(account_id)
-                    .map_err(|_| "WorkBuddy AI 账号不存在".to_string())?
+                let account = workbuddy_ai_account::load(account_id)
+                    .map_err(|_| "WorkBuddy AI 账号不存在".to_string())?;
+                if account.access_token.trim().is_empty() {
+                    return Err("所选 WorkBuddy 账号缺少有效登录凭据".to_string());
+                }
+                email = account.email;
+                let electron = resolve_workbuddy_ai_executable()?;
+                let cli_path = resolve_workbuddy_unpacked_cli(&electron)?;
+                environment.push(env_item("ELECTRON_RUN_AS_NODE", "1"));
+                (json!(electron), json!({
+                    "accessToken": account.access_token, "cliPath": cli_path, "domestic": false,
+                }), WORKBUDDY_AI_NODE_LAUNCHER)
             };
-            if account.access_token.trim().is_empty() {
-                return Err("所选 WorkBuddy 账号缺少有效登录凭据".to_string());
-            }
-            email = account.email.clone();
-            let electron_exe = if domestic {
-                resolve_workbuddy_domestic_executable()?
-            } else {
-                resolve_workbuddy_ai_executable()?
-            };
-            let cli_path = resolve_workbuddy_unpacked_cli(&electron_exe)?;
-            let secret_json = serde_json::to_string_pretty(&json!({
-                "accessToken": account.access_token,
-                "cliPath": cli_path,
-                "domestic": domestic,
-            }))
-            .map_err(|e| e.to_string())?;
-            write_private_file(&instance_root.join("auth-secret.json"), &secret_json)?;
+            write_private_file(&instance_root.join("auth-secret.json"), &settings.to_string())?;
             let launcher_path = instance_root.join("launch.cjs");
-            write_private_file(&launcher_path, WORKBUDDY_NODE_LAUNCHER_JS)?;
+            write_private_file(&launcher_path, launcher)?;
 
             config_patch.insert("source".to_string(), json!("local"));
-            config_patch.insert("commandPath".to_string(), json!(electron_exe));
+            config_patch.insert("commandPath".to_string(), command);
             config_patch.insert("commandArgs".to_string(), json!([launcher_path]));
-            environment.push(env_item("ELECTRON_RUN_AS_NODE", "1"));
         }
         PLATFORM_CODEBUDDY | PLATFORM_CODEBUDDY_CN => {
             let domestic = platform == PLATFORM_CODEBUDDY_CN;

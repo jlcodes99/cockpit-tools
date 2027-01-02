@@ -94,6 +94,7 @@ const resolvers = {
   grok: getGrokPlanPresentation,
   codebuddy: suite('codebuddy'),
   codebuddy_cn: suite('codebuddy_cn'),
+  codebuddy_cli: (account: { planType?: string | null }) => getCodebuddySuiteSnapshotPlanBadge('codebuddy_cli', account.planType),
   workbuddy: suite('workbuddy'),
   workbuddy_ai: suite('workbuddy_ai'),
   zcode: getZcodePlanPresentation,
@@ -121,7 +122,7 @@ export function getPlatformPlanBadge<P extends AccountPlatform>(
 
 /** Only use for provider bindings and recycle summaries that lack a live account. */
 export function getSnapshotPlanBadge(
-  driver: T3CodeDriverKind | 'gemini_desktop', accountId: string | undefined, raw: string | null | undefined, t: Translate,
+  driver: T3CodeDriverKind | 'gemini_desktop' | 'codebuddy_cli', accountId: string | undefined, raw: string | null | undefined, t: Translate,
 ): PlanBadge {
   const platform = driver === 'codex' ? codexSnapshotPlanPlatform(accountId) : driver;
   const value = raw?.trim();
@@ -133,6 +134,7 @@ export function getSnapshotPlanBadge(
       return getGeminiTierPresentation(getGeminiTierBadge({ plan_tier: plan }), t);
     case 'codebuddy':
     case 'codebuddy_cn':
+    case 'codebuddy_cli':
     case 'workbuddy':
     case 'workbuddy_ai':
       return getCodebuddySuiteSnapshotPlanBadge(platform, plan);

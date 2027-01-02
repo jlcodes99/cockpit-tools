@@ -99,6 +99,7 @@ interface GeneralConfig extends GeminiRefreshConfig {
   grok_auto_refresh_minutes: number;
   codebuddy_auto_refresh_minutes: number;
   codebuddy_cn_auto_refresh_minutes: number;
+  codebuddy_cli_auto_refresh_minutes: number;
   workbuddy_auto_refresh_minutes: number;
   workbuddy_ai_auto_refresh_minutes: number;
   minimax_code_auto_refresh_minutes: number;
@@ -232,17 +233,11 @@ export function useAutoRefresh() {
   const refreshAllKiroTokens = useKiroAccountStore((state) => state.refreshAllTokens);
   const fetchCurrentKiroAccountId = useKiroAccountStore((state) => state.fetchCurrentAccountId);
   const refreshKiroToken = useKiroAccountStore((state) => state.refreshToken);
-  const refreshAllCursorTokens = useCursorAccountStore((state) => state.refreshAllTokens);
-  const fetchCurrentCursorAccountId = useCursorAccountStore((state) => state.fetchCurrentAccountId);
-  const refreshCursorToken = useCursorAccountStore((state) => state.refreshToken);
   const refreshAllGrokTokens = useGrokAccountStore((state) => state.refreshAllTokens);
   const fetchCurrentGrokAccountId = useGrokAccountStore((state) => state.fetchCurrentAccountId);
   const refreshGrokToken = useGrokAccountStore((state) => state.refreshToken);
-  const refreshAllWorkbuddyTokens = useWorkbuddyAccountStore((state) => state.refreshAllTokens);
   const refreshAllWorkbuddyAiTokens = useWorkbuddyAiAccountStore((state) => state.refreshAllTokens);
-  const fetchCurrentWorkbuddyAccountId = useWorkbuddyAccountStore((state) => state.fetchCurrentAccountId);
   const fetchCurrentWorkbuddyAiAccountId = useWorkbuddyAiAccountStore((state) => state.fetchCurrentAccountId);
-  const refreshWorkbuddyToken = useWorkbuddyAccountStore((state) => state.refreshToken);
   const refreshWorkbuddyAiToken = useWorkbuddyAiAccountStore((state) => state.refreshToken);
   const refreshAllMinimaxCodeTokens = useMinimaxCodeAccountStore((state) => state.refreshAllTokens);
   const fetchCurrentMinimaxCodeAccountId = useMinimaxCodeAccountStore((state) => state.fetchCurrentAccountId);
@@ -443,13 +438,16 @@ export function useAutoRefresh() {
             }
             await refreshProviderToken(accountId);
           };
-          const runCodebuddyAutomaticRefresh = async (
-            platform: 'codebuddy' | 'codebuddy_cn',
+          const runAutomaticTokenRefresh = async (
+            platform: 'codebuddy' | 'codebuddy_cn' | 'workbuddy' | 'cursor',
             currentOnly: boolean,
           ) => {
-            const store = platform === 'codebuddy'
-              ? useCodebuddyAccountStore.getState()
-              : useCodebuddyCnAccountStore.getState();
+            const store = ({
+              codebuddy: useCodebuddyAccountStore,
+              codebuddy_cn: useCodebuddyCnAccountStore,
+              workbuddy: useWorkbuddyAccountStore,
+              cursor: useCursorAccountStore,
+            })[platform].getState();
             const accountId = currentOnly ? await store.fetchCurrentAccountId() : null;
             if (currentOnly && !accountId) {
               return;
@@ -604,12 +602,8 @@ export function useAutoRefresh() {
               currentMinutes: resolveCurrentMinutes('cursor', currentAccountEmails.cursor, currentRefreshMinutesMap),
               fullRefreshingRef: cursorRefreshingRef,
               currentRefreshingRef: cursorCurrentRefreshingRef,
-              runFullRefresh: async () => {
-                await refreshAllCursorTokens();
-              },
-              runCurrentRefresh: async () => {
-                await runProviderCurrentRefresh(fetchCurrentCursorAccountId, refreshCursorToken);
-              },
+              runFullRefresh: () => runAutomaticTokenRefresh('cursor', false),
+              runCurrentRefresh: () => runAutomaticTokenRefresh('cursor', true),
             },
             {
               key: 'grok',
@@ -632,8 +626,8 @@ export function useAutoRefresh() {
               currentMinutes: resolveCurrentMinutes('codebuddy', currentAccountEmails.codebuddy, currentRefreshMinutesMap),
               fullRefreshingRef: codebuddyRefreshingRef,
               currentRefreshingRef: codebuddyCurrentRefreshingRef,
-              runFullRefresh: () => runCodebuddyAutomaticRefresh('codebuddy', false),
-              runCurrentRefresh: () => runCodebuddyAutomaticRefresh('codebuddy', true),
+              runFullRefresh: () => runAutomaticTokenRefresh('codebuddy', false),
+              runCurrentRefresh: () => runAutomaticTokenRefresh('codebuddy', true),
             },
             {
               key: 'codebuddy_cn',
@@ -642,8 +636,8 @@ export function useAutoRefresh() {
               currentMinutes: resolveCurrentMinutes('codebuddy_cn', currentAccountEmails.codebuddy_cn, currentRefreshMinutesMap),
               fullRefreshingRef: codebuddyCnRefreshingRef,
               currentRefreshingRef: codebuddyCnCurrentRefreshingRef,
-              runFullRefresh: () => runCodebuddyAutomaticRefresh('codebuddy_cn', false),
-              runCurrentRefresh: () => runCodebuddyAutomaticRefresh('codebuddy_cn', true),
+              runFullRefresh: () => runAutomaticTokenRefresh('codebuddy_cn', false),
+              runCurrentRefresh: () => runAutomaticTokenRefresh('codebuddy_cn', true),
             },
             {
               key: 'workbuddy',
@@ -652,15 +646,8 @@ export function useAutoRefresh() {
               currentMinutes: resolveCurrentMinutes('workbuddy', currentAccountEmails.workbuddy, currentRefreshMinutesMap),
               fullRefreshingRef: workbuddyRefreshingRef,
               currentRefreshingRef: workbuddyCurrentRefreshingRef,
-              runFullRefresh: async () => {
-                await refreshAllWorkbuddyTokens();
-              },
-              runCurrentRefresh: async () => {
-                await runProviderCurrentRefresh(
-                  fetchCurrentWorkbuddyAccountId,
-                  refreshWorkbuddyToken,
-                );
-              },
+              runFullRefresh: () => runAutomaticTokenRefresh('workbuddy', false),
+              runCurrentRefresh: () => runAutomaticTokenRefresh('workbuddy', true),
             },
             {
               key: 'workbuddy_ai',
@@ -872,6 +859,17 @@ export function useAutoRefresh() {
             }
           }
 
+          if (config.codebuddy_cli_auto_refresh_minutes > 0) {
+            tasks.push({
+              key: 'full:codebuddy_cli',
+              label: 'CodeBuddy CLI',
+              intervalMs: minutesToMs(Math.max(5, config.codebuddy_cli_auto_refresh_minutes)),
+              initialDelayMs: 8000,
+              shouldSkip: () => isPlatformDisabled('codebuddy_cli'),
+              run: () => invoke<void>('schedule_codebuddy_cli_refresh'),
+            });
+          }
+
           const geminiMinutes = config.gemini_desktop_auto_refresh_minutes ?? GEMINI_DEFAULT_REFRESH_MINUTES;
           if (geminiMinutes > 0 && isPlatformAvailable('gemini_desktop')) {
             tasks.push({
@@ -975,7 +973,6 @@ export function useAutoRefresh() {
     fetchCodexAccounts,
     fetchCurrentClaudeAccountId,
     fetchCurrentCodexAccount,
-    fetchCurrentCursorAccountId,
     fetchCurrentGrokAccountId,
     fetchCurrentGhcpAccountId,
     fetchCurrentKiroAccountId,
@@ -985,12 +982,10 @@ export function useAutoRefresh() {
     fetchCurrentT3codeAccountId,
     fetchTraeAccounts,
     fetchCurrentWindsurfAccountId,
-    fetchCurrentWorkbuddyAccountId,
     fetchCurrentWorkbuddyAiAccountId,
     fetchCurrentMinimaxCodeAccountId,
     fetchCurrentZedAccountId,
     refreshAllClaudeQuotas,
-    refreshAllCursorTokens,
     refreshAllGrokTokens,
     refreshAllGhcpTokens,
     refreshAllKiroTokens,
@@ -999,12 +994,10 @@ export function useAutoRefresh() {
     refreshAllZcodeTokens,
     refreshAllT3codeTokens,
     refreshAllWindsurfTokens,
-    refreshAllWorkbuddyTokens,
     refreshAllWorkbuddyAiTokens,
     refreshAllMinimaxCodeTokens,
     refreshAllZedTokens,
     refreshClaudeQuota,
-    refreshCursorToken,
     refreshGrokToken,
     refreshGhcpToken,
     refreshKiroToken,
@@ -1014,7 +1007,6 @@ export function useAutoRefresh() {
     refreshT3codeToken,
     refreshTraeToken,
     refreshWindsurfToken,
-    refreshWorkbuddyToken,
     refreshWorkbuddyAiToken,
     refreshMinimaxCodeToken,
     refreshZedToken,

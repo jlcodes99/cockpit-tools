@@ -9,11 +9,14 @@ import { useLaunchTerminalOptions } from '../../hooks/useLaunchTerminalOptions';
 import { useDurableUiSetting } from '../../hooks/useDurableUiSetting';
 import { CliLaunchFields } from '../CliLaunchFields';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
-import { getCodebuddyCliLaunchCommand, getCodebuddyCliWorkingDir, getCodebuddyCliTerminalFollowStatus, installCodebuddyCliTerminalFollow, uninstallCodebuddyCliTerminalFollow, launchCodebuddyCli, type CodebuddyCliAccountRef, type CodebuddyCliLaunchTarget } from '../../services/codebuddyCliService';
+import { getCodebuddyCliLaunchCommand, getCodebuddyCliWorkingDir, getCodebuddyCliTerminalFollowStatus, installCodebuddyCliTerminalFollow, uninstallCodebuddyCliTerminalFollow, launchCodebuddyCli, type CodebuddyCliInstance, type CodebuddyCliSession, type CodebuddyCliLaunchAccount, type CodebuddyCliLaunchTarget } from '../../services/codebuddyCliService';
 import { readMissingLaunchPathApp } from '../../utils/appLaunchPath';
 import { presentWindowsOperationError } from '../../utils/windowsOperationDialog';
 import { CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY, previewDurableUiSetting } from '../../utils/durableUiSettings';
 import { CodebuddyIcon } from '../icons/CodebuddyIcon';
+import { T3CodeIcon } from '../icons/T3CodeIcon';
+import { CodexIcon } from '../icons/CodexIcon';
+import { getPlatformLabel } from '../../utils/platformLabel';
 import { ModalErrorMessage } from '../ModalErrorMessage';
 import { ClientInitializationStatus } from '../ClientInitializationStatus';
 import { PlatformLaunchPathField } from '../PlatformLaunchPathField';
@@ -24,7 +27,12 @@ type LaunchMode = 'desktop' | 'cli' | 'inject';
 type InjectTarget = 'vscode' | 'jetbrains' | 'cli';
 
 interface Props {
-  account: CodebuddyCliAccountRef;
+  account: CodebuddyCliLaunchAccount;
+  instance?: CodebuddyCliInstance;
+  session?: CodebuddyCliSession;
+  recovery?: boolean;
+  onOpenT3?: () => void;
+  onOpenCodexLaunch?: () => void;
   accountLabel: string;
   plan: string;
   planClass: string;
@@ -37,7 +45,8 @@ interface Props {
 }
 
 export function CodebuddyLaunchDialog({
-  account, accountLabel, plan, planClass, initialMode = 'desktop', onLaunchDesktop, onInjectVscodeExt, onInjectJetBrains, onInjectCli, onClose,
+  account, accountLabel, plan, planClass, instance, session, initialMode = 'desktop', onLaunchDesktop, recovery,
+  onOpenT3, onOpenCodexLaunch, onInjectVscodeExt, onInjectJetBrains, onInjectCli, onClose,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -45,16 +54,20 @@ export function CodebuddyLaunchDialog({
   const directory = useRef<HTMLInputElement>(null);
   const edited = useRef(false);
   const pending = useRef(false);
-  const launchModeKey = account.region === 'china' && onLaunchDesktop ? CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY : undefined;
+  const personal = 'cliLoginId' in account;
+  const accountId = personal ? account.cliLoginId : account.accountId;
+  const region = personal ? undefined : account.region;
+  const launchModeKey = region === 'china' && onLaunchDesktop ? CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY : undefined;
   const rememberedMode = useDurableUiSetting(launchModeKey);
   const [selectedMode, setSelectedMode] = useState<LaunchMode>();
-  const mode = onLaunchDesktop
+  const mode = !personal && onLaunchDesktop
     ? selectedMode ?? (rememberedMode === 'cli' || rememberedMode === 'desktop' ? rememberedMode : initialMode)
     : 'cli';
-  const [workingDir, setWorkingDir] = useState('');
+  const [recover, setRecover] = useState(Boolean(session && recovery));
+  const [workingDir, setWorkingDir] = useState(recover ? '' : instance?.workingDir ?? session?.workingDir ?? '');
   const [customCommand, setCustomCommand] = useState('');
   const [commandCopied, setCommandCopied] = useState(false);
-  const [loadingDirectory, setLoadingDirectory] = useState(true);
+  const [loadingDirectory, setLoadingDirectory] = useState(!instance && !session);
   const [directoryReadFailed, setDirectoryReadFailed] = useState(false);
   const [launching, setLaunching] = useState(false);
   // 注入目标独立 loading：只有被点击的目标按钮显示转圈，避免两个按钮一起转。
@@ -72,15 +85,23 @@ export function CodebuddyLaunchDialog({
   const isCli = mode === 'cli';
   const isInject = mode === 'inject';
   const canInject = !!(onInjectVscodeExt || onInjectJetBrains || onInjectCli);
-  const pathTarget = isCli ? 'codebuddy_cli' : account.region === 'china' ? 'codebuddy_cn' : 'codebuddy';
+  const pathTarget = isCli ? 'codebuddy_cli' : region === 'china' ? 'codebuddy_cn' : 'codebuddy';
   const disabled = launching || pathSaving;
   const { terminalOptions, selectedTerminal, setSelectedTerminal } = useLaunchTerminalOptions(isCli);
-  const cliTarget: CodebuddyCliLaunchTarget = {
+  const cliTarget: CodebuddyCliLaunchTarget = session ? {
+    kind: 'session', cliLoginId: accountId, session: { project: session.project, sessionId: session.sessionId },
+    ...(recover ? { workingDir: workingDir.trim() } : {}),
+  } : instance ? {
+    kind: 'instance', id: instance.id, cliLoginId: accountId,
+    workingDir: workingDir.trim() !== instance.workingDir ? workingDir.trim() : undefined,
+  } : {
     kind: 'account', account, workingDir: workingDir.trim() || undefined, rememberWorkingDir: true,
   };
   const directoryPending = isCli && loadingDirectory && !edited.current;
-  const title = t('codebuddyCli.launchTitle', { app: account.region === 'china' ? 'WorkBuddy Code CN' : 'CodeBuddy' });
-  const launchLabel = t(isInject ? 'codebuddyCn.injectToEditors' : isCli ? 'instances.launchDialog.runInTerminal' : 'codebuddyCli.launchDesktop');
+  const title = t('codebuddyCli.launchTitle', {
+    app: personal ? t('nav.codebuddyCli') : region === 'china' ? t('nav.codebuddyCn') : t('nav.codebuddy'),
+  });
+  const launchLabel = t(session ? 'codebuddyCliLogin.continue' : isInject ? 'codebuddyCn.injectToEditors' : isCli ? 'instances.launchDialog.runInTerminal' : 'codebuddyCli.launchDesktop');
   const LaunchIcon = isCli ? Terminal : Monitor;
 
   useModalFocusTrap(dialog, true);
@@ -97,13 +118,13 @@ export function CodebuddyLaunchDialog({
   // Terminal-follow is opt-in: load its status for display; nothing is
   // installed automatically.
   useEffect(() => {
-    if (!isCli) return;
+    if (!isCli || personal) return;
     let active = true;
     void getCodebuddyCliTerminalFollowStatus()
       .then((status) => { if (active) setFollowStatus(status); })
       .catch(() => { if (active) setFollowStatus(undefined); });
     return () => { active = false; };
-  }, [isCli]);
+  }, [isCli, personal]);
 
   async function toggleTerminalFollow() {
     if (followBusy) return;
@@ -123,15 +144,16 @@ export function CodebuddyLaunchDialog({
   }
 
   useEffect(() => {
+    if (session || instance) return;
     let active = true;
-    void getCodebuddyCliWorkingDir({ region: account.region, accountId: account.accountId })
+    void getCodebuddyCliWorkingDir(region ? { region, accountId } : { cliLoginId: accountId })
       .then((saved) => {
         if (active && !edited.current && saved) setWorkingDir(saved);
       })
       .catch(() => { if (active && !edited.current) setDirectoryReadFailed(true); })
       .finally(() => { if (active) setLoadingDirectory(false); });
     return () => { active = false; };
-  }, [account.accountId, account.region]);
+  }, [accountId, region, session, instance]);
 
   function selectMode(nextMode: LaunchMode) {
     setSelectedMode(nextMode);
@@ -167,6 +189,11 @@ export function CodebuddyLaunchDialog({
 
   async function run(copy: boolean) {
     if (pending.current || directoryPending) return;
+    if ((instance || recover) && !workingDir.trim()) {
+      setInvalidDirectory(true);
+      directory.current?.focus();
+      return;
+    }
     pending.current = true;
     setLaunching(true);
     setError(undefined);
@@ -175,7 +202,7 @@ export function CodebuddyLaunchDialog({
     try {
       if (isCli) {
         if (copy) {
-          const command = await getCodebuddyCliLaunchCommand(cliTarget, customCommand);
+          const command = await getCodebuddyCliLaunchCommand(cliTarget, personal ? undefined : customCommand);
           try {
             await writeText(command);
           } catch {
@@ -186,20 +213,29 @@ export function CodebuddyLaunchDialog({
           setCommandCopied(true);
           return;
         }
-        await launchCodebuddyCli(cliTarget, selectedTerminal, customCommand);
+        await launchCodebuddyCli(cliTarget, selectedTerminal, personal ? undefined : customCommand);
       } else {
         await onLaunchDesktop?.();
       }
       onClose(true);
     } catch (reason) {
       const code = String(reason).replace(/^Error: /, '');
-      if ((isCli && code === 'cliMissing') || readMissingLaunchPathApp(reason) === pathTarget) {
+      if (personal && (code === 'cliLoginRequired' || code === 'cliRuntimeMissing')) {
+        setError(t(code === 'cliLoginRequired' ? 'common.shared.oauth.reauthorizationRequired' : 'codebuddyCliLogin.runtime'));
+        return;
+      }
+      if (!personal && ((isCli && code === 'cliMissing') || readMissingLaunchPathApp(reason) === pathTarget)) {
         setPathRecovery((previous) => ({ copy, revision: (previous?.revision ?? 0) + 1 }));
         return;
       }
       setPathRecovery(undefined);
       if (isCli) {
-        if (code === 'workingDirInvalid') {
+        if (session && !recover && code === 'workingDirInvalid') {
+          setWorkingDir('');
+          setRecover(true);
+          setError(t('codebuddyCliLogin.originalMissing'));
+          requestAnimationFrame(() => directory.current?.focus());
+        } else if (code === 'workingDirInvalid') {
           setInvalidDirectory(true);
           requestAnimationFrame(() => directory.current?.focus());
         } else {
@@ -287,7 +323,31 @@ export function CodebuddyLaunchDialog({
             <strong title={accountLabel}>{accountLabel}</strong>
             <span className={`tier-badge account-picker-plan ${planClass}`} title={plan}>{plan}</span>
           </div>
-          {onLaunchDesktop && <div className="client-launch-options codebuddy-launch-modes" role="group" aria-label={t('instances.form.launchMode')}>
+          {(session || instance) && (
+            <div className="cb-cli-launch-context">
+              <strong title={session?.title || instance?.name}>{session?.title || instance?.name || session?.sessionId}</strong>
+              {session && <span title={session.workingDir}>{session.workingDir}</span>}
+            </div>
+          )}
+          {personal && !session && (
+            <div className="client-launch-options client-launch-options-equal" role="group" aria-label={t('instances.form.launchMode')}>
+              <button type="button" aria-pressed="true" disabled={disabled} title={t('nav.codebuddyCli')}>
+                <Terminal size={15} aria-hidden="true" /><span>{t('nav.codebuddyCli')}</span>
+              </button>
+              {onOpenT3 && (
+                <button type="button" disabled={disabled} onClick={onOpenT3} title={getPlatformLabel('t3code', t)}>
+                  <T3CodeIcon size={16} /><span>{getPlatformLabel('t3code', t)}</span>
+                </button>
+              )}
+              {onOpenCodexLaunch && (
+                <button type="button" disabled={disabled} onClick={onOpenCodexLaunch}
+                  title={t('codex.launchPreview.title')} aria-haspopup="dialog">
+                  <CodexIcon size={16} /><span>{t('nav.codex')}</span>
+                </button>
+              )}
+            </div>
+          )}
+          {!personal && onLaunchDesktop && <div className="client-launch-options codebuddy-launch-modes" role="group" aria-label={t('instances.form.launchMode')}>
             <button type="button" aria-pressed={!isCli && !isInject} disabled={disabled} onClick={() => selectMode('desktop')}>
               <Monitor size={14} aria-hidden="true" />
               <span title={t('instances.form.launchModeApp')}>{t('instances.form.launchModeApp')}</span>
@@ -301,7 +361,7 @@ export function CodebuddyLaunchDialog({
               <span>{t('codebuddyCn.injectToEditors')}</span>
             </button>}
           </div>}
-          {!isInject && <PlatformLaunchPathField
+          {!personal && !isInject && <PlatformLaunchPathField
             key={pathTarget}
             target={pathTarget}
             disabled={disabled}
@@ -311,20 +371,21 @@ export function CodebuddyLaunchDialog({
           />}
           {isCli && (
             <div className="codebuddy-launch-cli-fields">
-              <CliLaunchFields workingDir={{
+              <CliLaunchFields workingDir={session && !recover ? undefined : {
                 value: workingDir, inputRef: directory,
-                placeholder: t(loadingDirectory ? 'common.loading' : 'codebuddyCli.homeDirectory'),
-                hint: t('codebuddyCli.rememberDirectory'),
+                placeholder: t(loadingDirectory ? 'common.loading' : recover ? 'codebuddyCli.chooseDirectory' : 'codebuddyCli.homeDirectory'),
+                hint: t(recover ? 'codebuddyCliLogin.copyHelp' : instance ? 'codebuddyCliLogin.instanceDirectory' : 'codebuddyCli.rememberDirectory'),
                 error: invalidDirectory ? t('codebuddyCli.errors.workingDirInvalid') : undefined,
                 onChange: updateDirectory, onChoose: () => void chooseDirectory(),
               }}
                 terminal={selectedTerminal} terminalOptions={terminalOptions} onTerminalChange={setSelectedTerminal}
                 customCommand={customCommand} commandPlaceholder="codebuddy"
-                onCustomCommandChange={(value) => { setCustomCommand(value); setCommandCopied(false); setError(undefined); }}
+                onCustomCommandChange={personal ? undefined : (value) => { setCustomCommand(value); setCommandCopied(false); setError(undefined); }}
                 disabled={disabled} />
             </div>
           )}
-          {isCli && (
+          {personal && <p className="client-launch-hint">{t('codebuddyCliLogin.terminalHint')}</p>}
+          {!personal && isCli && (
             <div className="codebuddy-launch-follow">
               <p className="client-launch-hint">{t('codebuddyCli.followHint')}</p>
               <div className="codebuddy-follow-row">
@@ -381,7 +442,7 @@ export function CodebuddyLaunchDialog({
               )}
             </div>
           )}
-          {!isCli && !isInject && <ClientInitializationStatus platform={account.region === 'china' ? 'codebuddy_cn' : 'codebuddy'} targetId="__default__" />}
+          {!isCli && !isInject && <ClientInitializationStatus platform={region === 'china' ? 'codebuddy_cn' : 'codebuddy'} targetId="__default__" />}
           <ModalErrorMessage
             message={error ?? (isCli && directoryReadFailed
               ? t('codebuddyCli.errors.storageError')

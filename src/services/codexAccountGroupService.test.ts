@@ -3,6 +3,8 @@ import test from 'node:test';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import {
   getCodexAccountGroups,
+  assignAccountsToCodexGroup,
+  editCodexGroupMembers,
   getCodexCustomQuotaRefreshAccountIdsByMinutes,
   getCodexInheritPlatformQuotaRefreshAccountIds,
   getCodexQuotaRefreshDisabledAccountIds,
@@ -60,4 +62,41 @@ test('overlapping Codex groups agree on one refresh policy regardless of group o
   await getCodexAccountGroups(true);
   assert.equal(updates, 1);
   assert.deepEqual(await getCodexCustomQuotaRefreshAccountIdsByMinutes(), new Map([[5, ['custom']]]));
+});
+
+test('join and exclusive move are separate one-write actions and membership edits merge external changes', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { crypto: globalThis.crypto }) });
+  t.after(() => {
+    clearMocks();
+    invalidateCodexGroupCache();
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  let revision = 0;
+  let groups = [group('keep', 5, 'a','b'), group('off', -1, 'a','b'), group('new', 30, 'prior')];
+  mockIPC((command, args) => {
+    if (command === 'load_account_group_snapshot') return { data: JSON.stringify(groups), revision };
+    assert.equal(command, 'save_codex_account_groups');
+    const { data, expectedRevision } = args as {data:string;expectedRevision:number};
+    assert.equal(expectedRevision, revision);
+    groups = JSON.parse(data);
+    return ++revision;
+  });
+  await getCodexAccountGroups(true);
+  const ids = () => groups.map(g => g.accountIds);
+  await assignAccountsToCodexGroup('new', ['a']);
+  assert.deepEqual(ids(), [['a','b'],['a','b'],['prior','a']]);
+  await assignAccountsToCodexGroup('new', ['a','a'], 'exclusive');
+  assert.deepEqual(ids(), [['b'],['b'],['prior','a']]);
+  assert.equal(revision, 2);
+  assert.deepEqual(await getCodexQuotaRefreshDisabledAccountIds(), new Set(['b']));
+  const original = groups[2].accountIds.slice();
+  groups[2].accountIds.push('cli');
+  await getCodexAccountGroups(true);
+  await editCodexGroupMembers('new', original, ['a','b'], 'exclusive');
+  assert.deepEqual(ids(), [[],[],['a','cli','b']]);
+  assert.equal(revision, 3);
+  assert.equal(await assignAccountsToCodexGroup('deleted',['b'],'exclusive'), null);
+  assert.equal(revision, 3);
 });

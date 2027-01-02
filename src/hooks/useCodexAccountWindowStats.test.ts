@@ -255,3 +255,67 @@ test('Kimi keeps the quota observation and the local valuation at the same cutof
     assert.equal(estimateCodexWindowFullCostUsd(current, 50), null);
   }
 });
+
+// Adapted from JaJum’s regression in #4286 for the per-window millisecond snapshots.
+test('official windows keep the quota observation and the local valuation at the same cutoff', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const now = Date.UTC(2028, 2, 15, 12);
+  const observedSeconds = now / 1000 - 60;
+  const account = (usageUpdatedAt: number | null, hourly: number): CodexAccount => ({
+    id: 'official', email: '', created_at: 0, last_used: 0,
+    tokens: { id_token: '', access_token: '' },
+    quota: {
+      hourly_sampled_at_ms: usageUpdatedAt == null ? null : usageUpdatedAt * 1000,
+      weekly_sampled_at_ms: usageUpdatedAt == null ? null : usageUpdatedAt * 1000,
+      hourly_percentage: hourly, weekly_percentage: 90,
+      hourly_window_present: true, weekly_window_present: true,
+      hourly_reset_time: now / 1000 + 3600, hourly_window_minutes: 300,
+      weekly_reset_time: now / 1000 + 86400, weekly_window_minutes: 10080,
+    },
+  });
+  const scope = (value: CodexAccount) =>
+    accountWindowStats.buildCodexAccountWindowStatsScope([value], ['official'], now / 1000);
+  const queries: CodexLocalAccessAccountWindowQuery[] = [];
+  let snap = accountWindowStats.EMPTY_CODEX_ACCOUNT_WINDOW_STATS;
+  const reader = accountWindowStats.createCodexAccountWindowStatsReader({
+    now: () => now, onChange: (value) => { snap = value; },
+    read: async (batch) => {
+      queries.push(...batch);
+      return batch.map(({ accountId, windowKey }) => ({
+        accountId, windowKey, requestCount: 2, totalTokens: 20,
+        inputTokens: 10, cachedTokens: 0, outputTokens: 10,
+        estimatedCostUsd: 15, sampleCostUsd: 10,
+      }));
+    },
+  });
+  t.after(reader.dispose);
+  reader.setScope(scope(account(observedSeconds, 75)));
+  t.mock.timers.tick(250);
+  await settlePromises();
+  assert.equal(queries.length, 2);
+  assert.deepEqual(queries.map((q) => q.sampleAt), [observedSeconds * 1000, observedSeconds * 1000]);
+  const stats = snap.byAccountId.official.primary!;
+  const { estimateCodexWindowFullCostUsd } = await import('../utils/codexWindowStats');
+  assert.equal(stats.estimatedCostUsd, 15);
+  assert.equal(estimateCodexWindowFullCostUsd(stats, 75), 40);
+  // API key accounts display quota from another source: no sample cutoff.
+  const apiKeyScope = scope({ ...account(observedSeconds, 75), auth_mode: 'apikey' });
+  assert.deepEqual(apiKeyScope?.accounts[0].windows.map((w) => w.sampleAt), [null, null]);
+  const planScope = scope({ ...account(observedSeconds, 75), api_provider_id: 'cockpit_chatgpt_plan' });
+  assert.deepEqual(planScope?.accounts[0].windows.map((w) => w.sampleAt), [null, null]);
+  const legacy = { ...account(null, 75), usage_updated_at: observedSeconds };
+  assert.deepEqual(scope(legacy)?.accounts[0].windows.map((w) => w.sampleAt),
+    [observedSeconds * 1000, observedSeconds * 1000]);
+  assert.deepEqual(scope({ ...legacy, auth_mode: 'apikey' })?.accounts[0].windows.map((w) => w.sampleAt), [null, null]);
+  // Windows observed at different times keep their own cutoffs.
+  const split = account(observedSeconds, 75);
+  split.quota!.weekly_sampled_at_ms = (observedSeconds - 3600) * 1000;
+  assert.deepEqual(scope(split)?.accounts[0].windows.map((w) => w.sampleAt),
+    [observedSeconds * 1000, (observedSeconds - 3600) * 1000]);
+  for (const next of [scope(account(now / 1000, 50)), scope(account(null, 75))]) {
+    const retained = accountWindowStats.retainCodexAccountWindowStats(snap, next);
+    const current = retained.byAccountId.official.primary!;
+    assert.equal(current.estimatedCostUsd, 15);
+    assert.equal(estimateCodexWindowFullCostUsd(current, 50), null);
+  }
+});

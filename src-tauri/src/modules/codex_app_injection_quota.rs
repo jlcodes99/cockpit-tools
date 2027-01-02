@@ -195,11 +195,6 @@ async fn refresh_injected_source_quota(platform: &'static str, id: String) -> Re
                 codex_local_access::sync_grok_upstream_auth_files_in_background(id);
                 result?.quota_query_last_error
             }
-            "workbuddy" => {
-                crate::modules::workbuddy_account::refresh_account_token(&id)
-                    .await?
-                    .quota_query_last_error
-            }
             _ => {
                 return crate::modules::t3code_provider_bindings::refresh_bound_account_quota(
                     platform, &id,

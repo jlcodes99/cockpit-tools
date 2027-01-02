@@ -10,36 +10,28 @@ export function CodexAcpPoolQuota({ pool, open, compact }: {
   compact?: 'service' | 'panel';
 }) {
   const { t, i18n } = useTranslation();
-  const name = getPlatformLabel(pool.platform, t) + ' (' + pool.count + ')';
+  const name = (pool.platform === 'workbuddy' ? 'CodeBuddy CLI' : getPlatformLabel(pool.platform, t)) + ' (' + pool.count + ')';
   const credits = pool.credits?.toLocaleString(i18n.language, { maximumFractionDigits: 2 });
   const coverage = (n: number) => n < pool.count ? ' (' + n + '/' + pool.count + ')' : '';
   const amount = credits == null ? '—' : credits + coverage(pool.reported);
-  const label = pool.platform === 'workbuddy' ? t('workbuddy.credits.total') : t('common.shared.credits.availableAiCredits');
+  const label = pool.platform === 'workbuddy' ? t('codex.apiService.workbuddyCli.creditTitle') : t('common.shared.credits.availableAiCredits');
   const windows = pool.windows.map(win => ({
     ...win, label: win.label.replace('(Weekly)', '(' + t('codex.localAccess.quotaPool.weeklyShort') + ')'),
     value: (win.count === 1 ? win.percentage + '%'
       : win.aggregate === 'total' ? t('codex.sessionUsage.summary.total') + ' ' + win.percentage + '%'
       : t('codex.localAccess.quotaPool.average', { value: win.percentage })) + coverage(win.count),
   }));
-  const icon = renderPlatformIcon(pool.platform, 15);
-  if (pool.platform === 'workbuddy' && pool.desktop) {
-    const sources = [
-      { name: 'CLI', label: t('codex.apiService.workbuddyCli.creditTitle'), data: pool },
-      { name: t('codex.apiService.workbuddyCli.desktop'), label: t('codex.apiService.workbuddyCli.desktopCredits'), data: pool.desktop },
-    ].map(({ name, label, data }) => {
-      const value = data.credits?.toLocaleString(i18n.language, { maximumFractionDigits: 2 }) ?? '—';
-      const ratio = data.reported + '/' + pool.count;
-      const hint = t('codex.apiService.workbuddyCli.creditCoverage', { reported: data.reported, total: pool.count });
-      return { name, label, value, ratio, description: label + ' ' + value + ' · ' + hint };
-    });
-    const title = [name, ...sources.map(s => s.description)].join('\n');
-    const readings = sources.map(s => (
-      <bdi key={s.name} className="codex-wb-quota-source" title={s.description}>
-        <b>{compact ? s.name : s.label}</b>
-        <strong>{s.value}</strong>
-        <small dir="ltr">({s.ratio})</small>
+  const icon = renderPlatformIcon(pool.platform === 'workbuddy' ? 'codebuddy_cli' : pool.platform, 15);
+  if (pool.platform === 'workbuddy') {
+    const hint = t('codex.apiService.workbuddyCli.creditCoverage', { reported: pool.reported, total: pool.count });
+    const title = [name, label + ' ' + (credits ?? '—'), hint].join(' · ');
+    const readings = (
+      <bdi className="codex-wb-quota-source" title={title}>
+        {!compact && <b>{label}</b>}
+        <strong>{credits ?? '—'}</strong>
+        <small dir="ltr">({pool.reported}/{pool.count})</small>
       </bdi>
-    ));
+    );
     if (compact) {
       return (
         <span className={`codex-wb-quota-strip${compact === 'panel' ? ' codex-local-access-quota-pool-card' : ''}`}

@@ -4,7 +4,8 @@ use super::*;
 use crate::models::codex_local_access::AcpPoolModel;
 use crate::models::t3code::normalize_quota_timestamp;
 use crate::modules::codex_local_access::AcpLaunchPlatform;
-use crate::modules::t3code_provider_bindings::{self as bindings, extensions};
+use crate::modules::t3code_provider_bindings as bindings;
+use crate::modules::codex_native_api::workbuddy_cli;
 use std::sync::{Arc, Weak};
 use tokio::sync::{watch, Notify};
 
@@ -62,17 +63,18 @@ pub(super) fn append_pool_windows(
     }
 }
 
-pub(super) fn workbuddy_snapshot(account: &crate::models::workbuddy::WorkbuddyAccount) -> Value {
-    let windows = extensions::extract_codebuddy_suite_windows(
-        account.quota_raw.as_ref(),
-        account.usage_raw.as_ref(),
-    );
+pub(super) fn workbuddy_snapshot(account: &workbuddy_cli::accounts::Account) -> Value {
+    let credits = account.balance();
+    let windows: Vec<_> = credits.into_iter()
+        .map(|amount| json!({"id":"credits","label":"Credits","remainingAmount":amount}))
+        .collect();
     json!({
-        "name": account.nickname.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&account.email),
-        "plan": extensions::workbuddy_display_plan(account),
+        "name": account.name,
+        "plan": account.plan_type,
         "windows": windows,
-        "updatedAt": normalize_quota_timestamp(account.usage_updated_at),
-        "stale": account.quota_query_last_error.is_some(),
+        "credits": credits,
+        "updatedAt": normalize_quota_timestamp(account.credits.updated_at),
+        "stale": credits.is_none(),
     })
 }
 
@@ -105,8 +107,7 @@ pub(super) fn antigravity_snapshot(account: &crate::models::Account) -> Value {
 async fn read_snapshot(platform: AcpLaunchPlatform, id: &str) -> Option<Value> {
     let id = id.to_owned();
     tokio::task::spawn_blocking(move || match platform {
-        AcpLaunchPlatform::Workbuddy => crate::modules::workbuddy_account::load_account(&id)
-            .filter(|account| account.id == id)
+        AcpLaunchPlatform::Workbuddy => workbuddy_cli::accounts::get(&id)
             .as_ref()
             .map(workbuddy_snapshot),
         AcpLaunchPlatform::Antigravity => crate::modules::account::load_account(&id)
@@ -334,21 +335,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn workbuddy_uses_source_packages_without_copying_credentials() {
-        let account: crate::models::workbuddy::WorkbuddyAccount=serde_json::from_value(json!({
-            "id":"wb","email":"test@example.invalid","nickname":"Test","created_at":1,"last_used":1,
-            "access_token":"private-auth","plan_type":"UNKNOWN","usage_updated_at":1_765_000_100_000_i64,
-            "quota_raw":{"userResource":{"data":{"Response":{"Data":{"Accounts":[
-                {"Status":0,"PackageCode":"TCACA_code_008_cfWoLwvjU4","CycleCapacityRemainPrecise":"7,500.42"},
-                {"Status":0,"PackageCode":"TCACA_code_009_0XmEQc2xOf","CycleCapacityRemainPrecise":"2.5"},
-                {"Status":1,"PackageCode":"TCACA_code_002_AkiJS3ZHF5","CycleCapacityRemainPrecise":"200"}
-            ]}}}}}
-        })).unwrap();
+    fn workbuddy_snapshot_uses_cli_credits_and_omits_the_private_account_id() {
+        let mut account = workbuddy_cli::accounts::Account {
+            id: "private-id".into(), name: "Test".into(), plan_type: Some("FREE".into()),
+            signed_in_at: None, needs_login: false, tags: vec![], notes: String::new(),
+            credits: crate::models::codex_local_access::WorkbuddyCliCredits {
+                updated_at: Some(1_765_000_100_000), remaining: Some(7502.92),
+                stale: false, ..Default::default()
+            },
+        };
         let snapshot = workbuddy_snapshot(&account);
         assert_eq!(snapshot["plan"], "FREE");
         assert_eq!(snapshot["windows"][0]["remainingAmount"], 7502.92);
         assert_eq!(snapshot["updatedAt"], 1_765_000_100);
-        assert!(!snapshot.to_string().contains("private-auth"));
+        assert!(!snapshot.to_string().contains("private-id"));
+        account.needs_login = true;
+        let revoked = workbuddy_snapshot(&account);
+        assert!(revoked["credits"].is_null());
+        assert_eq!(revoked["windows"], json!([]));
     }
 
     #[test]

@@ -286,7 +286,6 @@ model_catalog_url = "http://localhost:4714/v1/models"
 
 #[test]
 fn builtin_openai_relay_disabled_bundle_keeps_standard_projection() {
-    let dir = tempfile::tempdir().unwrap();
     let account = api_key_relay_account();
     let bundle = build_projection_bundle_for_remote(&account, Some(""), None, false).unwrap();
 
