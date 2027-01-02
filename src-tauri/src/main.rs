@@ -28,5 +28,17 @@ fn main() {
     if let Some(code) = antigravity_cockpit_tools_lib::try_run_codex_cli_resume() {
         std::process::exit(code);
     }
+    // Unoptimized Windows builds can exhaust Tokio's default worker stack
+    // while activating the API service and checking the desktop proxy.
+    #[cfg(all(windows, debug_assertions))]
+    let _desktop_runtime = {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_stack_size(16 * 1024 * 1024)
+            .build()
+            .expect("create desktop runtime");
+        tauri::async_runtime::set(runtime.handle().clone());
+        runtime
+    };
     antigravity_cockpit_tools_lib::run()
 }
