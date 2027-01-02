@@ -226,6 +226,7 @@ export interface CodexLocalAccessCollection {
   accountSpeeds?: Record<string, 'standard' | 'fast' | 'ultrafast'>;
   accountConcurrencyLimits?: Record<string, number>;
   modelAliases: CodexLocalAccessModelAlias[];
+  compactionModel?: string;
   modelPricingVersion: number;
   modelPricings: CodexLocalAccessModelPricing[];
   debugLogs: boolean;

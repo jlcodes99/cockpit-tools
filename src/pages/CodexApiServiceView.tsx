@@ -200,6 +200,8 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
     memberIds,
     memberModalOpen,
     memberView,
+    compactionModel,
+    setCompactionModel,
     modelAliasesText,
     modelIds,
     normalizeAddressKind,
@@ -2004,6 +2006,27 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                   </button>
                 </div>
               </div>
+              {collection?.gatewayMode === "native" && (
+                <div className="codex-api-service-policy-grid">
+                  <label>
+                    <span>{t("codex.apiService.models.compactionModel")}</span>
+                    <input
+                      list="codex-compaction-models"
+                      value={compactionModel}
+                      onChange={(event) => setCompactionModel(event.target.value)}
+                      placeholder={t("codex.apiService.models.compactionPlaceholder")}
+                      disabled={busy}
+                      maxLength={256}
+                    />
+                    <datalist id="codex-compaction-models">
+                      {Array.from(new Set(["gpt-6-luna", ...modelIds])).map((id) => (
+                        <option key={id} value={id} />
+                      ))}
+                    </datalist>
+                    <small>{t("codex.apiService.models.compactionHint")}</small>
+                  </label>
+                </div>
+              )}
               <div className="codex-api-service-policy-grid model-rules">
                 <label>
                   <span>

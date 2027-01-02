@@ -246,16 +246,28 @@ async fn prepare_excluding_inner(
 ) -> Result<Prepared, ServiceError> {
     body = super::request_compat::ingress(body)?;
     apply_request_image_policy(incoming, &mut body);
-    let model = body
+    let mut model = body
         .get("model")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|model| !model.is_empty())
         .ok_or_else(|| ServiceError::new(400, "model_required", "A model is required"))?
         .to_string();
+    let execution = super::execution::current_or_new(state).await?;
+    // Select the public model before account selection, so normal key scope,
+    // catalog checks, retry and replay policies also apply to summaries.
+    let remote_compaction = compact || body["input"].as_array()
+        .and_then(|items| items.last())
+        .is_some_and(|item| item["type"] == "compaction_trigger");
+    let summary_request = remote_compaction || super::identity::is_summary_request(incoming, &body)?;
+    if let Some(target) = execution.policy.compaction_model.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if summary_request {
+            model = target.to_owned();
+            body["model"] = Value::String(model.clone());
+        }
+    }
     let (prepared_body, boundary_tools_prepared) = super::multi_agent_transport::ingress(state, caller, incoming, body, &model).await?;
     body = prepared_body;
-    let execution = super::execution::current_or_new(state).await?;
     let requested_rebuild = execution.policy.account_switch_rebuild;
     let mut context =
         inspect_mode(state, caller, incoming, &body, requested_rebuild || compact).await?;
@@ -354,7 +366,7 @@ async fn prepare_excluding_inner(
         image_input: image_input(&body),
         excluded_account_ids,
         requires_permit: true,
-        required_capabilities: super::capabilities::collect(&body, compact),
+        required_capabilities: super::capabilities::collect(&body, summary_request),
         capability_fallback_from,
         auxiliary: websocket.then(|| "responses.websocket".to_owned()),
     };

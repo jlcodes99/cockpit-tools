@@ -2311,6 +2311,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 account_speeds: HashMap::new(),
                 account_concurrency_limits: HashMap::new(),
                 model_aliases: Vec::new(),
+                compaction_model: None,
                 suppress_oauth_model_alias: false,
                 model_pricing_version: DEFAULT_MODEL_PRICING_VERSION,
                 model_pricings: Vec::new(),

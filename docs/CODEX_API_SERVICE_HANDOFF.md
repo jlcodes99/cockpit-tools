@@ -9,6 +9,28 @@ authenticated OpenAI-compatible gateway and can redirect Codex profiles to it.
 The repository was imported from `jlcodes99/cockpit-tools` at commit
 `9525a2b5fc519874d42213e6cac9cc90fd38ae82` on 2026-07-14.
 
+## Context compaction model
+
+The native API service can route Codex context compaction to a separate public
+model ID while leaving the conversation model unchanged. Configure the
+compaction_model in the local access collection, or set Context compaction
+model in API Service > Model Rules. An empty setting inherits the conversation
+model. Existing collections load with the setting empty, so upgrades preserve
+their previous behavior.
+
+Automatic compaction, the Responses v2 trigger, and /v1/responses/compact
+share this setting. The configured model is resolved inside the requesting API
+key's scope, so its ordinary model rules, mappings, account catalog, and usage
+logging still apply. Remote compaction excludes accounts and model mappings
+identified as DeepSeek because they cannot implement Codex's remote compaction
+protocol. If no compatible account supports the chosen model, routing fails
+without sending a compaction request upstream.
+
+On a mixed pool, Codex's local compaction fallback is determined by the
+official Codex profile's remote_compaction_v2 capability. The independent
+model setting also covers remote v2 compaction and manual endpoint requests.
+It does not turn that profile-wide capability on for a mixed pool.
+
 ## Architecture
 
 ```text

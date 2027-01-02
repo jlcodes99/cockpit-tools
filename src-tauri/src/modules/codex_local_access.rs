@@ -20,6 +20,11 @@ include!("codex_local_access_profile_takeover.rs");
 #[path = "codex_local_access_wsl.rs"]
 pub(super) mod wsl;
 include!("codex_local_access_compaction.rs");
+
+fn native_remote_compaction_allowed(account: &CodexAccount, upstream: &str) -> bool {
+    !codex_account::is_deepseek_account(account)
+        && !codex_protocol::is_deepseek_model(upstream)
+}
 include!("codex_local_access_takeover_maintenance.rs");
 include!("codex_local_access_sidecar_config.rs");
 include!("codex_local_access_automatic_routing.rs");

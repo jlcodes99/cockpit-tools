@@ -97,6 +97,21 @@ fn set_owner_usable(host: &mut NativeHostBridge) {
         .hourly_percentage = 60;
 }
 
+#[tokio::test]
+async fn remote_compaction_skips_deepseek_even_when_its_catalog_advertises_the_model() {
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    host.account_overrides.get_mut("pool-b").unwrap().api_base_url =
+        Some("https://api.deepseek.com/v1".into());
+    request.preferred_account_id = None;
+    request.required_capabilities.push("compact".into());
+    let route = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(route.account_id, "pool-a");
+    drop(route);
+    request.excluded_account_ids.push("pool-a".into());
+    assert!(native_contract::Host::route(&host, &caller(), request).await.is_err());
+}
+
 #[test]
 fn api_oauth_pool_distinguishes_refresh_outage_from_reauthorization() {
     for reason in [

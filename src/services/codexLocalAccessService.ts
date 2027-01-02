@@ -337,10 +337,12 @@ export function updateCodexLocalAccessAccountConcurrencyLimit(
 export async function updateCodexLocalAccessModelRules(
   modelAliases: CodexLocalAccessModelAlias[],
   excludedModels: string[],
+  compactionModel?: string,
 ): Promise<CodexLocalAccessState> {
   return await invoke("codex_local_access_update_model_rules", {
     modelAliases,
     excludedModels,
+    compactionModel,
   });
 }
 

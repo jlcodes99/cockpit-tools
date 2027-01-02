@@ -89,6 +89,7 @@ pub struct RoutingIdentity {
 
 #[derive(Clone, Debug)]
 pub struct ExecutionPolicy {
+    pub compaction_model: Option<String>,
     /// Internal host capability. The application always enables it; legacy
     /// capability injection remains available for migration and isolation tests.
     pub account_switch_rebuild: bool,
@@ -128,6 +129,7 @@ pub struct ExecutionPolicy {
 impl Default for ExecutionPolicy {
     fn default() -> Self {
         Self {
+            compaction_model: None,
             account_switch_rebuild: true,
             open_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(180),

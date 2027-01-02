@@ -44,6 +44,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         account_speeds: HashMap::new(),
         account_concurrency_limits: HashMap::new(),
         model_aliases: Vec::new(),
+        compaction_model: None,
         suppress_oauth_model_alias: false,
         model_pricing_version: DEFAULT_MODEL_PRICING_VERSION,
         model_pricings: Vec::new(),
@@ -515,6 +516,7 @@ pub async fn update_local_access_account_concurrency_limit(
 pub async fn update_local_access_model_rules(
     model_aliases: Vec<CodexLocalAccessModelAlias>,
     excluded_models: Vec<String>,
+    compaction_model: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
     ensure_runtime_loaded_without_start().await?;
 
@@ -527,6 +529,14 @@ pub async fn update_local_access_model_rules(
         return Err("本地接入集合尚未创建".to_string());
     };
 
+    // Omitted by older clients. An explicit empty value restores inheritance.
+    if let Some(model) = compaction_model {
+        let model = model.trim();
+        if model.len() > 256 || model.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err("Invalid compaction model ID".into());
+        }
+        collection.compaction_model = (!model.is_empty()).then(|| model.to_owned());
+    }
     collection.model_aliases = normalize_model_aliases(model_aliases);
     collection.excluded_models = normalize_model_rule_list(excluded_models);
     collection.updated_at = now_ms();

@@ -675,6 +675,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   const [expandedApiKeyPolicyIds, setExpandedApiKeyPolicyIds] = useState<
     Set<string>
   >(() => new Set());
+  const [compactionModel, setCompactionModel] = useRefreshSafeDraft(collection?.compactionModel ?? "");
   const [modelAliasesText, setModelAliasesText] = useRefreshSafeDraft(serializeModelAliases(collection?.modelAliases));
   const [excludedModelsText, setExcludedModelsText] = useRefreshSafeDraft(serializeModelRules(collection?.excludedModels));
   const [accountModelRulesOpen, setAccountModelRulesOpen] = useState(false);
@@ -2368,6 +2369,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
           await codexLocalAccessService.updateCodexLocalAccessModelRules(
             parseModelAliasText(modelAliasesText),
             parseModelRuleText(excludedModelsText),
+            compactionModel.trim(),
           );
         setState(next);
       },
@@ -3774,6 +3776,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     memberIds,
     memberModalOpen,
     memberView,
+    compactionModel,
+    setCompactionModel,
     modelAliasesText,
     modelIds,
     normalizeAddressKind,

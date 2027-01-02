@@ -118,6 +118,29 @@ mod codex_remote_compaction_v2 {
     }
 
     #[test]
+    fn compaction_model_defaults_and_round_trips_without_changing_profile_support() {
+        let mut pool = pool();
+        assert_eq!(pool.compaction_model, None);
+        pool.compaction_model = Some("gpt-6-luna".into());
+        let saved = serde_json::to_value(&pool).unwrap();
+        assert_eq!(saved["compactionModel"], "gpt-6-luna");
+        let mut restored: CodexLocalAccessCollection = serde_json::from_value(saved).unwrap();
+        assert!(profile_supports_remote_compaction(&restored, "fixture", Some(&[oauth()])));
+        let mut deepseek = oauth();
+        deepseek.id = "deepseek".into();
+        deepseek.auth_mode = CodexAuthMode::Apikey;
+        deepseek.api_base_url = Some("https://api.deepseek.com/v1".into());
+        restored.account_ids.push(deepseek.id.clone());
+        assert!(!profile_supports_remote_compaction(&restored, "fixture", Some(&[oauth(), deepseek.clone()])));
+        assert!(native_remote_compaction_allowed(&oauth(), "gpt-6-luna"));
+        assert!(!native_remote_compaction_allowed(&deepseek, "alias"));
+        deepseek.api_base_url = Some("https://relay.invalid/v1".into());
+        assert!(!native_remote_compaction_allowed(&deepseek, "relay/deepseek-v4-flash"));
+        restored.compaction_model = None;
+        assert!(serde_json::to_value(restored).unwrap().get("compactionModel").is_none());
+    }
+
+    #[test]
     fn follows_the_key_scope_and_fails_closed_for_missing_or_mixed_accounts() {
         let mut pool = pool();
         let mut third_party = oauth();

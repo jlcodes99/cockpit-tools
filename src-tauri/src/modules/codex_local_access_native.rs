@@ -1322,6 +1322,7 @@ impl native_contract::Host for NativeHostBridge {
                 limits.sidecar_stream_open_timeout_ms.max(1000),
             );
             Ok(native_contract::ExecutionPolicy {
+                compaction_model: collection.compaction_model.clone(),
                 // Rebuilding is native protocol behavior, not a persisted user setting.
                 account_switch_rebuild: true,
                 open_timeout,
