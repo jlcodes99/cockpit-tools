@@ -222,16 +222,20 @@ async fn start_login_with_platform(platform: &str) -> Result<CodebuddyOAuthStart
 
     logger::log_info(&format!("[CodeBuddy OAuth] 请求 auth/state: {}", url));
 
-    let resp = client
-        .post(&url)
-        .header("X-No-Authorization", "true")
-        .header("X-No-User-Id", "true")
-        .header("X-No-Enterprise-Id", "true")
-        .header("X-No-Department-Info", "true")
-        .json(&json!({}))
-        .send()
-        .await
-        .map_err(|e| format!("请求 auth/state 失败: {}", e))?;
+    let resp = super::buddy_device_headers::attach_auth_device_headers(
+        client
+            .post(&url)
+            .header("X-No-Authorization", "true")
+            .header("X-No-User-Id", "true")
+            .header("X-No-Enterprise-Id", "true")
+            .header("X-No-Department-Info", "true")
+            .json(&json!({})),
+        None,
+        None,
+    )
+    .send()
+    .await
+    .map_err(|e| format!("请求 auth/state 失败: {}", e))?;
 
     let body: Value = resp
         .json()
@@ -343,14 +347,18 @@ pub async fn complete_login(login_id: &str) -> Result<CodebuddyOAuthCompletePayl
             CODEBUDDY_AUTH_ENDPOINT, CODEBUDDY_API_PREFIX, state_info.state
         );
 
-        match client
-            .get(&url)
-            .header("X-No-Authorization", "true")
-            .header("X-No-User-Id", "true")
-            .header("X-No-Enterprise-Id", "true")
-            .header("X-No-Department-Info", "true")
-            .send()
-            .await
+        match super::buddy_device_headers::attach_auth_device_headers(
+            client
+                .get(&url)
+                .header("X-No-Authorization", "true")
+                .header("X-No-User-Id", "true")
+                .header("X-No-Enterprise-Id", "true")
+                .header("X-No-Department-Info", "true"),
+            None,
+            None,
+        )
+        .send()
+        .await
         {
             Ok(resp) => {
                 if let Ok(body) = resp.json::<Value>().await {
