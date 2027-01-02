@@ -90,9 +90,17 @@ pub(super) fn selected(
 }
 
 pub(in crate::modules::codex_native_api) fn is_prediction(meta: &serde_json::Value) -> bool {
-    meta["turn_trigger"].as_str()
+    if let Some(trigger) = meta["turn_trigger"]
+        .as_str()
         .or_else(|| meta["turnTrigger"].as_str())
-        .or_else(|| meta["thread_source"].as_str()) == Some("composer_predictions")
+    {
+        return trigger == "composer_predictions";
+    }
+    meta["thread_source"].as_str() == Some("composer_predictions")
+        || matches!(
+            meta["generation_trigger"].as_str(),
+            Some("composer_prediction" | "composer_predictions")
+        )
 }
 
 /// Only an explicit parent or a non-user fork can supply a preference. Never
@@ -294,6 +302,50 @@ mod tests {
         assert_eq!(inspect("k", &meta), None);
         set(&mut db, "k", &source, 1, None).unwrap().unwrap();
         assert_eq!(inspect("k", &meta), None);
+    }
+
+    #[test]
+    fn prediction_detection_recognizes_orca_generation_trigger_in_client_metadata() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let store = IdentityStore::open(path).unwrap();
+        let parent = uuid::Uuid::new_v4().to_string();
+        let child = uuid::Uuid::new_v4().to_string();
+
+        // Canonical x-codex-turn-metadata without turn_trigger + flat client_metadata.generation_trigger
+        let body = json!({
+            "client_metadata": {
+                "session_id": child,
+                "thread_id": child,
+                "generation_trigger": "composer_prediction",
+                "x-codex-turn-metadata": json!({
+                    "session_id": child,
+                    "thread_id": child
+                }).to_string()
+            }
+        });
+        let ctx = store.inspect("k", &Default::default(), &body).unwrap();
+        assert!(ctx.prediction.is_some());
+        assert!(super::super::acp_choice_context(&Default::default(), &body, None).unwrap().3);
+
+        // Explicit non-prediction turn_trigger in canonical metadata must still win.
+        let other_body = json!({
+            "client_metadata": {
+                "session_id": parent,
+                "thread_id": child,
+                "generation_trigger": "composer_prediction",
+                "x-codex-turn-metadata": json!({
+                    "session_id": parent,
+                    "thread_id": child,
+                    "thread_source": "composer_predictions",
+                    "turn_trigger": "other_sample"
+                }).to_string()
+            }
+        });
+        let other_ctx = store.inspect("k", &Default::default(), &other_body).unwrap();
+        assert!(other_ctx.prediction.is_none());
+        assert!(!super::super::acp_choice_context(&Default::default(), &other_body, None).unwrap().3);
     }
 
     #[test]

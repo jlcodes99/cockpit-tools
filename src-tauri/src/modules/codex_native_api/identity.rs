@@ -127,6 +127,7 @@ pub struct Binding {
     thread_id: Option<String>,
     turn_id: Option<String>,
     parent_thread_id: Option<String>,
+    prediction: bool,
     portable_body: bool,
     input_blobs: Vec<OpaqueRef>,
     // Header and event workers clone the binding. Share the potentially large
@@ -278,6 +279,18 @@ fn acp_request_ids(headers: &HeaderMap, body: &Value, metadata: Option<&Value>)
     Ok((thread, session.or(header_identity(headers, "session_id")?), turn))
 }
 
+fn request_is_prediction(canonical: Option<&Value>, flat: Option<&Value>) -> bool {
+    if let Some(meta) = canonical {
+        if meta["turn_trigger"].as_str().is_some() || meta["turnTrigger"].as_str().is_some() {
+            return thread_choice::is_prediction(meta);
+        }
+        if thread_choice::is_prediction(meta) {
+            return true;
+        }
+    }
+    flat.is_some_and(thread_choice::is_prediction)
+}
+
 pub(super) fn acp_choice_context(headers: &HeaderMap, body: &Value, continuation: Option<&str>)
     -> Result<(Option<String>, Option<String>, bool, bool), ServiceError>
 {
@@ -286,9 +299,9 @@ pub(super) fn acp_choice_context(headers: &HeaderMap, body: &Value, continuation
     let thread = continuation.map(str::to_owned).or_else(|| explicit.clone()).or(session);
     // An optional invalid parent cannot invalidate a previously usable ACP session.
     let parent = request_parent(headers, body, canonical.as_ref()).ok().flatten();
-    let meta = canonical.as_ref().or_else(|| body.get("client_metadata"));
-    let prediction = meta.is_some_and(thread_choice::is_prediction);
-    let origin = thread_choice::origin(parent.as_deref(), canonical.as_ref().or(meta.filter(|_| prediction)));
+    let flat = body.get("client_metadata");
+    let prediction = request_is_prediction(canonical.as_ref(), flat);
+    let origin = thread_choice::origin(parent.as_deref(), canonical.as_ref().or(flat.filter(|_| prediction)));
     let inherit = explicit.is_some() && explicit == thread;
     Ok((thread, origin.map(str::to_owned), inherit, prediction))
 }
@@ -920,7 +933,7 @@ impl IdentityStore {
         // Durable affinities retain handoff history, but do not bypass the host's
         // caller/model-scoped TTL routing cache or its user-controlled switch.
         // A generated or session-only ID is not proof of a child thread.
-        let prediction = canonical.or(flat).is_some_and(thread_choice::is_prediction);
+        let prediction = request_is_prediction(canonical, flat);
         let origin = thread_choice::origin(parent_thread_id.as_deref(), canonical.or(flat.filter(|_| prediction)));
         let thread_choice = if generated_session {
             None
@@ -1121,14 +1134,16 @@ impl IdentityStore {
             };
             rewrite_headers(
                 &transaction,
-                &context.caller,
+                context,
+                owner_id,
                 &mapping_owner,
                 cache_owner,
                 &mut new_headers,
             )?;
             rewrite_body(
                 &transaction,
-                &context.caller,
+                context,
+                owner_id,
                 &mapping_owner,
                 cache_owner,
                 &mut staged_body,
@@ -1144,7 +1159,9 @@ impl IdentityStore {
             ("session", context.session_id.as_ref()),
         ] {
             if let Some(value) = value.filter(|_| {
-                publish_affinity && (kind != "session" || context.parent_thread_id.is_none())
+                publish_affinity
+                    && (kind != "session"
+                        || (context.parent_thread_id.is_none() && context.prediction.is_none()))
             }) {
                 save_affinity(
                     &transaction,
@@ -1177,6 +1194,7 @@ impl IdentityStore {
             thread_id: context.thread_id.clone(),
             turn_id: context.turn_id.clone(),
             parent_thread_id: context.parent_thread_id.clone(),
+            prediction: context.prediction.is_some(),
             portable_body: context.portable_body,
             input_blobs: context
                 .opaque
@@ -1736,29 +1754,89 @@ fn parent_mapping_owner(
     )
 }
 
+/// Follow a same-owner source thread's active mapping namespace when a child or
+/// prediction request references that thread as its cache/session alias. Never
+/// crosses callers or account owners, never overrides a self-thread rebuild,
+/// and requires any cross-owner encrypted blobs to have been accepted by that
+/// source thread's active generation.
+fn inherited_cache_owner(
+    transaction: &Transaction<'_>,
+    context: &RequestIdentity,
+    owner_id: &str,
+    fallback: &str,
+    original: &str,
+) -> Result<String, ServiceError> {
+    if context.prompt_cache_session.is_some()
+        || context.rebuild_new_generation
+        || context.thread_id.as_deref() == Some(original)
+    {
+        return Ok(fallback.to_owned());
+    }
+    let active: Option<(String, String)> = transaction
+        .query_row(
+            "SELECT owner,generation FROM native_rebuild_active_v1 WHERE caller=?1 AND thread=?2",
+            params![context.caller, original],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(storage)?;
+    let Some((parent_owner, generation)) = active else {
+        return Ok(fallback.to_owned());
+    };
+    if parent_owner != owner_id {
+        return Ok(fallback.to_owned());
+    }
+    if !rebuild::encrypted_blobs_accepted_by_thread(
+        transaction,
+        &context.caller,
+        original,
+        &generation,
+        owner_id,
+        &context.opaque,
+    )? {
+        return Ok(fallback.to_owned());
+    }
+    if generation.is_empty() {
+        Ok(owner_id.to_owned())
+    } else {
+        Ok(format!("{owner_id}:native-generation:{generation}"))
+    }
+}
+
 fn map_field(
     transaction: &Transaction<'_>,
-    caller: &str,
+    context: &RequestIdentity,
+    owner_id: &str,
     owner: &str,
+    cache_owner: &str,
     object: &mut Value,
     key: &str,
     window: bool,
 ) -> Result<(), ServiceError> {
     if let Some(original) = identity_value(object.get(key))? {
-        let parent_owner;
-        let owner = if matches!(
+        let resolved_owner;
+        let target_owner = if matches!(
             key,
             "parent_thread_id" | "x-codex-parent-thread-id" | "forked_from_thread_id"
         ) {
-            parent_owner = parent_mapping_owner(transaction, caller, owner, &original)?;
-            parent_owner.as_str()
+            resolved_owner =
+                parent_mapping_owner(transaction, &context.caller, owner, &original)?;
+            resolved_owner.as_str()
+        } else if key == "prompt_cache_key" {
+            resolved_owner =
+                inherited_cache_owner(transaction, context, owner_id, cache_owner, &original)?;
+            resolved_owner.as_str()
+        } else if key == "session_id" {
+            resolved_owner =
+                inherited_cache_owner(transaction, context, owner_id, owner, &original)?;
+            resolved_owner.as_str()
         } else {
             owner
         };
         let mapped = if window {
-            map_window(transaction, caller, owner, &original)?
+            map_window(transaction, &context.caller, target_owner, &original)?
         } else {
-            map_identity(transaction, caller, owner, &original)?
+            map_identity(transaction, &context.caller, target_owner, &original)?
         };
         object[key] = Value::String(mapped);
     }
@@ -1767,8 +1845,10 @@ fn map_field(
 
 fn rewrite_canonical(
     transaction: &Transaction<'_>,
-    caller: &str,
+    context: &RequestIdentity,
+    owner_id: &str,
     owner: &str,
+    cache_owner: &str,
     metadata: &mut Value,
 ) -> Result<(), ServiceError> {
     for key in [
@@ -1784,14 +1864,33 @@ fn rewrite_canonical(
         "previous_window_id",
         "prompt_cache_key",
     ] {
-        map_field(transaction, caller, owner, metadata, key, false)?;
+        map_field(
+            transaction,
+            context,
+            owner_id,
+            owner,
+            cache_owner,
+            metadata,
+            key,
+            false,
+        )?;
     }
-    map_field(transaction, caller, owner, metadata, "window_id", true)
+    map_field(
+        transaction,
+        context,
+        owner_id,
+        owner,
+        cache_owner,
+        metadata,
+        "window_id",
+        true,
+    )
 }
 
 fn rewrite_headers(
     transaction: &Transaction<'_>,
-    caller: &str,
+    context: &RequestIdentity,
+    owner_id: &str,
     owner: &str,
     cache_owner: &str,
     headers: &mut HeaderMap,
@@ -1805,19 +1904,22 @@ fn rewrite_headers(
         "x-codex-window-id",
     ] {
         if let Some(original) = header_identity(headers, name)? {
-            let parent_owner;
-            let owner = if name == "x-codex-parent-thread-id" {
-                parent_owner = parent_mapping_owner(transaction, caller, owner, &original)?;
-                parent_owner.as_str()
+            let resolved_owner;
+            let target_owner = if name == "x-codex-parent-thread-id" {
+                resolved_owner =
+                    parent_mapping_owner(transaction, &context.caller, owner, &original)?;
+                resolved_owner.as_str()
             } else if name == "session-id" {
-                cache_owner
+                resolved_owner =
+                    inherited_cache_owner(transaction, context, owner_id, cache_owner, &original)?;
+                resolved_owner.as_str()
             } else {
                 owner
             };
             let mapped = if name == "x-codex-window-id" {
-                map_window(transaction, caller, owner, &original)?
+                map_window(transaction, &context.caller, target_owner, &original)?
             } else {
-                map_identity(transaction, caller, owner, &original)?
+                map_identity(transaction, &context.caller, target_owner, &original)?
             };
             headers.insert(
                 name,
@@ -1831,7 +1933,14 @@ fn rewrite_headers(
             raw.to_str()
                 .map_err(|_| invalid("Invalid turn metadata header"))?,
         )?;
-        rewrite_canonical(transaction, caller, owner, &mut metadata)?;
+        rewrite_canonical(
+            transaction,
+            context,
+            owner_id,
+            owner,
+            cache_owner,
+            &mut metadata,
+        )?;
         let raw = ascii_json(&metadata)?;
         headers.insert(
             "x-codex-turn-metadata",
@@ -1844,12 +1953,22 @@ fn rewrite_headers(
 
 fn rewrite_body(
     transaction: &Transaction<'_>,
-    caller: &str,
+    context: &RequestIdentity,
+    owner_id: &str,
     owner: &str,
     cache_owner: &str,
     body: &mut Value,
 ) -> Result<(), ServiceError> {
-    map_field(transaction, caller, cache_owner, body, "prompt_cache_key", false)?;
+    map_field(
+        transaction,
+        context,
+        owner_id,
+        owner,
+        cache_owner,
+        body,
+        "prompt_cache_key",
+        false,
+    )?;
     if let Some(metadata) = body.get_mut("client_metadata") {
         for key in [
             "session_id",
@@ -1859,12 +1978,23 @@ fn rewrite_body(
             "root_turn_id",
             "x-codex-parent-thread-id",
         ] {
-            map_field(transaction, caller, owner, metadata, key, false)?;
+            map_field(
+                transaction,
+                context,
+                owner_id,
+                owner,
+                cache_owner,
+                metadata,
+                key,
+                false,
+            )?;
         }
         map_field(
             transaction,
-            caller,
+            context,
+            owner_id,
             owner,
+            cache_owner,
             metadata,
             "x-codex-window-id",
             true,
@@ -1874,7 +2004,14 @@ fn rewrite_body(
                 raw.as_str()
                     .ok_or_else(|| invalid("Turn metadata must be a JSON string"))?,
             )?;
-            rewrite_canonical(transaction, caller, owner, &mut canonical)?;
+            rewrite_canonical(
+                transaction,
+                context,
+                owner_id,
+                owner,
+                cache_owner,
+                &mut canonical,
+            )?;
             metadata["x-codex-turn-metadata"] =
                 Value::String(serde_json::to_string(&canonical).map_err(storage)?);
         }
@@ -1920,6 +2057,7 @@ fn observation_shares_history_until_a_retry_repairs_it() {
         thread_id: None,
         turn_id: None,
         parent_thread_id: None,
+        prediction: false,
         portable_body: false,
         input_blobs: vec![],
         generation: Some(Arc::new(rebuild::Generation {

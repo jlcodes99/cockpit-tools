@@ -200,6 +200,45 @@ pub(super) fn blob_accepted(
     Ok(connection.query_row("SELECT 1 FROM native_rebuild_blobs_v1 WHERE caller=?1 AND thread=?2 AND generation=?3 AND digest=?4 AND account=?5 AND owner=?6",params![caller,thread,scope.2,reference.digest,scope.0,scope.1],|_|Ok(())).optional().map_err(storage)?.is_some())
 }
 
+/// Confirm that every cross-owner encrypted blob carried in `opaque` was already
+/// accepted by `owner` under `thread`'s active `generation`. Blobs owned by
+/// `owner` or unregistered in `native_opaque_v1` do not constitute a cross-owner
+/// origin change.
+pub(super) fn encrypted_blobs_accepted_by_thread(
+    connection: &Connection,
+    caller: &str,
+    thread: &str,
+    generation: &str,
+    owner: &str,
+    opaque: &[OpaqueRef],
+) -> Result<bool, ServiceError> {
+    for reference in opaque.iter().filter(|r| r.kind == "encrypted") {
+        let old: Option<String> = connection
+            .query_row(
+                "SELECT owner FROM native_opaque_v1 WHERE caller=?1 AND kind=?2 AND digest=?3",
+                params![caller, reference.kind, reference.digest],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        if old.is_some_and(|old| old != owner) {
+            let accepted = connection
+                .query_row(
+                    "SELECT 1 FROM native_rebuild_blobs_v1 WHERE caller=?1 AND thread=?2 AND generation=?3 AND digest=?4 AND owner=?5",
+                    params![caller, thread, generation, reference.digest, owner],
+                    |_| Ok(()),
+                )
+                .optional()
+                .map_err(storage)?
+                .is_some();
+            if !accepted {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 pub(super) fn select_generation(
     transaction: &Transaction<'_>,
     context: &RequestIdentity,
@@ -238,41 +277,58 @@ pub(super) fn select_generation(
     if !context.rebuild_enabled {
         return Ok(None);
     }
+    let inherited_parent = if !context.rebuild_new_generation {
+        if let Some(parent) = context.parent_thread_id.as_deref() {
+            active(transaction, &context.caller, parent)?
+                .filter(|(parent_owner, _, _)| parent_owner == owner)
+                .map(|(_, generation, _)| (parent, generation))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let mut changed_origin = false;
     if context.portable_body {
-        for reference in context.opaque.iter().filter(|r| r.kind == "encrypted") {
-            let old: Option<String> = transaction
-                .query_row(
-                    "SELECT owner FROM native_opaque_v1 WHERE caller=?1 AND kind=?2 AND digest=?3",
-                    params![context.caller, reference.kind, reference.digest],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(storage)?;
-            changed_origin |= old.is_some_and(|old| old != owner);
-        }
+        changed_origin = match inherited_parent.as_ref() {
+            Some((parent, parent_generation)) => !encrypted_blobs_accepted_by_thread(
+                transaction,
+                &context.caller,
+                parent,
+                parent_generation,
+                owner,
+                &context.opaque,
+            )?,
+            None => {
+                let mut foreign = false;
+                for reference in context.opaque.iter().filter(|r| r.kind == "encrypted") {
+                    let old: Option<String> = transaction
+                        .query_row(
+                            "SELECT owner FROM native_opaque_v1 WHERE caller=?1 AND kind=?2 AND digest=?3",
+                            params![context.caller, reference.kind, reference.digest],
+                            |row| row.get(0),
+                        )
+                        .optional()
+                        .map_err(storage)?;
+                    foreign |= old.is_some_and(|old| old != owner);
+                }
+                foreign
+            }
+        };
     }
     let old_affinity: Option<String> = transaction.query_row("SELECT owner FROM native_affinity_v1 WHERE caller=?1 AND kind='thread' AND original=?2",params![context.caller,thread],|row|row.get(0)).optional().map_err(storage)?;
     let changed_origin = changed_origin || old_affinity.is_some_and(|old| old != owner);
     // A same-account child may inherit its parent's completed mapping namespace.
-    if let Some(parent) = context
-        .parent_thread_id
-        .as_deref()
-        .filter(|_| !context.rebuild_new_generation && !changed_origin)
-    {
-        if let Some((parent_owner, generation, _)) = active(transaction, &context.caller, parent)? {
-            if parent_owner == owner {
-                return Ok(Some(Generation {
-                    id: generation,
-                    base_revision: 0,
-                    activate: true,
-                    input: context.rebuild_input.clone(),
-                    parameters: context.rebuild_parameters.clone(),
-                    output: Default::default(),
-                    cancelled: Default::default(),
-                }));
-            }
-        }
+    if let Some((_, generation)) = inherited_parent.filter(|_| !changed_origin) {
+        return Ok(Some(Generation {
+            id: generation,
+            base_revision: 0,
+            activate: true,
+            input: context.rebuild_input.clone(),
+            parameters: context.rebuild_parameters.clone(),
+            output: Default::default(),
+            cancelled: Default::default(),
+        }));
     }
     Ok(Some(Generation {
         id: if existing.is_none() && !context.rebuild_new_generation && !changed_origin {
@@ -1442,9 +1498,9 @@ impl IdentityStore {
                 ("thread", binding.thread_id.as_ref()),
                 ("session", binding.session_id.as_ref()),
             ] {
-                if let Some(value) =
-                    value.filter(|_| kind != "session" || binding.parent_thread_id.is_none())
-                {
+                if let Some(value) = value.filter(|_| {
+                    kind != "session" || (binding.parent_thread_id.is_none() && !binding.prediction)
+                }) {
                     save_affinity(
                         &transaction,
                         &binding.caller,
@@ -1585,5 +1641,571 @@ impl Binding {
         if let Some(abort) = self.rebuild_abort_handle() {
             abort.store(true, std::sync::atomic::Ordering::Release);
         }
+    }
+}
+
+#[cfg(test)]
+mod prediction_cache_key_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn encrypted_reasoning(blob: &str) -> Value {
+        json!({"type": "reasoning", "encrypted_content": blob})
+    }
+
+    fn user_msg(text: &str) -> Value {
+        json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]})
+    }
+
+    fn completed_event(id: &str, output: Value) -> Value {
+        json!({
+            "type": "response.completed",
+            "response": {
+                "id": id,
+                "status": "completed",
+                "output": output
+            }
+        })
+    }
+
+    fn active_row(
+        path: &std::path::Path,
+        caller: &str,
+        thread: &str,
+    ) -> Option<(String, String, String, i64)> {
+        let conn = Connection::open(path).unwrap();
+        conn.query_row(
+            "SELECT account, owner, generation, revision FROM native_rebuild_active_v1 WHERE caller=?1 AND thread=?2",
+            params![caller, thread],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()
+        .unwrap()
+    }
+
+    fn affinity_rows(path: &std::path::Path, caller: &str) -> Vec<(String, String, String, String)> {
+        let conn = Connection::open(path).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT kind, original, account, owner FROM native_affinity_v1
+                 WHERE caller=?1 ORDER BY kind, original",
+            )
+            .unwrap();
+        stmt.query_map([caller], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    /// Run Turn 1 of `parent` on `account-1` (`owner-1`) producing encrypted
+    /// blob `blob`, then migrate Turn 2 of `parent` to `account-2` (`owner-2`)
+    /// carrying `blob`. Returns `(parent_session_id, parent_prompt_cache_key, parent_gen)`.
+    fn migrate_parent_thread(
+        store: &IdentityStore,
+        path: &std::path::Path,
+        caller: &str,
+        parent: &str,
+        blob: &str,
+    ) -> (String, String, String) {
+        // Turn 1 on owner-1 produces encrypted blob `blob`.
+        let mut h1 = HeaderMap::new();
+        h1.insert("session-id", parent.parse().unwrap());
+        h1.insert("thread-id", parent.parse().unwrap());
+        let mut b1 = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1")],
+            "client_metadata": {
+                "session_id": parent,
+                "thread_id": parent,
+                "x-codex-turn-metadata": json!({"session_id": parent, "thread_id": parent}).to_string()
+            }
+        });
+        let mut ctx1 = store.inspect_for_forwarding(caller, &h1, &b1, true).unwrap();
+        assert!(store.configure_rebuild(&mut ctx1, &h1, &b1, true).unwrap().is_some());
+        let bind1 = store
+            .rewrite(&ctx1, "account-1", "owner-1", &mut h1, &mut b1)
+            .unwrap();
+        store
+            .observe_event(&bind1, &completed_event("resp-p1", json!([encrypted_reasoning(blob)])))
+            .unwrap();
+
+        // Turn 2 migrates parent to owner-2 carrying owner-1's encrypted blob.
+        let mut h2 = HeaderMap::new();
+        h2.insert("session-id", parent.parse().unwrap());
+        h2.insert("thread-id", parent.parse().unwrap());
+        let mut b2 = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1"), encrypted_reasoning(blob), user_msg("turn 2")],
+            "client_metadata": {
+                "session_id": parent,
+                "thread_id": parent,
+                "x-codex-turn-metadata": json!({"session_id": parent, "thread_id": parent}).to_string()
+            }
+        });
+        let mut ctx2 = store.inspect_for_forwarding(caller, &h2, &b2, true).unwrap();
+        let plan2 = store
+            .configure_rebuild(&mut ctx2, &h2, &b2, true)
+            .unwrap()
+            .expect("migrating turn should be rebuildable");
+        ctx2.start_rebuild_generation(&plan2);
+        let bind2 = store
+            .rewrite(&ctx2, "account-2", "owner-2", &mut h2, &mut b2)
+            .unwrap();
+        let parent_gen = bind2
+            .generation
+            .as_ref()
+            .map(|g| g.id.clone())
+            .expect("migrated parent must allocate a generation");
+        assert!(!parent_gen.is_empty(), "migrated parent generation must be non-empty");
+        store
+            .observe_event(&bind2, &completed_event("resp-p2", json!([])))
+            .unwrap();
+
+        let active = active_row(path, caller, parent).unwrap();
+        assert_eq!(active, ("account-2".into(), "owner-2".into(), parent_gen.clone(), 2));
+        let mapped_session = h2.get("session-id").unwrap().to_str().unwrap().to_owned();
+        let mapped_cache = b2["prompt_cache_key"].as_str().unwrap().to_owned();
+        assert_eq!(mapped_session, mapped_cache);
+        (mapped_session, mapped_cache, parent_gen)
+    }
+
+    #[test]
+    fn migrated_parent_same_owner_predictions_skip_prewarm_and_share_active_cache_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let store = IdentityStore::open(path.clone()).unwrap();
+        let caller = "caller";
+        let parent = uuid::Uuid::new_v4().to_string();
+        let blob = "cipher-from-owner-1";
+
+        {
+            let mut db = Connection::open(&path).unwrap();
+            thread_choice::set(&mut db, caller, &parent, 0, Some("account-2")).unwrap();
+        }
+        let (parent_session, parent_cache, parent_gen) =
+            migrate_parent_thread(&store, &path, caller, &parent, blob);
+
+        // Case 1: Explicit parent header + skipped prewarm carrying migrated encrypted blob.
+        let child_explicit = uuid::Uuid::new_v4().to_string();
+        let mut h_exp = HeaderMap::new();
+        h_exp.insert("session-id", parent.parse().unwrap());
+        h_exp.insert("thread-id", child_explicit.parse().unwrap());
+        h_exp.insert("x-codex-parent-thread-id", parent.parse().unwrap());
+        let mut b_exp = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1"), encrypted_reasoning(blob), user_msg("predict")],
+            "client_metadata": {
+                "session_id": child_explicit,
+                "thread_id": child_explicit,
+                "generation_trigger": "composer_prediction",
+                "x-codex-turn-metadata": json!({
+                    "session_id": child_explicit,
+                    "thread_id": child_explicit,
+                    "parent_thread_id": parent,
+                    "turn_trigger": "composer_predictions",
+                    "thread_source": "composer_predictions",
+                    "prompt_cache_key": parent
+                }).to_string()
+            }
+        });
+        let mut ctx_exp = store.inspect_for_forwarding(caller, &h_exp, &b_exp, true).unwrap();
+        assert!(ctx_exp.prediction.is_some());
+        assert!(store.configure_rebuild(&mut ctx_exp, &h_exp, &b_exp, true).unwrap().is_some());
+        let bind_exp = store
+            .rewrite(&ctx_exp, "account-2", "owner-2", &mut h_exp, &mut b_exp)
+            .unwrap();
+        assert_eq!(
+            bind_exp.generation.as_ref().map(|g| g.id.as_str()),
+            Some(parent_gen.as_str()),
+            "explicit same-owner child must inherit parent generation instead of minting a one-off UUID"
+        );
+        assert_eq!(h_exp.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_eq!(b_exp["prompt_cache_key"].as_str().unwrap(), parent_cache);
+        let canonical_exp: Value = serde_json::from_str(
+            b_exp["client_metadata"]["x-codex-turn-metadata"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(canonical_exp["prompt_cache_key"].as_str().unwrap(), parent_cache);
+        store
+            .observe_event(&bind_exp, &completed_event("resp-child-exp", json!([])))
+            .unwrap();
+
+        // Case 2: Implicit header session-id (Orca thread/sample shape: no parent_thread_id),
+        // skipping prewarm and carrying parent's migrated encrypted blob.
+        let child_implicit = uuid::Uuid::new_v4().to_string();
+        let mut h_imp = HeaderMap::new();
+        h_imp.insert("session-id", parent.parse().unwrap());
+        h_imp.insert("thread-id", child_implicit.parse().unwrap());
+        let mut b_imp = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1"), encrypted_reasoning(blob), user_msg("predict")],
+            "client_metadata": {
+                "session_id": child_implicit,
+                "thread_id": child_implicit,
+                "generation_trigger": "composer_prediction",
+                "x-codex-turn-metadata": json!({
+                    "session_id": child_implicit,
+                    "thread_id": child_implicit,
+                    "turn_trigger": "composer_predictions",
+                    "thread_source": "composer_predictions"
+                }).to_string()
+            }
+        });
+        let mut ctx_imp = store.inspect_for_forwarding(caller, &h_imp, &b_imp, true).unwrap();
+        assert!(ctx_imp.prediction.is_some());
+        assert!(store.configure_rebuild(&mut ctx_imp, &h_imp, &b_imp, true).unwrap().is_some());
+        let bind_imp = store
+            .rewrite(&ctx_imp, "account-2", "owner-2", &mut h_imp, &mut b_imp)
+            .unwrap();
+        assert_eq!(h_imp.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_eq!(b_imp["prompt_cache_key"].as_str().unwrap(), parent_cache);
+        store
+            .observe_event(&bind_imp, &completed_event("resp-child-imp", json!([])))
+            .unwrap();
+
+        // Case 3: predictions.js shape (client_metadata.session_id == parent, no parent_thread_id).
+        let child_source = uuid::Uuid::new_v4().to_string();
+        let mut h_src = HeaderMap::new();
+        let mut b_src = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1"), encrypted_reasoning(blob), user_msg("predict")],
+            "client_metadata": {
+                "session_id": parent,
+                "thread_id": child_source,
+                "x-codex-turn-metadata": json!({
+                    "session_id": parent,
+                    "thread_id": child_source,
+                    "turn_trigger": "composer_predictions",
+                    "prediction_source_thread_id": parent
+                }).to_string()
+            }
+        });
+        let mut ctx_src = store.inspect_for_forwarding(caller, &h_src, &b_src, true).unwrap();
+        assert!(ctx_src.prediction.is_some());
+        assert!(store.configure_rebuild(&mut ctx_src, &h_src, &b_src, true).unwrap().is_some());
+        let bind_src = store
+            .rewrite(&ctx_src, "account-2", "owner-2", &mut h_src, &mut b_src)
+            .unwrap();
+        assert_eq!(h_src.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_eq!(b_src["prompt_cache_key"].as_str().unwrap(), parent_cache);
+        assert_eq!(b_src["client_metadata"]["session_id"].as_str().unwrap(), parent_session);
+        store
+            .observe_event(&bind_src, &completed_event("resp-child-src", json!([])))
+            .unwrap();
+
+        // Parent's rebuild revision, affinity, and explicit thread_choice must remain untouched.
+        assert_eq!(
+            active_row(&path, caller, &parent),
+            Some(("account-2".into(), "owner-2".into(), parent_gen, 2))
+        );
+        let affinities = affinity_rows(&path, caller);
+        assert!(affinities.contains(&("thread".into(), parent.clone(), "account-2".into(), "owner-2".into())));
+        assert!(affinities.contains(&("session".into(), parent.clone(), "account-2".into(), "owner-2".into())));
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            thread_choice::read(&db, caller, &parent).unwrap(),
+            thread_choice::ThreadChoice {
+                account: Some("account-2".into()),
+                revision: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn migrated_parent_same_owner_prewarm_then_full_prediction_keeps_parent_cache_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let store = IdentityStore::open(path.clone()).unwrap();
+        let caller = "caller";
+        let parent = uuid::Uuid::new_v4().to_string();
+        let blob = "cipher-from-owner-1";
+
+        let (parent_session, parent_cache, parent_gen) =
+            migrate_parent_thread(&store, &path, caller, &parent, blob);
+
+        // Prewarm (in=2, no encrypted blobs) followed by full history on an implicit-parent child.
+        let child = uuid::Uuid::new_v4().to_string();
+        let mut h_warm = HeaderMap::new();
+        h_warm.insert("session-id", parent.parse().unwrap());
+        h_warm.insert("thread-id", child.parse().unwrap());
+        let mut b_warm = json!({
+            "model": "gpt-5",
+            "generate": false,
+            "prompt_cache_key": parent,
+            "input": [user_msg("sys"), user_msg("warm")],
+            "client_metadata": {
+                "session_id": child,
+                "thread_id": child,
+                "x-codex-turn-metadata": json!({
+                    "session_id": child,
+                    "thread_id": child,
+                    "turn_trigger": "composer_predictions",
+                    "thread_source": "composer_predictions"
+                }).to_string()
+            }
+        });
+        let mut ctx_warm = store
+            .inspect_for_forwarding(caller, &h_warm, &b_warm, true)
+            .unwrap();
+        assert!(store.configure_rebuild(&mut ctx_warm, &h_warm, &b_warm, true).unwrap().is_some());
+        let bind_warm = store
+            .rewrite(&ctx_warm, "account-2", "owner-2", &mut h_warm, &mut b_warm)
+            .unwrap();
+        assert_eq!(h_warm.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_eq!(b_warm["prompt_cache_key"].as_str().unwrap(), parent_cache);
+        store
+            .observe_event(&bind_warm, &completed_event("resp-warm", json!([])))
+            .unwrap();
+
+        let mut h_full = HeaderMap::new();
+        h_full.insert("session-id", parent.parse().unwrap());
+        h_full.insert("thread-id", child.parse().unwrap());
+        let mut b_full = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1"), encrypted_reasoning(blob), user_msg("predict")],
+            "client_metadata": {
+                "session_id": child,
+                "thread_id": child,
+                "x-codex-turn-metadata": json!({
+                    "session_id": child,
+                    "thread_id": child,
+                    "turn_trigger": "composer_predictions",
+                    "thread_source": "composer_predictions"
+                }).to_string()
+            }
+        });
+        let mut ctx_full = store
+            .inspect_for_forwarding(caller, &h_full, &b_full, true)
+            .unwrap();
+        assert!(store.configure_rebuild(&mut ctx_full, &h_full, &b_full, true).unwrap().is_some());
+        let bind_full = store
+            .rewrite(&ctx_full, "account-2", "owner-2", &mut h_full, &mut b_full)
+            .unwrap();
+        assert_eq!(h_full.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_eq!(b_full["prompt_cache_key"].as_str().unwrap(), parent_cache);
+        store
+            .observe_event(&bind_full, &completed_event("resp-full", json!([])))
+            .unwrap();
+
+        assert_eq!(
+            active_row(&path, caller, &parent),
+            Some(("account-2".into(), "owner-2".into(), parent_gen, 2))
+        );
+    }
+
+    #[test]
+    fn cross_account_prediction_isolates_namespace_and_never_pollutes_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let store = IdentityStore::open(path.clone()).unwrap();
+        let caller = "caller";
+        let parent = uuid::Uuid::new_v4().to_string();
+        let blob = "cipher-from-owner-1";
+
+        {
+            let mut db = Connection::open(&path).unwrap();
+            thread_choice::set(&mut db, caller, &parent, 0, Some("account-2")).unwrap();
+        }
+        let (parent_session, parent_cache, parent_gen) =
+            migrate_parent_thread(&store, &path, caller, &parent, blob);
+
+        // Route prediction child to a DIFFERENT owner (account-3 / owner-3),
+        // carrying session_id = parent and explicit parent_thread_id = parent.
+        let child = uuid::Uuid::new_v4().to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert("session-id", parent.parse().unwrap());
+        headers.insert("thread-id", child.parse().unwrap());
+        let mut body = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1"), encrypted_reasoning(blob), user_msg("predict")],
+            "client_metadata": {
+                "session_id": parent,
+                "thread_id": child,
+                "x-codex-turn-metadata": json!({
+                    "session_id": parent,
+                    "thread_id": child,
+                    "turn_trigger": "composer_predictions",
+                    "prediction_source_thread_id": parent
+                }).to_string()
+            }
+        });
+        let mut ctx = store
+            .inspect_for_forwarding(caller, &headers, &body, true)
+            .unwrap();
+        assert!(ctx.prediction.is_some());
+        assert!(store.configure_rebuild(&mut ctx, &headers, &body, true).unwrap().is_some());
+        let binding = store
+            .rewrite(&ctx, "account-3", "owner-3", &mut headers, &mut body)
+            .unwrap();
+        let child_gen = binding.generation.as_ref().unwrap().id.clone();
+        assert!(!child_gen.is_empty());
+        assert_ne!(child_gen, parent_gen);
+        assert_ne!(headers.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_ne!(body["prompt_cache_key"].as_str().unwrap(), parent_cache);
+        store
+            .observe_event(&binding, &completed_event("resp-cross", json!([])))
+            .unwrap();
+
+        // Cross-caller request referencing the same parent UUID must also stay isolated.
+        let mut other_h = HeaderMap::new();
+        other_h.insert("session-id", parent.parse().unwrap());
+        other_h.insert("thread-id", child.parse().unwrap());
+        let mut other_b = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("other caller")],
+            "client_metadata": {"session_id": child, "thread_id": child}
+        });
+        let mut other_ctx = store
+            .inspect_for_forwarding("other-caller", &other_h, &other_b, true)
+            .unwrap();
+        assert!(store
+            .configure_rebuild(&mut other_ctx, &other_h, &other_b, true)
+            .unwrap()
+            .is_some());
+        store
+            .rewrite(&other_ctx, "account-2", "owner-2", &mut other_h, &mut other_b)
+            .unwrap();
+        assert_ne!(other_h.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_ne!(other_b["prompt_cache_key"].as_str().unwrap(), parent_cache);
+
+        // Parent affinity (both thread and session), rebuild active row, and thread_choice
+        // must remain completely unpolluted by the cross-account prediction.
+        assert_eq!(
+            active_row(&path, caller, &parent),
+            Some(("account-2".into(), "owner-2".into(), parent_gen, 2))
+        );
+        let affinities = affinity_rows(&path, caller);
+        assert!(affinities.contains(&("thread".into(), parent.clone(), "account-2".into(), "owner-2".into())));
+        assert!(affinities.contains(&("session".into(), parent.clone(), "account-2".into(), "owner-2".into())));
+        assert!(!affinities.contains(&("session".into(), parent.clone(), "account-3".into(), "owner-3".into())));
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            thread_choice::read(&db, caller, &parent).unwrap(),
+            thread_choice::ThreadChoice {
+                account: Some("account-2".into()),
+                revision: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn non_prediction_migrations_and_unaccepted_foreign_blobs_still_trigger_changed_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let store = IdentityStore::open(path.clone()).unwrap();
+        let caller = "caller";
+        let parent = uuid::Uuid::new_v4().to_string();
+        let parent_blob = "cipher-from-owner-1";
+        let foreign_blob = "unrelated-cipher-from-owner-1";
+
+        let (parent_session, parent_cache, parent_gen) =
+            migrate_parent_thread(&store, &path, caller, &parent, parent_blob);
+
+        // Seed an unrelated encrypted blob owned by owner-1 that `parent` NEVER accepted on owner-2.
+        let other_thread = uuid::Uuid::new_v4().to_string();
+        let mut oh = HeaderMap::new();
+        oh.insert("session-id", other_thread.parse().unwrap());
+        oh.insert("thread-id", other_thread.parse().unwrap());
+        let mut ob = json!({
+            "model": "gpt-5",
+            "input": [user_msg("unrelated")],
+            "client_metadata": {"session_id": other_thread, "thread_id": other_thread}
+        });
+        let mut octx = store.inspect_for_forwarding(caller, &oh, &ob, true).unwrap();
+        assert!(store.configure_rebuild(&mut octx, &oh, &ob, true).unwrap().is_some());
+        let obind = store
+            .rewrite(&octx, "account-1", "owner-1", &mut oh, &mut ob)
+            .unwrap();
+        store
+            .observe_event(
+                &obind,
+                &completed_event("resp-other", json!([encrypted_reasoning(foreign_blob)])),
+            )
+            .unwrap();
+
+        // 1. Standalone new thread carrying foreign owner-1 blob on owner-2 must mint a fresh generation.
+        let standalone = uuid::Uuid::new_v4().to_string();
+        let mut sh = HeaderMap::new();
+        sh.insert("session-id", standalone.parse().unwrap());
+        sh.insert("thread-id", standalone.parse().unwrap());
+        let mut sb = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": standalone,
+            "input": [user_msg("fresh"), encrypted_reasoning(foreign_blob)],
+            "client_metadata": {"session_id": standalone, "thread_id": standalone}
+        });
+        let mut sctx = store.inspect_for_forwarding(caller, &sh, &sb, true).unwrap();
+        assert!(store.configure_rebuild(&mut sctx, &sh, &sb, true).unwrap().is_some());
+        let sbind = store
+            .rewrite(&sctx, "account-2", "owner-2", &mut sh, &mut sb)
+            .unwrap();
+        let standalone_gen = sbind.generation.as_ref().unwrap().id.clone();
+        assert!(!standalone_gen.is_empty());
+        assert_ne!(standalone_gen, parent_gen);
+
+        // 2. Child claiming `parent` but carrying `foreign_blob` NOT accepted by `parent` on owner-2
+        // must NOT inherit `parent`'s generation or cache namespace.
+        let spoof_child = uuid::Uuid::new_v4().to_string();
+        let mut ch = HeaderMap::new();
+        ch.insert("session-id", parent.parse().unwrap());
+        ch.insert("thread-id", spoof_child.parse().unwrap());
+        ch.insert("x-codex-parent-thread-id", parent.parse().unwrap());
+        let mut cb = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("spoof"), encrypted_reasoning(foreign_blob)],
+            "client_metadata": {
+                "session_id": spoof_child,
+                "thread_id": spoof_child,
+                "x-codex-turn-metadata": json!({
+                    "session_id": spoof_child,
+                    "thread_id": spoof_child,
+                    "parent_thread_id": parent
+                }).to_string()
+            }
+        });
+        let mut cctx = store.inspect_for_forwarding(caller, &ch, &cb, true).unwrap();
+        assert!(store.configure_rebuild(&mut cctx, &ch, &cb, true).unwrap().is_some());
+        let cbind = store
+            .rewrite(&cctx, "account-2", "owner-2", &mut ch, &mut cb)
+            .unwrap();
+        let spoof_gen = cbind.generation.as_ref().unwrap().id.clone();
+        assert!(!spoof_gen.is_empty());
+        assert_ne!(spoof_gen, parent_gen);
+        assert_ne!(ch.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_ne!(cb["prompt_cache_key"].as_str().unwrap(), parent_cache);
+
+        // 3. Parent itself migrating to owner-3 must still mint a brand-new generation and key.
+        let mut mh = HeaderMap::new();
+        mh.insert("session-id", parent.parse().unwrap());
+        mh.insert("thread-id", parent.parse().unwrap());
+        let mut mb = json!({
+            "model": "gpt-5",
+            "prompt_cache_key": parent,
+            "input": [user_msg("turn 1"), encrypted_reasoning(parent_blob), user_msg("turn 3")],
+            "client_metadata": {"session_id": parent, "thread_id": parent}
+        });
+        let mut mctx = store.inspect_for_forwarding(caller, &mh, &mb, true).unwrap();
+        let plan3 = store
+            .configure_rebuild(&mut mctx, &mh, &mb, true)
+            .unwrap()
+            .expect("migrating parent should produce a rebuild plan");
+        mctx.start_rebuild_generation(&plan3);
+        let mbind = store
+            .rewrite(&mctx, "account-3", "owner-3", &mut mh, &mut mb)
+            .unwrap();
+        let gen3 = mbind.generation.as_ref().unwrap().id.clone();
+        assert!(!gen3.is_empty());
+        assert_ne!(gen3, parent_gen);
+        assert_ne!(mh.get("session-id").unwrap().to_str().unwrap(), parent_session);
+        assert_ne!(mb["prompt_cache_key"].as_str().unwrap(), parent_cache);
     }
 }
