@@ -1,4 +1,5 @@
 pub mod account;
+pub(crate) mod buddy_device_headers;
 pub(crate) mod account_groups_store;
 pub mod account_index_repair;
 #[path = "../../../crates/cockpit-core/src/modules/account_query_identity.rs"]
