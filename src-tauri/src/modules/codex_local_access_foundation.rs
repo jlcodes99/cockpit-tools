@@ -1957,8 +1957,9 @@ fn preserve_runtime_collection_fields(
     collection: &mut CodexLocalAccessCollection,
     current: &CodexLocalAccessCollection,
 ) {
-    // Only the dedicated settings command changes this field after initial load.
+    // Only the dedicated settings command changes these fields after initial load.
     collection.request_payload_logging = current.request_payload_logging;
+    collection.auto_remove_reauth_accounts = current.auto_remove_reauth_accounts;
     collection.capability_fallback = current.capability_fallback.clone();
     collection.multi_agent = current.multi_agent.clone();
     collection.acp_limits = current.acp_limits;

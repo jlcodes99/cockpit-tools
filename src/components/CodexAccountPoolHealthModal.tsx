@@ -1,6 +1,6 @@
 import { DialogSurface } from './DialogFrame';
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, Clock3, Copy, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { CircleAlert, Clock3, Copy, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import type { CodexAccount } from "../types/codex";
@@ -11,6 +11,7 @@ import type {
 } from "../types/codexLocalAccess";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
 import { isBlockingCodexAccountQuotaError } from "../utils/codexQuotaError";
+import { getCodexPoolAccountRevokedKind } from "../utils/codexPoolRevokedStatus";
 import { resolveCodexHealthIssueDisplayName } from "../utils/codexAccountDisplayName";
 import {
   codexAccountPoolDiagnosticReason,
@@ -52,10 +53,15 @@ interface CodexAccountPoolHealthModalProps {
   onRecoverAll: (accountIds: string[]) => Promise<void>;
   /** 凭据类失败（auth_unavailable / 401）需要重新走官方登录，恢复调度状态无法修复。 */
   onReauthorize?: (accountId: string) => void;
+  /** 失效/掉登成员数量与一键清理入口。 */
+  cleanupRevokedCount?: number;
+  onCleanupRevoked?: () => void;
 }
 
 type HealthIssueKind =
   | "missing"
+  | "deactivated"
+  | "revoked"
   | "cooldown"
   | "auth"
   | "quota"
@@ -98,6 +104,8 @@ function issueKindForHealth(
   official: boolean,
 ): HealthIssueKind | null {
   if (!account) return "missing";
+  const revokedKind = getCodexPoolAccountRevokedKind(account, { officialBound: official });
+  if (revokedKind) return revokedKind;
   if (health?.cooldowns?.length) return "cooldown";
   if (account.service_source_issue && account.service_source_issue !== "unconfirmed") {
     return account.service_source_issue;
@@ -209,6 +217,8 @@ export function CodexAccountPoolHealthModal({
   onRecover,
   onRecoverAll,
   onReauthorize,
+  cleanupRevokedCount = 0,
+  onCleanupRevoked,
 }: CodexAccountPoolHealthModalProps) {
   const { t, i18n } = useTranslation();
   const {
@@ -326,6 +336,16 @@ export function CodexAccountPoolHealthModal({
     switch (kind) {
       case "missing":
         return t("codex.localAccess.accountPoolHealth.dialog.missing", "账号缺失");
+      case "deactivated":
+        return t(
+          "codex.apiService.accountHealth.deactivatedSkipped",
+          "已封禁（已跳过路由）",
+        );
+      case "revoked":
+        return t(
+          "codex.apiService.accountHealth.reauthSkipped",
+          "已掉登（已跳过路由）",
+        );
       case "cooldown":
         return t("codex.localAccess.accountPoolHealth.dialog.cooldown", "冷却中");
       case "auth":
@@ -363,6 +383,18 @@ export function CodexAccountPoolHealthModal({
       return issue.health.cooldowns
         .map((cooldown) => formatCooldown(cooldown, t))
         .join(" · ");
+    }
+    if (issue.kind === "deactivated") {
+      return t(
+        "codex.localAccess.accountPoolHealth.dialog.deactivatedDetail",
+        "该账号已被官方停用或封禁，网关已自动跳过路由；可移出服务池（不会删除账号库记录）",
+      );
+    }
+    if (issue.kind === "revoked") {
+      return t(
+        "codex.localAccess.accountPoolHealth.dialog.reauthDetail",
+        "该账号 OAuth 登录已失效或被撤销，网关已自动跳过路由；请重新授权或移出服务池",
+      );
     }
     if (issue.kind === "auth") {
       return t(
@@ -427,11 +459,15 @@ export function CodexAccountPoolHealthModal({
       members.some((member) => !suppressedAccountIds.has(member.accountId.trim())),
     );
   const pendingOnly = !hasVisibleIssues && unconfirmedCount > 0;
+  const isAuthTerminalKind = (kind: HealthIssueKind) =>
+    kind === "auth" || kind === "revoked" || kind === "deactivated";
   const recoverableAccountIds = visibleAccountIssues
     .filter(
       (issue) =>
         issue.kind !== "missing" &&
-        !(issue.kind === "auth" && onReauthorize) &&
+        issue.kind !== "revoked" &&
+        issue.kind !== "deactivated" &&
+        !(isAuthTerminalKind(issue.kind) && onReauthorize) &&
         isRecoverableReason(issue.health?.schedulerReason),
     )
     .map((issue) => issue.accountId);
@@ -853,7 +889,7 @@ export function CodexAccountPoolHealthModal({
                         {issueLabel(issue.kind)}
                       </span>
                     </div>
-                    {issue.kind === "auth" && onReauthorize && !isCodexApiServiceAcpMember(issue.accountId) ? (
+                    {isAuthTerminalKind(issue.kind) && onReauthorize && !isCodexApiServiceAcpMember(issue.accountId) ? (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -912,6 +948,20 @@ export function CodexAccountPoolHealthModal({
           >
             {t("common.close", "关闭")}
           </button>
+          {cleanupRevokedCount > 0 && onCleanupRevoked && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={onCleanupRevoked}
+              disabled={actionBusy || recoveringAccountIds.size > 0 || clearingPoolKey !== null}
+            >
+              <Trash2 size={15} />
+              {t("codex.apiService.revokedCleanup.action", {
+                count: cleanupRevokedCount,
+                defaultValue: "清理失效成员 ({{count}})",
+              })}
+            </button>
+          )}
           {(recoverableAccountIds.length > 0 ||
             poolMemberRecoveryIds.length > 0) && (
             <button

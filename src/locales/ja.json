@@ -4659,7 +4659,9 @@
           "recovering": "復旧中…",
           "recoverAll": "すべて復旧",
           "resyncPool": "プールを再同期",
-          "reauthorizeHint": "アカウントの認証情報が無効になっています。公式ログインで再認証してください。スケジューラのリセットだけでは復旧しません。"
+          "reauthorizeHint": "アカウントの認証情報が無効になっています。公式ログインで再認証してください。スケジューラのリセットだけでは復旧しません。",
+          "reauthDetail": "OAuth ログインの有効期限切れまたは失効により、ゲートウェイはルーティングをスキップしています。再認証するかプールから除外してください。",
+          "deactivatedDetail": "このアカウントは停止または無効化されており、ゲートウェイはルーティングをスキップしています。アカウント本体を削除せずにプールから除外できます。"
         },
         "emptyTitle": "アカウント 0 件",
         "emptyHint": "サービスメンバーがいません。リクエストを処理するにはアカウントを追加してください。",
@@ -6242,7 +6244,9 @@
         "failures": "連続失敗 {{count}} 回",
         "image": "画像 {{status}}",
         "unavailable": "一時的に利用不可",
-        "authError": "認証エラー"
+        "authError": "認証エラー",
+        "reauthSkipped": "サインアウト済み（ルーティング除外）",
+        "deactivatedSkipped": "無効化済み（ルーティング除外）"
       },
       "models": {
         "availableTitle": "利用可能なモデル",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "無制限",
         "accountConcurrencyHint": "このアカウントの同時実行上限を上書きします（0 は無制限、1〜64 で指定）。空欄にすると全体設定を継承します。",
         "accountConcurrencyInvalid": "0〜64 の整数を入力してください。",
-        "accountConcurrencySaveFailed": "アカウントの同時実行上限を保存できませんでした。"
+        "accountConcurrencySaveFailed": "アカウントの同時実行上限を保存できませんでした。",
+        "autoRemoveReauth": "サインアウト検出時に API サービスプールから自動除外",
+        "autoRemoveReauthHint": "既定ではオフです。有効にすると、サインアウトや無効化が確定したアカウントをアカウント本体を削除せずにプールから自動除外します。",
+        "autoRemoveReauthEnabled": "サインアウト時の自動プール除外を有効にしました",
+        "autoRemoveReauthDisabled": "サインアウト時の自動プール除外を無効にしました",
+        "autoRemoveReauthEnabledWithExisting": "自動除外を有効にしました。現在プールに残っている {{count}} 件の無効メンバーは「無効メンバーを整理」から一括除外できます。",
+        "autoRemoveReauthExistingHint": "現在 {{count}} 件のサインアウト済み／無効化メンバーがプールに残っています。今すぐ一括整理できます。"
       },
       "validation": {
         "numberRange": "{{min}} から {{max}} の数字を入力してください"
@@ -6637,6 +6647,15 @@
         "progress": "アカウント設定を自動復旧中（{{attempt}}/{{total}}）",
         "partialUnavailable": "一部のアカウントは利用できません。他のアカウントは引き続き利用できます。アカウントと Key の紐付けを確認してください。",
         "unavailable": "アカウント設定の復旧が必要です。アカウントと Key の紐付けを確認して再試行してください。"
+      },
+      "revokedCleanup": {
+        "action": "無効メンバーを整理 ({{count}})",
+        "modalTitle": "無効メンバーを整理",
+        "modalSummary": "{{count}} 件のサインアウト済み／無効化メンバーを API サービスプールおよび関連する名前付きプールから除外します。ローカルのアカウント記録は削除されません。",
+        "modalSafetyNote": "再認証後はいつでもプールに再追加でき、アカウントごとのクォータ下限設定も保持されます。",
+        "confirm": "プールから除外 ({{count}})",
+        "removing": "除外中…",
+        "success": "{{count}} 件の無効メンバーを API サービスプールから除外しました（アカウント記録は保持）"
       }
     },
     "apiKey": {

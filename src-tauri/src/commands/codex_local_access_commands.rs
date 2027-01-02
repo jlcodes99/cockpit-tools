@@ -187,6 +187,20 @@ pub async fn codex_local_access_remove_account(
 }
 
 #[tauri::command]
+pub async fn codex_local_access_remove_accounts(
+    account_ids: Vec<String>,
+) -> Result<CodexLocalAccessState, String> {
+    codex_local_access::remove_local_access_accounts(&account_ids).await
+}
+
+#[tauri::command]
+pub async fn codex_local_access_update_auto_remove_reauth_accounts(
+    enabled: bool,
+) -> Result<CodexLocalAccessState, String> {
+    codex_local_access::update_local_access_auto_remove_reauth_accounts(enabled).await
+}
+
+#[tauri::command]
 pub async fn codex_local_access_recover_accounts(
     account_ids: Vec<String>,
 ) -> Result<CodexLocalAccessState, String> {

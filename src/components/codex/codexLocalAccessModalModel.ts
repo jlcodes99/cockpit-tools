@@ -15,6 +15,7 @@ import {
   type CodexQuotaPoolItem,
 } from "../../utils/codexQuotaPool";
 import { isBlockingCodexAccountQuotaError } from "../../utils/codexQuotaError";
+import { getCodexPoolAccountRevokedKind } from "../../utils/codexPoolRevokedStatus";
 import { getCodexServiceEndpoint, getCodexServiceSourceId } from "../../utils/chatgptPlanOverview";
 
 /** State-free calculations and display formatting shared by the API service modal. */
@@ -325,13 +326,21 @@ export function accountPoolDetails(
 
   const memberStatus = (accountId: string) => {
     if (paused.has(accountId)) return 'paused';
-    if (suppressedAccountIds.has(accountId)) {
-      return 'available';
-    }
     const account = accountById.get(accountId);
     const health = healthById.get(accountId);
     if (!account) {
+      if (suppressedAccountIds.has(accountId)) return 'available';
       return unconfirmedAccountIds?.has(accountId) ? 'unconfirmed' : 'missing';
+    }
+    if (
+      getCodexPoolAccountRevokedKind(account, {
+        officialBound: Boolean(state?.collection?.officialAccountBindings?.[accountId]),
+      })
+    ) {
+      return 'authError';
+    }
+    if (suppressedAccountIds.has(accountId)) {
+      return 'available';
     }
     if (health?.cooldowns?.length) {
       return 'cooldown';

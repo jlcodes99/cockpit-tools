@@ -150,3 +150,38 @@ test('masked source details and quota stay distinct from the official endpoint a
   c.find('aria-label', zh.codex.localAccess.removeMember).onClick();
   assert.deepEqual(c.removed, ['chatgpt_plan_test']);
 });
+
+test('revoked and deactivated OAuth cards display red skipped-routing badges and reauthorize quick action', t => {
+  const c = card();
+  t.after(c.unmount);
+  const reauthorized: string[] = [];
+  Object.assign(c.props.account, {
+    id: 'oauth-revoked',
+    auth_mode: 'oauth',
+    api_credential_kind: undefined,
+    requires_reauth: true,
+    reauth_reason: 'refresh_token_invalidated',
+  });
+  Object.assign(c.props, { onReauthorize: (id: string) => reauthorized.push(id) });
+  c.page.healthByAccountId.set('oauth-revoked', { available: true, cooldowns: [] });
+  const html = c.html();
+  assert.ok(html.includes(zh.codex.apiService.accountHealth.reauthSkipped));
+  assert.ok(html.includes('data-tone="error"'));
+  assert.ok(html.includes('data-revoked="true"'));
+  assert.ok(html.includes(zh.common.reauthorize));
+  const reauthBtn = c.find('title', zh.codex.localAccess.accountPoolHealth.dialog.reauthorizeHint);
+  assert.ok(reauthBtn);
+  reauthBtn.onClick();
+  assert.deepEqual(reauthorized, ['oauth-revoked']);
+
+  Object.assign(c.props.account, {
+    requires_reauth: false,
+    reauth_reason: undefined,
+    quota_error: {
+      code: 'account_deactivated',
+      message: 'API 返回错误 401 [error_code:account_deactivated]',
+      timestamp: 100,
+    },
+  });
+  assert.ok(c.html().includes(zh.codex.apiService.accountHealth.deactivatedSkipped));
+});

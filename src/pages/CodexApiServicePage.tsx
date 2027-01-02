@@ -86,6 +86,7 @@ import type {
 } from "../types/codexLocalAccess";
 import { buildCodexAccountPresentation } from "../presentation/platformAccountPresentation";
 import { saveCodexApiServiceMembers } from "../utils/codexApiServiceMemberSelection";
+import { getCleanupEligibleRevokedPoolAccounts } from "../utils/codexPoolRevokedStatus";
 import { requestCodexOpenAddAccount } from "../utils/codexAddAccountRequest";
 import { scrollElementTo } from "../utils/reducedMotion";
 import { useCodexAccountOverviewMemberView } from "../hooks/useCodexAccountOverviewMemberView";
@@ -665,6 +666,9 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   const [selectedModelId, setSelectedModelId] = useState("");
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [healthModalOpen, setHealthModalOpen] = useState(false);
+  const [cleanupRevokedModalOpen, setCleanupRevokedModalOpen] = useState(false);
+  const [cleanupRevokedBusy, setCleanupRevokedBusy] = useState(false);
+  const [autoRemoveReauthSaving, setAutoRemoveReauthSaving] = useState(false);
   const [apiServiceIsCurrent, setApiServiceIsCurrent] = useState(false);
   const [apiKeyDrafts, setApiKeyDrafts] = useRefreshSafeRecordDraft(
     Object.fromEntries((collection?.apiKeys ?? []).map((key) => [key.id, key.label])),
@@ -830,6 +834,17 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   );
   const totals = selectedStatsWindow?.totals;
   const memberIds = collection?.accountIds ?? [];
+  const cleanupRevokedMembers = useMemo(() => {
+    const poolMemberIds = [
+      ...memberIds,
+      ...(collection?.accountPools ?? []).flatMap((pool) => pool.accountIds),
+    ];
+    return getCleanupEligibleRevokedPoolAccounts(
+      accounts,
+      poolMemberIds,
+      collection?.officialAccountBindings,
+    );
+  }, [accounts, memberIds, collection?.accountPools, collection?.officialAccountBindings]);
   const localAccessAccounts = useMemo(() => codexServiceOriginalAccounts(accounts, collection?.accountIds), [accounts, collection?.accountIds]);
   const memberAccounts = useMemo(
     () =>
@@ -2068,6 +2083,60 @@ export function useCodexApiServicePageController(pageActive: boolean) {
       backupAccountIds,
       preferredAccountIds,
     );
+  };
+
+  const handleConfirmCleanupRevokedMembers = async () => {
+    if (!collection || cleanupRevokedBusy || cleanupRevokedMembers.length === 0) {
+      return;
+    }
+    const targetIds = cleanupRevokedMembers.map((item) => item.account.id);
+    setCleanupRevokedBusy(true);
+    try {
+      await runAction(
+        async () => {
+          const next = await codexLocalAccessService.removeCodexLocalAccessAccounts(targetIds);
+          setState(next);
+          setCleanupRevokedModalOpen(false);
+        },
+        t("codex.apiService.revokedCleanup.success", {
+          count: targetIds.length,
+          defaultValue: "已将 {{count}} 个失效成员移出 API 服务池（账号库记录已保留）",
+        }),
+      );
+    } finally {
+      setCleanupRevokedBusy(false);
+    }
+  };
+
+  const handleToggleAutoRemoveReauthAccounts = async (enabled: boolean) => {
+    if (!collection || autoRemoveReauthSaving) return;
+    setAutoRemoveReauthSaving(true);
+    try {
+      const existingRevokedCount = cleanupRevokedMembers.length;
+      const successMessage =
+        enabled && existingRevokedCount > 0
+          ? t("codex.apiService.routing.autoRemoveReauthEnabledWithExisting", {
+              count: existingRevokedCount,
+              defaultValue:
+                "已开启掉登自动移池；当前池中仍有 {{count}} 个已掉登/封禁成员，可通过「清理失效成员」一键移出。",
+            })
+          : enabled
+            ? t(
+                "codex.apiService.routing.autoRemoveReauthEnabled",
+                "已开启账号掉登时自动移出 API 服务池",
+              )
+            : t(
+                "codex.apiService.routing.autoRemoveReauthDisabled",
+                "已关闭账号掉登时自动移出 API 服务池",
+              );
+      await runAction(async () => {
+        const next =
+          await codexLocalAccessService.updateCodexLocalAccessAutoRemoveReauthAccounts(enabled);
+        setState(next);
+      }, successMessage);
+    } finally {
+      setAutoRemoveReauthSaving(false);
+    }
   };
 
   const handleCreateApiKey = async (poolId?: string) => {
@@ -3676,8 +3745,12 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     apiKeyStatsById,
     apiServiceIsCurrent,
     applyTimeoutPreset,
+    autoRemoveReauthSaving,
     availableAccountCount,
     busy,
+    cleanupRevokedBusy,
+    cleanupRevokedMembers,
+    cleanupRevokedModalOpen,
     cleanRequestLogErrorDetail,
     clearRequestLogFilters,
     openRequestOutcome,
@@ -3730,6 +3803,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     handleOpenTestDialog,
     handleRecoverAccounts,
     handleRemoveMember,
+    handleConfirmCleanupRevokedMembers,
+    handleToggleAutoRemoveReauthAccounts,
     handleRepriceRequestLogs,
     handleResetApiKeyPolicy,
     handleResetTimeoutDrafts,
@@ -3848,6 +3923,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     setAddressKind,
     setApiKeyDrafts,
     setApiKeyPolicyDrafts,
+    setCleanupRevokedModalOpen,
     setAccountConcurrencyWaitDraft,
     setDisableCoolingDraft,
     setError,

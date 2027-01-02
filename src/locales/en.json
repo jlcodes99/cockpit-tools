@@ -4903,7 +4903,9 @@
           "recovering": "Recovering…",
           "recoverAll": "Recover all",
           "resyncPool": "Resync account pool",
-          "reauthorizeHint": "This account's credentials are no longer valid; sign in again with the official login flow. Resetting the scheduler alone cannot fix it."
+          "reauthorizeHint": "This account's credentials are no longer valid; sign in again with the official login flow. Resetting the scheduler alone cannot fix it.",
+          "reauthDetail": "OAuth sign-in expired or was revoked. The gateway skips routing for this account; reauthorize it or remove it from the pool.",
+          "deactivatedDetail": "This account has been deactivated or suspended. The gateway skips routing for it; you can remove it from the pool without deleting the account record."
         },
         "emptyTitle": "0 accounts",
         "emptyHint": "No service members. Add an account to handle requests.",
@@ -6519,7 +6521,9 @@
         "failures": "{{count}} consecutive failure(s)",
         "image": "Images {{status}}",
         "unavailable": "Temporarily unavailable",
-        "authError": "Authentication error"
+        "authError": "Authentication error",
+        "reauthSkipped": "Signed out (routing skipped)",
+        "deactivatedSkipped": "Deactivated (routing skipped)"
       },
       "accountModelRules": {
         "action": "Block Models",
@@ -6765,7 +6769,13 @@
         "accountConcurrencyUnlimited": "Unlimited",
         "accountConcurrencyHint": "Override concurrency for this account (0 for unlimited, 1–64 max). Leave blank to inherit the global limit.",
         "accountConcurrencyInvalid": "Enter a whole number from 0 to 64.",
-        "accountConcurrencySaveFailed": "Could not save the account concurrency limit."
+        "accountConcurrencySaveFailed": "Could not save the account concurrency limit.",
+        "autoRemoveReauth": "Auto-remove signed-out accounts from API service pool",
+        "autoRemoveReauthHint": "Off by default. When enabled, accounts confirmed as signed out or deactivated are automatically removed from the service pool without deleting the account itself.",
+        "autoRemoveReauthEnabled": "Enabled auto-removing signed-out accounts from the API service pool",
+        "autoRemoveReauthDisabled": "Disabled auto-removing signed-out accounts from the API service pool",
+        "autoRemoveReauthEnabledWithExisting": "Auto-remove enabled. {{count}} signed-out/deactivated member(s) are still in the pool and can be cleared with Clean up invalid members.",
+        "autoRemoveReauthExistingHint": "{{count}} signed-out or deactivated member(s) remain in the pool and can be cleaned up now."
       },
       "timeouts": {
         "retryTitle": "Send and account retries",
@@ -6903,6 +6913,15 @@
         "progress": "Recovering account configuration ({{attempt}}/{{total}})",
         "partialUnavailable": "Some accounts are unavailable. Other accounts can still serve requests. Check account and Key bindings.",
         "unavailable": "Account configuration needs recovery. Check account and Key bindings, then retry."
+      },
+      "revokedCleanup": {
+        "action": "Clean up invalid members ({{count}})",
+        "modalTitle": "Clean Up Invalid Members",
+        "modalSummary": "{{count}} signed-out or deactivated member(s) will be removed from the API service pool and linked named pools. Local account records will not be deleted.",
+        "modalSafetyNote": "You can add them back anytime after reauthorizing, and per-account quota floor settings are preserved.",
+        "confirm": "Remove from Pool ({{count}})",
+        "removing": "Removing…",
+        "success": "Removed {{count}} invalid member(s) from the API service pool (account records preserved)"
       }
     },
     "apiKey": {

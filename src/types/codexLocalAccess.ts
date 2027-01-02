@@ -231,6 +231,8 @@ export interface CodexLocalAccessCollection {
   debugLogs: boolean;
   /** Request bodies are recorded locally only when explicitly enabled. */
   requestPayloadLogging?: boolean;
+  /** Opt-in: automatically remove terminally revoked/deactivated local OAuth members from pool. */
+  autoRemoveReauthAccounts?: boolean;
   immediateSseResponse: boolean;
   maxConcurrentImageRequests: number;
   maxAccountConcurrency: number;

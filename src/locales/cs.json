@@ -4659,7 +4659,9 @@
           "recovering": "Obnovování…",
           "recoverAll": "Obnovit vše",
           "resyncPool": "Znovu synchronizovat fond",
-          "reauthorizeHint": "Přihlašovací údaje účtu už nejsou platné. Přihlaste se znovu přes oficiální přihlášení; pouhé resetování plánovače to nevyřeší."
+          "reauthorizeHint": "Přihlašovací údaje účtu už nejsou platné. Přihlaste se znovu přes oficiální přihlášení; pouhé resetování plánovače to nevyřeší.",
+          "reauthDetail": "Přihlášení OAuth vypršelo nebo bylo odvoláno. Brána tento účet přeskakuje; znovu jej autorizujte nebo odeberte z fondu.",
+          "deactivatedDetail": "Tento účet byl deaktivován nebo pozastaven. Brána jej přeskakuje; můžete jej odebrat z fondu bez smazání záznamu účtu."
         },
         "emptyTitle": "0 účtů",
         "emptyHint": "Ve službě nejsou žádní členové. Přidejte účet pro zpracování požadavků.",
@@ -6242,7 +6244,9 @@
         "failures": "{{count}} po sobě jdoucích selhání",
         "image": "Obrázky {{status}}",
         "unavailable": "Dočasně nedostupné",
-        "authError": "Chyba ověření"
+        "authError": "Chyba ověření",
+        "reauthSkipped": "Odhlášeno (směrování přeskočeno)",
+        "deactivatedSkipped": "Deaktivováno (směrování přeskočeno)"
       },
       "models": {
         "availableTitle": "Dostupné modely",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "Bez limitu",
         "accountConcurrencyHint": "Přepíše limit souběžnosti pro tento účet (0 = bez limitu, max. 64). Prázdné pole převezme globální limit.",
         "accountConcurrencyInvalid": "Zadejte celé číslo od 0 do 64.",
-        "accountConcurrencySaveFailed": "Limit souběžnosti účtu se nepodařilo uložit."
+        "accountConcurrencySaveFailed": "Limit souběžnosti účtu se nepodařilo uložit.",
+        "autoRemoveReauth": "Automaticky odebrat odhlášené účty z fondu služby API",
+        "autoRemoveReauthHint": "Ve výchozím stavu vypnuto. Po zapnutí budou účty potvrzené jako odhlášené nebo deaktivované automaticky odebrány z fondu bez smazání samotného účtu.",
+        "autoRemoveReauthEnabled": "Automatické odebírání odhlášených účtů zapnuto",
+        "autoRemoveReauthDisabled": "Automatické odebírání odhlášených účtů vypnuto",
+        "autoRemoveReauthEnabledWithExisting": "Automatické odebírání zapnuto. Ve fondu zůstává {{count}} neplatných členů, které lze vyčistit tlačítkem „Vyčistit neplatné členy“.",
+        "autoRemoveReauthExistingHint": "Ve fondu zůstává {{count}} odhlášených nebo deaktivovaných členů a lze je ihned vyčistit."
       },
       "validation": {
         "numberRange": "Zadejte číslo od {{min}} do {{max}}"
@@ -6637,6 +6647,15 @@
         "progress": "Obnovování nastavení účtů ({{attempt}}/{{total}})",
         "partialUnavailable": "Některé účty nejsou dostupné. Ostatní mohou dál zpracovávat požadavky. Zkontrolujte propojení účtů s Key.",
         "unavailable": "Je třeba obnovit nastavení účtů. Zkontrolujte propojení účtů s Key a zkuste to znovu."
+      },
+      "revokedCleanup": {
+        "action": "Vyčistit neplatné členy ({{count}})",
+        "modalTitle": "Vyčistit neplatné členy",
+        "modalSummary": "{{count}} odhlášených nebo deaktivovaných členů bude odebráno z fondu služby API a propojených pojmenovaných fondů. Místní záznamy účtů nebudou smazány.",
+        "modalSafetyNote": "Po opětovné autorizaci je můžete kdykoli vrátit zpět; nastavení minimální kvóty na účet zůstane zachováno.",
+        "confirm": "Odebrat z fondu ({{count}})",
+        "removing": "Odebírání…",
+        "success": "Odebráno {{count}} neplatných členů z fondu služby API (záznamy účtů zachovány)"
       }
     },
     "apiKey": {

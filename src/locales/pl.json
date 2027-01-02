@@ -4659,7 +4659,9 @@
           "recovering": "Przywracanie…",
           "recoverAll": "Przywróć wszystkie",
           "resyncPool": "Ponownie zsynchronizuj pulę",
-          "reauthorizeHint": "Poświadczenia konta wygasły. Zaloguj się ponownie przez oficjalne logowanie; samo zresetowanie harmonogramu tego nie naprawi."
+          "reauthorizeHint": "Poświadczenia konta wygasły. Zaloguj się ponownie przez oficjalne logowanie; samo zresetowanie harmonogramu tego nie naprawi.",
+          "reauthDetail": "Logowanie OAuth wygasło lub zostało unieważnione. Brama pomija to konto; autoryzuj je ponownie lub usuń z puli.",
+          "deactivatedDetail": "To konto zostało dezaktywowane lub zawieszone. Brama je pomija; możesz usunąć je z puli bez usuwania rekordu konta."
         },
         "emptyTitle": "0 kont",
         "emptyHint": "Brak członków usługi. Dodaj konto, aby obsługiwać żądania.",
@@ -6242,7 +6244,9 @@
         "failures": "{{count}} kolejnych niepowodzeń",
         "image": "Obrazy {{status}}",
         "unavailable": "Tymczasowo niedostępne",
-        "authError": "Błąd uwierzytelniania"
+        "authError": "Błąd uwierzytelniania",
+        "reauthSkipped": "Wylogowano (routing pominięty)",
+        "deactivatedSkipped": "Dezaktywowano (routing pominięty)"
       },
       "models": {
         "availableTitle": "Dostępne modele",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "Bez limitu",
         "accountConcurrencyHint": "Nadpisuje limit współbieżności dla tego konta (0 = bez limitu, maks. 64). Pozostaw puste, aby odziedziczyć limit globalny.",
         "accountConcurrencyInvalid": "Wpisz liczbę całkowitą od 0 do 64.",
-        "accountConcurrencySaveFailed": "Nie udało się zapisać limitu współbieżności konta."
+        "accountConcurrencySaveFailed": "Nie udało się zapisać limitu współbieżności konta.",
+        "autoRemoveReauth": "Automatycznie usuwaj wylogowane konta z puli usługi API",
+        "autoRemoveReauthHint": "Domyślnie wyłączone. Po włączeniu konta z potwierdzonym wylogowaniem lub dezaktywacją są automatycznie usuwane z puli bez usuwania samego konta.",
+        "autoRemoveReauthEnabled": "Włączono automatyczne usuwanie wylogowanych kont z puli",
+        "autoRemoveReauthDisabled": "Wyłączono automatyczne usuwanie wylogowanych kont z puli",
+        "autoRemoveReauthEnabledWithExisting": "Automatyczne usuwanie włączone. W puli pozostało {{count}} nieprawidłowych członków — możesz ich usunąć przyciskiem „Wyczyść nieprawidłowych członków”.",
+        "autoRemoveReauthExistingHint": "W puli pozostało {{count}} wylogowanych lub dezaktywowanych członków — możesz ich teraz wyczyścić."
       },
       "validation": {
         "numberRange": "Wpisz liczbę od {{min}} do {{max}}"
@@ -6637,6 +6647,15 @@
         "progress": "Przywracanie konfiguracji kont ({{attempt}}/{{total}})",
         "partialUnavailable": "Niektóre konta są niedostępne. Pozostałe mogą nadal obsługiwać żądania. Sprawdź powiązania kont z Key.",
         "unavailable": "Konfiguracja kont wymaga przywrócenia. Sprawdź powiązania kont z Key i spróbuj ponownie."
+      },
+      "revokedCleanup": {
+        "action": "Wyczyść nieprawidłowych członków ({{count}})",
+        "modalTitle": "Wyczyść nieprawidłowych członków",
+        "modalSummary": "{{count}} wylogowanych lub dezaktywowanych członków zostanie usuniętych z puli usługi API i powiązanych pul nazwanych. Lokalne rekordy kont nie zostaną usunięte.",
+        "modalSafetyNote": "Po ponownej autoryzacji możesz dodać je z powrotem, a limity minimalnego przydziału na konto zostaną zachowane.",
+        "confirm": "Usuń z puli ({{count}})",
+        "removing": "Usuwanie…",
+        "success": "Usunięto {{count}} nieprawidłowych członków z puli usługi API (rekordy kont zachowane)"
       }
     },
     "apiKey": {

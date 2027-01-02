@@ -4659,7 +4659,9 @@
           "recovering": "Kurtarılıyor…",
           "recoverAll": "Tümünü kurtar",
           "resyncPool": "Hesap havuzunu yeniden eşitle",
-          "reauthorizeHint": "Hesap kimlik bilgileri artık geçerli değil. Resmi oturum açma ile yeniden yetkilendirin; zamanlayıcıyı sıfırlamak bunu düzeltmez."
+          "reauthorizeHint": "Hesap kimlik bilgileri artık geçerli değil. Resmi oturum açma ile yeniden yetkilendirin; zamanlayıcıyı sıfırlamak bunu düzeltmez.",
+          "reauthDetail": "OAuth oturumu sona erdi veya iptal edildi. Ağ geçidi bu hesabı yönlendirmede atlıyor; yeniden yetkilendirin veya havuzdan çıkarın.",
+          "deactivatedDetail": "Bu hesap devre dışı bırakıldı veya askıya alındı. Ağ geçidi bu hesabı atlıyor; hesap kaydını silmeden havuzdan çıkarabilirsiniz."
         },
         "emptyTitle": "0 hesap",
         "emptyHint": "Hizmet üyesi yok. İstekleri işlemek için bir hesap ekleyin.",
@@ -6242,7 +6244,9 @@
         "failures": "Art arda {{count}} hata",
         "image": "Görseller {{status}}",
         "unavailable": "Geçici olarak kullanılamıyor",
-        "authError": "Kimlik doğrulama hatası"
+        "authError": "Kimlik doğrulama hatası",
+        "reauthSkipped": "Oturum kapandı (yönlendirme atlandı)",
+        "deactivatedSkipped": "Devre dışı (yönlendirme atlandı)"
       },
       "models": {
         "availableTitle": "Kullanılabilir modeller",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "Sınırsız",
         "accountConcurrencyHint": "Bu hesap için eşzamanlılık sınırını geçersiz kılar (0 sınırsız, en fazla 64). Genel sınırı devralmak için boş bırakın.",
         "accountConcurrencyInvalid": "0 ile 64 arasında bir tam sayı girin.",
-        "accountConcurrencySaveFailed": "Hesap eşzamanlılık sınırı kaydedilemedi."
+        "accountConcurrencySaveFailed": "Hesap eşzamanlılık sınırı kaydedilemedi.",
+        "autoRemoveReauth": "Oturumu kapanan hesapları API hizmet havuzundan otomatik çıkar",
+        "autoRemoveReauthHint": "Varsayılan olarak kapalıdır. Açıldığında oturumu kapandığı veya devre dışı kaldığı doğrulanan hesaplar, hesabın kendisi silinmeden havuzdan otomatik çıkarılır.",
+        "autoRemoveReauthEnabled": "Oturumu kapanan hesapları havuzdan otomatik çıkarma açıldı",
+        "autoRemoveReauthDisabled": "Oturumu kapanan hesapları havuzdan otomatik çıkarma kapatıldı",
+        "autoRemoveReauthEnabledWithExisting": "Otomatik çıkarma açıldı. Havuzda hâlâ {{count}} geçersiz üye var; \"Geçersiz üyeleri temizle\" ile tek tıkla çıkarabilirsiniz.",
+        "autoRemoveReauthExistingHint": "Havuzda hâlâ {{count}} oturumu kapanmış veya devre dışı üye bulunuyor; hemen temizleyebilirsiniz."
       },
       "validation": {
         "numberRange": "{{min}} ile {{max}} arasında bir sayı girin"
@@ -6637,6 +6647,15 @@
         "progress": "Hesap yapılandırması geri yükleniyor ({{attempt}}/{{total}})",
         "partialUnavailable": "Bazı hesaplar kullanılamıyor. Diğer hesaplar istekleri işlemeye devam edebilir. Hesapların Key bağlantılarını kontrol edin.",
         "unavailable": "Hesap yapılandırması kurtarılmalı. Hesapların Key bağlantılarını kontrol edip yeniden deneyin."
+      },
+      "revokedCleanup": {
+        "action": "Geçersiz üyeleri temizle ({{count}})",
+        "modalTitle": "Geçersiz Üyeleri Temizle",
+        "modalSummary": "Oturumu kapanmış veya devre dışı bırakılmış {{count}} üye API hizmet havuzundan ve bağlı adlandırılmış havuzlardan çıkarılacak. Yerel hesap kayıtları silinmeyecektir.",
+        "modalSafetyNote": "Yeniden yetkilendirme sonrası istediğiniz zaman tekrar ekleyebilirsiniz; hesap başına kota tabanı ayarları korunur.",
+        "confirm": "Havuzdan Çıkar ({{count}})",
+        "removing": "Çıkarılıyor…",
+        "success": "{{count}} geçersiz üye API hizmet havuzundan çıkarıldı (hesap kayıtları korundu)"
       }
     },
     "apiKey": {

@@ -64,6 +64,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         disable_cooling: false,
         debug_logs: true,
         request_payload_logging: false,
+        auto_remove_reauth_accounts: false,
         immediate_sse_response: false,
         max_concurrent_image_requests: 1,
         max_account_concurrency: DEFAULT_MAX_ACCOUNT_CONCURRENCY,
@@ -1159,11 +1160,18 @@ async fn remove_local_access_accounts_inner(
         restore_removed_local_access_accounts(&removed_account_ids).await;
     }
 
+    let pools_before = collection.account_pools.clone();
     let refs_changed = remove_account_refs_from_collection(&mut collection, &remove_ids);
     let (changed, _) = sanitize_collection(&mut collection)?;
     if !refs_changed && !changed {
         drop(update_guard);
         return Ok((snapshot_state().await?, Vec::new()));
+    }
+    if collection.account_pools != pools_before {
+        collection.account_pool_revision = collection
+            .account_pool_revision
+            .checked_add(1)
+            .ok_or("ACCOUNT_POOL_REVISION_EXHAUSTED")?;
     }
     collection.chatgpt_plan_service_revision = collection
         .chatgpt_plan_service_revision

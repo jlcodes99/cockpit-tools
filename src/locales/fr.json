@@ -4659,7 +4659,9 @@
           "recovering": "Rétablissement…",
           "recoverAll": "Tout rétablir",
           "resyncPool": "Resynchroniser le pool",
-          "reauthorizeHint": "Les identifiants du compte ne sont plus valides ; reconnecte-toi via la connexion officielle. Réinitialiser le planificateur ne suffit pas."
+          "reauthorizeHint": "Les identifiants du compte ne sont plus valides ; reconnecte-toi via la connexion officielle. Réinitialiser le planificateur ne suffit pas.",
+          "reauthDetail": "La connexion OAuth a expiré ou été révoquée. La passerelle ignore ce compte ; réautorisez-le ou retirez-le du pool.",
+          "deactivatedDetail": "Ce compte a été désactivé ou suspendu. La passerelle l'ignore ; vous pouvez le retirer du pool sans supprimer l'enregistrement du compte."
         },
         "emptyTitle": "0 comptes",
         "emptyHint": "Aucun membre du service. Ajoutez un compte pour traiter les requêtes.",
@@ -6242,7 +6244,9 @@
         "failures": "{{count}} échecs consécutifs",
         "image": "Images {{status}}​",
         "unavailable": "Temporairement indisponible",
-        "authError": "Erreur d’authentification"
+        "authError": "Erreur d’authentification",
+        "reauthSkipped": "Déconnecté (routage ignoré)",
+        "deactivatedSkipped": "Désactivé (routage ignoré)"
       },
       "models": {
         "availableTitle": "Modèles disponibles",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "Illimité",
         "accountConcurrencyHint": "Remplace la concurrence de ce compte (0 pour illimité, 64 max.). Laissez vide pour hériter de la limite globale.",
         "accountConcurrencyInvalid": "Saisissez un entier compris entre 0 et 64.",
-        "accountConcurrencySaveFailed": "Impossible d’enregistrer la limite de concurrence du compte."
+        "accountConcurrencySaveFailed": "Impossible d’enregistrer la limite de concurrence du compte.",
+        "autoRemoveReauth": "Retirer automatiquement les comptes déconnectés du pool API",
+        "autoRemoveReauthHint": "Désactivé par défaut. Une fois activé, les comptes confirmés comme déconnectés ou désactivés sont retirés automatiquement du pool sans supprimer le compte lui-même.",
+        "autoRemoveReauthEnabled": "Retrait automatique des comptes déconnectés activé",
+        "autoRemoveReauthDisabled": "Retrait automatique des comptes déconnectés désactivé",
+        "autoRemoveReauthEnabledWithExisting": "Retrait automatique activé. {{count}} membre(s) déconnecté(s)/désactivé(s) restent dans le pool et peuvent être retirés via « Nettoyer les membres invalides ».",
+        "autoRemoveReauthExistingHint": "{{count}} membre(s) déconnecté(s) ou désactivé(s) restent dans le pool et peuvent être nettoyés maintenant."
       },
       "validation": {
         "numberRange": "Saisissez un nombre de {{min}} à {{max}}"
@@ -6637,6 +6647,15 @@
         "progress": "Restauration de la configuration des comptes ({{attempt}}/{{total}})",
         "partialUnavailable": "Certains comptes sont indisponibles. Les autres peuvent encore traiter les requêtes. Vérifiez les comptes associés aux Key.",
         "unavailable": "La configuration des comptes doit être rétablie. Vérifiez les comptes associés aux Key, puis réessayez."
+      },
+      "revokedCleanup": {
+        "action": "Nettoyer les membres invalides ({{count}})",
+        "modalTitle": "Nettoyer les membres invalides",
+        "modalSummary": "{{count}} membre(s) déconnecté(s) ou désactivé(s) seront retirés du pool de service API et des pools nommés liés. Les comptes locaux ne seront pas supprimés.",
+        "modalSafetyNote": "Vous pourrez les réajouter après réautorisation, et leurs seuils de quota individuels sont conservés.",
+        "confirm": "Retirer du pool ({{count}})",
+        "removing": "Retrait en cours…",
+        "success": "{{count}} membre(s) invalide(s) retiré(s) du pool de service API (comptes conservés)"
       }
     },
     "apiKey": {

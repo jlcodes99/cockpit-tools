@@ -4659,7 +4659,9 @@
           "recovering": "恢復中…",
           "recoverAll": "全部恢復",
           "resyncPool": "重新同步帳號池",
-          "reauthorizeHint": "帳號憑證已失效，需要重新走官方登入；僅恢復排程狀態無法修復。"
+          "reauthorizeHint": "帳號憑證已失效，需要重新走官方登入；僅恢復排程狀態無法修復。",
+          "reauthDetail": "此帳號 OAuth 登入已失效或遭撤銷，閘道已自動跳過路由；請重新授權或移出服務池",
+          "deactivatedDetail": "此帳號已被官方停用或封鎖，閘道已自動跳過路由；可移出服務池（不會刪除帳號庫記錄）"
         },
         "emptyTitle": "0 個帳號",
         "emptyHint": "暫無服務成員，新增帳號後才能處理請求。",
@@ -6242,7 +6244,9 @@
         "failures": "連續失敗 {{count}}",
         "image": "圖片 {{status}}",
         "unavailable": "暫時不可用",
-        "authError": "驗證錯誤"
+        "authError": "驗證錯誤",
+        "reauthSkipped": "已登出（已跳過路由）",
+        "deactivatedSkipped": "已停用（已跳過路由）"
       },
       "models": {
         "availableTitle": "可用模型",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "不限",
         "accountConcurrencyHint": "覆蓋此帳號的併發上限（0 表示不限，1–64 為上限）。留空則沿用全域併發數。",
         "accountConcurrencyInvalid": "請輸入 0 到 64 的整數。",
-        "accountConcurrencySaveFailed": "無法儲存帳號併發上限。"
+        "accountConcurrencySaveFailed": "無法儲存帳號併發上限。",
+        "autoRemoveReauth": "帳號登出時自動移出 API 服務池",
+        "autoRemoveReauthHint": "預設關閉；開啟後，帳號確認登出或停用時自動移出服務池，不刪除帳號本身。",
+        "autoRemoveReauthEnabled": "已開啟帳號登出時自動移出 API 服務池",
+        "autoRemoveReauthDisabled": "已關閉帳號登出時自動移出 API 服務池",
+        "autoRemoveReauthEnabledWithExisting": "已開啟登出自動移池；目前池中仍有 {{count}} 個已登出/停用成員，可透過「清理失效成員」一鍵移出。",
+        "autoRemoveReauthExistingHint": "目前服務池中仍有 {{count}} 個已登出/停用成員，可立即一鍵清理。"
       },
       "validation": {
         "numberRange": "請輸入 {{min}} 到 {{max}} 之間的數字"
@@ -6637,6 +6647,15 @@
         "progress": "正在自動恢復帳號設定（{{attempt}}/{{total}}）",
         "partialUnavailable": "部分帳號暫時無法使用，其他帳號仍可處理請求。請檢查帳號與 Key 綁定。",
         "unavailable": "帳號設定需要恢復。請檢查帳號與 Key 綁定後重試。"
+      },
+      "revokedCleanup": {
+        "action": "清理失效成員 ({{count}})",
+        "modalTitle": "清理失效成員",
+        "modalSummary": "即將移出 {{count}} 個已登出/停用的成員。僅移出 API 服務池與關聯命名池，不刪除帳號庫記錄。",
+        "modalSafetyNote": "重新授權後可隨時再次加入服務池，原有的單帳號限額預留設定也會保留。",
+        "confirm": "確認移出 ({{count}})",
+        "removing": "正在移出…",
+        "success": "已將 {{count}} 個失效成員移出 API 服務池（帳號庫記錄已保留）"
       }
     },
     "apiKey": {

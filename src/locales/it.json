@@ -4659,7 +4659,9 @@
           "recovering": "Ripristino…",
           "recoverAll": "Ripristina tutto",
           "resyncPool": "Risincronizza il pool",
-          "reauthorizeHint": "Le credenziali dell'account non sono più valide; esegui di nuovo l'accesso ufficiale. Reimpostare lo scheduler non è sufficiente."
+          "reauthorizeHint": "Le credenziali dell'account non sono più valide; esegui di nuovo l'accesso ufficiale. Reimpostare lo scheduler non è sufficiente.",
+          "reauthDetail": "L'accesso OAuth è scaduto o è stato revocato. Il gateway salta questo account; riautorizzalo o rimuovilo dal pool.",
+          "deactivatedDetail": "Questo account è stato disattivato o sospeso. Il gateway lo salta; puoi rimuoverlo dal pool senza eliminare il record dell'account."
         },
         "emptyTitle": "0 account",
         "emptyHint": "Nessun membro nel servizio. Aggiungi un account per elaborare richieste.",
@@ -6242,7 +6244,9 @@
         "failures": "{{count}} errori consecutivi",
         "image": "Immagini {{status}}",
         "unavailable": "Temporaneamente non disponibile",
-        "authError": "Errore di autenticazione"
+        "authError": "Errore di autenticazione",
+        "reauthSkipped": "Disconnesso (routing saltato)",
+        "deactivatedSkipped": "Disattivato (routing saltato)"
       },
       "models": {
         "availableTitle": "Modelli disponibili",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "Illimitato",
         "accountConcurrencyHint": "Sostituisce la concorrenza per questo account (0 per illimitato, max 64). Lascia vuoto per ereditare il valore globale.",
         "accountConcurrencyInvalid": "Inserisci un numero intero da 0 a 64.",
-        "accountConcurrencySaveFailed": "Impossibile salvare il limite di concorrenza dell’account."
+        "accountConcurrencySaveFailed": "Impossibile salvare il limite di concorrenza dell’account.",
+        "autoRemoveReauth": "Rimuovi automaticamente gli account disconnessi dal pool API",
+        "autoRemoveReauthHint": "Disattivato per impostazione predefinita. Se attivato, gli account confermati come disconnessi o disattivati vengono rimossi automaticamente dal pool senza eliminare l'account.",
+        "autoRemoveReauthEnabled": "Rimozione automatica degli account disconnessi attivata",
+        "autoRemoveReauthDisabled": "Rimozione automatica degli account disconnessi disattivata",
+        "autoRemoveReauthEnabledWithExisting": "Rimozione automatica attivata. {{count}} membri non validi sono ancora nel pool e possono essere rimossi con \"Pulisci membri non validi\".",
+        "autoRemoveReauthExistingHint": "{{count}} membri disconnessi o disattivati rimangono nel pool e possono essere puliti ora."
       },
       "validation": {
         "numberRange": "Inserisci un numero da {{min}} a {{max}}"
@@ -6637,6 +6647,15 @@
         "progress": "Ripristino della configurazione degli account ({{attempt}}/{{total}})",
         "partialUnavailable": "Alcuni account non sono disponibili. Gli altri possono ancora gestire le richieste. Verifica gli account associati alle Key.",
         "unavailable": "La configurazione degli account va ripristinata. Verifica gli account associati alle Key e riprova."
+      },
+      "revokedCleanup": {
+        "action": "Pulisci membri non validi ({{count}})",
+        "modalTitle": "Pulisci membri non validi",
+        "modalSummary": "{{count}} membri disconnessi o disattivati verranno rimossi dal pool del servizio API e dai pool con nome collegati. I record locali degli account non verranno eliminati.",
+        "modalSafetyNote": "Potrai aggiungerli nuovamente dopo la riautorizzazione; le soglie minime di quota per account vengono conservate.",
+        "confirm": "Rimuovi dal pool ({{count}})",
+        "removing": "Rimozione…",
+        "success": "Rimossi {{count}} membri non validi dal pool del servizio API (record conservati)"
       }
     },
     "apiKey": {

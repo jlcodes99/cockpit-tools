@@ -345,6 +345,12 @@ fn save_collection_to_path(
                         .get("requestPayloadLogging")
                         .and_then(Value::as_bool)
                         .unwrap_or_else(|| REQUEST_PAYLOAD_LOGGING_ENABLED.load(Ordering::SeqCst));
+                    if let Some(auto_remove) = current
+                        .get("autoRemoveReauthAccounts")
+                        .and_then(Value::as_bool)
+                    {
+                        next.auto_remove_reauth_accounts = auto_remove;
+                    }
                     // Capability declarations have a dedicated field transaction too.
                     // Keep the latest choice, while pruning references removed by this write.
                     if let Some(config) = current.get("capabilityFallback") {
@@ -2331,6 +2337,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 disable_cooling: false,
                 debug_logs: true,
         request_payload_logging: false,
+                auto_remove_reauth_accounts: false,
                 immediate_sse_response: false,
                 max_concurrent_image_requests: 1,
                 max_account_concurrency: DEFAULT_MAX_ACCOUNT_CONCURRENCY,

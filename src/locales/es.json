@@ -4659,7 +4659,9 @@
           "recovering": "Recuperando…",
           "recoverAll": "Recuperar todo",
           "resyncPool": "Volver a sincronizar el grupo",
-          "reauthorizeHint": "Las credenciales de la cuenta ya no son válidas; vuelve a autorizar con el inicio de sesión oficial. Reiniciar el planificador no lo soluciona."
+          "reauthorizeHint": "Las credenciales de la cuenta ya no son válidas; vuelve a autorizar con el inicio de sesión oficial. Reiniciar el planificador no lo soluciona.",
+          "reauthDetail": "La sesión OAuth expiró o fue revocada. La puerta de enlace omite esta cuenta; vuelve a autorizarla o quítala del grupo.",
+          "deactivatedDetail": "Esta cuenta ha sido desactivada o suspendida. La puerta de enlace la omite; puedes quitarla del grupo sin eliminar el registro de la cuenta."
         },
         "emptyTitle": "0 cuentas",
         "emptyHint": "No hay miembros del servicio. Añade una cuenta para procesar solicitudes.",
@@ -6242,7 +6244,9 @@
         "failures": "{{count}} fallos seguidos",
         "image": "Imágenes {{status}}",
         "unavailable": "No disponible temporalmente",
-        "authError": "Error de autenticación"
+        "authError": "Error de autenticación",
+        "reauthSkipped": "Sesión cerrada (enrutamiento omitido)",
+        "deactivatedSkipped": "Desactivada (enrutamiento omitido)"
       },
       "models": {
         "availableTitle": "Modelos disponibles",
@@ -6462,7 +6466,13 @@
         "accountConcurrencyUnlimited": "Sin límite",
         "accountConcurrencyHint": "Anula la concurrencia de esta cuenta (0 sin límite, máx. 64). Déjalo vacío para heredar el valor global.",
         "accountConcurrencyInvalid": "Introduce un número entero de 0 a 64.",
-        "accountConcurrencySaveFailed": "No se pudo guardar el límite de concurrencia de la cuenta."
+        "accountConcurrencySaveFailed": "No se pudo guardar el límite de concurrencia de la cuenta.",
+        "autoRemoveReauth": "Quitar automáticamente del grupo API las cuentas con sesión cerrada",
+        "autoRemoveReauthHint": "Desactivado por defecto. Al activarlo, las cuentas confirmadas como desconectadas o desactivadas se quitan automáticamente del grupo sin eliminar la cuenta.",
+        "autoRemoveReauthEnabled": "Eliminación automática del grupo para cuentas desconectadas activada",
+        "autoRemoveReauthDisabled": "Eliminación automática del grupo para cuentas desconectadas desactivada",
+        "autoRemoveReauthEnabledWithExisting": "Eliminación automática activada. Aún hay {{count}} miembro(s) inválidos en el grupo; puedes quitarlos con «Limpiar miembros inválidos».",
+        "autoRemoveReauthExistingHint": "Aún quedan {{count}} miembro(s) desconectados o desactivados en el grupo y puedes limpiarlos ahora."
       },
       "validation": {
         "numberRange": "Ingresa un número de {{min}} a {{max}}"
@@ -6637,6 +6647,15 @@
         "progress": "Restaurando la configuración de cuentas ({{attempt}}/{{total}})",
         "partialUnavailable": "Algunas cuentas no están disponibles. Las demás pueden seguir atendiendo solicitudes. Revisa las cuentas vinculadas a cada Key.",
         "unavailable": "Es necesario recuperar la configuración de las cuentas. Revisa las cuentas vinculadas a cada Key y vuelve a intentarlo."
+      },
+      "revokedCleanup": {
+        "action": "Limpiar miembros inválidos ({{count}})",
+        "modalTitle": "Limpiar miembros inválidos",
+        "modalSummary": "Se quitarán {{count}} miembro(s) con sesión cerrada o desactivados del grupo del servicio API y los grupos con nombre vinculados. No se eliminarán los registros locales de cuentas.",
+        "modalSafetyNote": "Podrás volver a agregarlos tras reautorizarlos y se conservarán sus reservas mínimas de cuota.",
+        "confirm": "Quitar del grupo ({{count}})",
+        "removing": "Quitando…",
+        "success": "Se quitaron {{count}} miembro(s) inválidos del grupo del servicio API (registros conservados)"
       }
     },
     "apiKey": {

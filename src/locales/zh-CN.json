@@ -4903,7 +4903,9 @@
           "recovering": "恢复中…",
           "recoverAll": "全部恢复",
           "resyncPool": "重新同步账号池",
-          "reauthorizeHint": "账号凭据已失效，需要重新走官方登录；仅恢复调度状态无法修复。"
+          "reauthorizeHint": "账号凭据已失效，需要重新走官方登录；仅恢复调度状态无法修复。",
+          "reauthDetail": "该账号 OAuth 登录已失效或被撤销，网关已自动跳过路由；请重新授权或移出服务池",
+          "deactivatedDetail": "该账号已被官方停用或封禁，网关已自动跳过路由；可移出服务池（不会删除账号库记录）"
         },
         "emptyTitle": "0 个账号",
         "emptyHint": "暂无服务成员，添加账号后才能处理请求。",
@@ -6519,7 +6521,9 @@
         "failures": "连续失败 {{count}}",
         "image": "图片 {{status}}",
         "unavailable": "暂不可用",
-        "authError": "鉴权异常"
+        "authError": "鉴权异常",
+        "reauthSkipped": "已掉登（已跳过路由）",
+        "deactivatedSkipped": "已封禁（已跳过路由）"
       },
       "accountModelRules": {
         "action": "禁用模型",
@@ -6765,7 +6769,13 @@
         "accountConcurrencyUnlimited": "不限",
         "accountConcurrencyHint": "覆盖此账号的并发上限（0 表示不限，1–64 为上限）。留空则沿用全局并发数。",
         "accountConcurrencyInvalid": "请输入 0 到 64 的整数。",
-        "accountConcurrencySaveFailed": "无法保存账号并发上限。"
+        "accountConcurrencySaveFailed": "无法保存账号并发上限。",
+        "autoRemoveReauth": "账号掉登时自动移出 API 服务池",
+        "autoRemoveReauthHint": "默认关闭；开启后，账号确认掉登或停用时自动移出服务池，不删除账号本身。",
+        "autoRemoveReauthEnabled": "已开启账号掉登时自动移出 API 服务池",
+        "autoRemoveReauthDisabled": "已关闭账号掉登时自动移出 API 服务池",
+        "autoRemoveReauthEnabledWithExisting": "已开启掉登自动移池；当前池中仍有 {{count}} 个已掉登/封禁成员，可通过「清理失效成员」一键移出。",
+        "autoRemoveReauthExistingHint": "当前服务池中仍有 {{count}} 个已掉登/封禁成员，可立即一键清理。"
       },
       "timeouts": {
         "retryTitle": "发送与账号重试",
@@ -6903,6 +6913,15 @@
         "progress": "正在自动恢复账号配置（{{attempt}}/{{total}}）",
         "partialUnavailable": "部分账号暂不可用，其他账号可继续使用。请检查账号与 Key 绑定。",
         "unavailable": "账号配置需要恢复。请检查账号与 Key 绑定后重试。"
+      },
+      "revokedCleanup": {
+        "action": "清理失效成员 ({{count}})",
+        "modalTitle": "清理失效成员",
+        "modalSummary": "即将移出 {{count}} 个已掉登/封禁的成员。仅移出 API 服务池与关联命名池，不删除账号库记录。",
+        "modalSafetyNote": "重新授权后可随时再次加入服务池，原有的单号限额软刹车设置也会保留。",
+        "confirm": "确认移出 ({{count}})",
+        "removing": "正在移出…",
+        "success": "已将 {{count}} 个失效成员移出 API 服务池（账号库记录已保留）"
       }
     },
     "apiKey": {

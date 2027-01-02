@@ -1,9 +1,10 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowUpRight, ChartNoAxesColumn, ChevronDown, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChartNoAxesColumn, ChevronDown, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { CodexApiServiceViewProps } from '../../pages/CodexApiServiceView';
 import { buildCodexAccountPresentation } from '../../presentation/platformAccountPresentation';
 import { isCodexChatgptPlanAccount, type CodexAccount } from '../../types/codex';
 import type { CodexLocalAccessUsageStats } from '../../types/codexLocalAccess';
+import { getCodexPoolAccountRevokedKind } from '../../utils/codexPoolRevokedStatus';
 import { CodexApiServiceAccountLabel } from './CodexApiServiceFields';
 import { getServiceAccountDetails, imageStatuses, poolStatus } from './CodexServiceAccountDetails';
 import './CodexPoolAccountCard.css';
@@ -18,11 +19,12 @@ type Props = {
   disabledModelCount: number;
   overloadCount?: number;
   onOverload: (id: string, name: string) => void;
+  onReauthorize?: (accountId: string) => void;
   children?: ReactNode;
 };
 
 export function CodexPoolAccountCard({ page, account, usage, inputText, disabledModelCount,
-  overloadCount, onOverload, children }: Props) {
+  overloadCount, onOverload, onReauthorize, children }: Props) {
   const { t, maskAccountText: mask, collection, formatCompactNumber, formatUsdCost } = page;
   const [section, setSection] = useState<'details' | 'settings' | null>(null);
   const id = useId();
@@ -32,13 +34,20 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
   const email = info.email !== displayName ? info.email : undefined;
   const tags = info.tags?.join(' · ');
   const health = page.healthByAccountId.get(account.id);
-  const status = poolStatus(t, !!collection?.pausedAccountIds?.includes(account.id), health);
+  const officialBound = !!collection?.officialAccountBindings?.[account.id];
+  const revokedKind = getCodexPoolAccountRevokedKind(account, { officialBound });
+  const status = poolStatus(t, !!collection?.pausedAccountIds?.includes(account.id), health, account, officialBound);
   const ready = !!page.selectedStatsWindow;
   const requests = usage?.requestCount ?? 0;
   const tokens = usage?.totalTokens ?? 0;
   const cost = formatUsdCost(usage?.estimatedCostUsd ?? 0);
   const mappings = account.api_model_mappings?.length ?? 0;
-  const locked = isCodexChatgptPlanAccount(account) || !!collection?.officialAccountBindings?.[account.id];
+  const locked = isCodexChatgptPlanAccount(account) || officialBound;
+  const showReauthorize = Boolean(
+    onReauthorize &&
+      !locked &&
+      (revokedKind !== null || (!health?.available && health?.schedulerReason === 'unauthorized')),
+  );
   const quota = info.windows.map(window => `${window.label} ${window.value}`).join(' · ');
   const quotaText = info.sourceQuota && quota ? `${info.sourceQuota} · ${quota}` : quota;
   const metrics = [
@@ -54,7 +63,7 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
   );
 
   return (
-    <article className="codex-pool-card" aria-label={displayName}>
+    <article className="codex-pool-card" data-revoked={revokedKind ? 'true' : undefined} aria-label={displayName}>
       <div className="codex-pool-card-heading">
         <CodexApiServiceAccountLabel presentation={presentation} mask={mask} />
         <span className="codex-pool-card-status" data-tone={status.tone} title={status.text}>
@@ -93,6 +102,21 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
       <div className="codex-pool-card-actions">
         {toggle('details', t('common.detail'), ChartNoAxesColumn)}
         {children && toggle('settings', t('nav.settings'), SlidersHorizontal)}
+        {showReauthorize && (
+          <button
+            type="button"
+            className="workspace-plain-btn codex-pool-card-reauth-btn"
+            title={t(
+              'codex.localAccess.accountPoolHealth.dialog.reauthorizeHint',
+              '账号凭据已失效，需要重新走官方登录；仅恢复调度状态无法修复。',
+            )}
+            disabled={page.busy}
+            onClick={() => onReauthorize?.(account.id)}
+          >
+            <RefreshCw size={14} />
+            <span className="workspace-truncate">{t('common.reauthorize', '重新授权')}</span>
+          </button>
+        )}
         <button type="button" className="workspace-icon-btn" title={t('codex.localAccess.removeMember')}
           aria-label={t('codex.localAccess.removeMember')} disabled={page.busy}
           onClick={() => void page.handleRemoveMember(account.id)}>

@@ -139,6 +139,10 @@ async fn perform_managed_token_refresh(
                 if !marked {
                     return Ok(current);
                 }
+                crate::modules::codex_local_access::schedule_auto_remove_reauth_account_if_needed(
+                    &current,
+                    "token_refresh",
+                );
                 return Err(user_error);
             }
             Err(user_error)

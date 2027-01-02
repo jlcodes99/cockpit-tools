@@ -163,15 +163,18 @@ pub(super) fn known_quota_reset_at(account: &CodexAccount, now: i64) -> Option<i
         .map(|reset| reset / 1000)
 }
 
+// The account ID owns its quota floor, speed, and concurrency preferences
+// independently of shared pool membership. Only an explicit reset or permanent
+// account deletion clears them; routing activates them only for active members.
 fn prune_account_quota_floors(collection: &mut CodexLocalAccessCollection) -> bool {
     let len = collection.account_quota_floors.len();
     let mut changed = false;
-    collection.account_quota_floors.retain(|id, floors| {
+    collection.account_quota_floors.retain(|_, floors| {
         let previous = *floors;
         floors.hourly_percent = floors.hourly_percent.filter(|floor| (1..=100).contains(floor));
         floors.weekly_percent = floors.weekly_percent.filter(|floor| (1..=100).contains(floor));
         changed |= previous != *floors;
-        collection.account_ids.contains(id) && !floors.is_empty()
+        !floors.is_empty()
     });
     changed || len != collection.account_quota_floors.len()
 }
@@ -193,19 +196,23 @@ fn normalize_account_concurrency_limits(collection: &mut CodexLocalAccessCollect
 // Independent key scopes can still route to a non-member. Never activate its
 // saved shared-pool preferences until it rejoins the shared pool.
 fn restrict_member_preferences_to_pool(collection: &mut CodexLocalAccessCollection) {
-    if collection.account_speeds.is_empty() && collection.account_concurrency_limits.is_empty() {
+    if collection.account_speeds.is_empty()
+        && collection.account_concurrency_limits.is_empty()
+        && collection.account_quota_floors.is_empty()
+    {
         return;
     }
     let members: HashSet<_> = collection.account_ids.iter().collect();
     collection.account_speeds.retain(|id, _| members.contains(id));
     collection.account_concurrency_limits.retain(|id, _| members.contains(id));
+    collection.account_quota_floors.retain(|id, _| members.contains(id));
 }
 
 fn forget_member_preferences_at(path: &Path, account_id: &str) -> Result<(), String> {
     crate::modules::atomic_write::update_existing_string_atomic(path, usize::MAX, |current| {
         let mut doc: Value = serde_json::from_str(current).map_err(|error| error.to_string())?;
         let mut changed = false;
-        for field in ["accountSpeeds", "accountConcurrencyLimits"] {
+        for field in ["accountSpeeds", "accountConcurrencyLimits", "accountQuotaFloors"] {
             if let Some(values) = doc.get_mut(field).and_then(Value::as_object_mut) {
                 changed |= values.remove(account_id).is_some();
             }
@@ -235,6 +242,7 @@ pub(crate) async fn delete_recycled_account_with_preferences(recycle_id: String)
         if let Some(collection) = &mut gateway_runtime().lock().await.collection {
             collection.account_speeds.remove(&id);
             collection.account_concurrency_limits.remove(&id);
+            collection.account_quota_floors.remove(&id);
         }
     }
     result

@@ -1510,6 +1510,8 @@ pub fn run() {
             commands::codex::codex_local_access_save_accounts,
             commands::codex::codex_local_access_append_accounts,
             commands::codex::codex_local_access_remove_account,
+            commands::codex::codex_local_access_remove_accounts,
+            commands::codex::codex_local_access_update_auto_remove_reauth_accounts,
             commands::codex::codex_local_access_recover_accounts,
             commands::codex::codex_local_access_clear_pool_failure,
             commands::codex::codex_local_access_rotate_api_key,

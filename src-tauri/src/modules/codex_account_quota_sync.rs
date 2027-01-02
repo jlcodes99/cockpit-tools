@@ -456,6 +456,10 @@ pub(crate) fn save_quota_sync_failure(
         save_account_with_tombstone_guard(&current)?;
         remember_quota_commit(&current, query_started);
         crate::modules::codex_quota_sync::publish(&current);
+        crate::modules::codex_local_access::schedule_auto_remove_reauth_account_if_needed(
+            &current,
+            "quota_sync",
+        );
     }
     Ok(())
 }

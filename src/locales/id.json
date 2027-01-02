@@ -4710,7 +4710,9 @@
           "recovering": "Memulihkan…",
           "recoverAll": "Pulihkan semua",
           "resyncPool": "Sinkronkan ulang pool akun",
-          "reauthorizeHint": "Kredensial akun sudah tidak valid; lakukan login resmi lagi. Mereset penjadwal saja tidak memperbaikinya."
+          "reauthorizeHint": "Kredensial akun sudah tidak valid; lakukan login resmi lagi. Mereset penjadwal saja tidak memperbaikinya.",
+          "reauthDetail": "Login OAuth kedaluwarsa atau dicabut. Gateway melewati akun ini; otorisasi ulang atau keluarkan dari pool.",
+          "deactivatedDetail": "Akun ini dinonaktifkan atau ditangguhkan. Gateway melewatinya; Anda dapat mengeluarkannya dari pool tanpa menghapus data akun."
         },
         "emptyTitle": "0 akun",
         "emptyHint": "Belum ada anggota layanan. Tambahkan akun untuk memproses permintaan.",
@@ -6290,7 +6292,9 @@
         "failures": "{{count}} kegagalan beruntun",
         "image": "Gambar {{status}}",
         "unavailable": "Sementara tidak tersedia",
-        "authError": "Kesalahan autentikasi"
+        "authError": "Kesalahan autentikasi",
+        "reauthSkipped": "Keluar (rute dilewati)",
+        "deactivatedSkipped": "Dinonaktifkan (rute dilewati)"
       },
       "models": {
         "availableTitle": "Model tersedia",
@@ -6510,7 +6514,13 @@
         "accountConcurrencyUnlimited": "Tanpa batas",
         "accountConcurrencyHint": "Timpa batas konkurensi untuk akun ini (0 tanpa batas, maks. 64). Kosongkan untuk mengikuti batas global.",
         "accountConcurrencyInvalid": "Masukkan bilangan bulat dari 0 hingga 64.",
-        "accountConcurrencySaveFailed": "Gagal menyimpan batas konkurensi akun."
+        "accountConcurrencySaveFailed": "Gagal menyimpan batas konkurensi akun.",
+        "autoRemoveReauth": "Keluarkan otomatis akun yang keluar dari pool layanan API",
+        "autoRemoveReauthHint": "Nonaktif secara default. Jika diaktifkan, akun yang terkonfirmasi keluar atau dinonaktifkan akan otomatis dikeluarkan dari pool tanpa menghapus akun itu sendiri.",
+        "autoRemoveReauthEnabled": "Pengeluaran otomatis akun keluar dari pool diaktifkan",
+        "autoRemoveReauthDisabled": "Pengeluaran otomatis akun keluar dari pool dinonaktifkan",
+        "autoRemoveReauthEnabledWithExisting": "Pengeluaran otomatis aktif. Masih ada {{count}} anggota tidak valid di pool yang dapat dibersihkan lewat \"Bersihkan anggota tidak valid\".",
+        "autoRemoveReauthExistingHint": "Masih ada {{count}} anggota keluar atau dinonaktifkan di pool yang dapat langsung dibersihkan."
       },
       "validation": {
         "numberRange": "Masukkan angka dari {{min}} hingga {{max}}"
@@ -6685,6 +6695,15 @@
         "progress": "Memulihkan konfigurasi akun ({{attempt}}/{{total}})",
         "partialUnavailable": "Beberapa akun tidak tersedia. Akun lain masih dapat melayani permintaan. Periksa akun yang terhubung ke Key.",
         "unavailable": "Konfigurasi akun perlu dipulihkan. Periksa akun yang terhubung ke Key, lalu coba lagi."
+      },
+      "revokedCleanup": {
+        "action": "Bersihkan anggota tidak valid ({{count}})",
+        "modalTitle": "Bersihkan Anggota Tidak Valid",
+        "modalSummary": "{{count}} anggota yang keluar atau dinonaktifkan akan dikeluarkan dari pool layanan API dan pool bernama terkait. Data akun lokal tidak akan dihapus.",
+        "modalSafetyNote": "Anda dapat menambahkannya kembali kapan saja setelah otorisasi ulang, dan batas minimum kuota per akun tetap disimpan.",
+        "confirm": "Keluarkan dari Pool ({{count}})",
+        "removing": "Mengeluarkan…",
+        "success": "{{count}} anggota tidak valid dikeluarkan dari pool layanan API (data akun tetap disimpan)"
       }
     },
     "apiKey": {
