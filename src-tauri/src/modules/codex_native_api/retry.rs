@@ -716,7 +716,7 @@ async fn send_inner(
                         d.headers(response.status().as_u16());
                     }
                     if let Some(slot) = send_slot.take() {
-                        slot.finish(response.status().is_success(), false);
+                        slot.finish_http(response.status().as_u16());
                     }
                     let Some(plain) = fallback.take().filter(|_| matches!(response.status().as_u16(), 400 | 415)) else {
                         return Ok(response);
