@@ -37,6 +37,12 @@ To verify, send a normal turn, run `/compact`, then send another turn. Compare
 `requestedModel` and `upstreamModel` in the API Service request log. The
 client's session record alone can still show the conversation model.
 
+For a local check without a provider account, run
+`cargo test -p cockpit-tools --lib compaction_model` and
+`cargo test -p cockpit-tools --lib remote_compaction_skips_deepseek`.
+The HTTP fixtures capture outgoing model IDs and the mixed-pool test checks
+that removing the last compatible account leaves no remote route.
+
 ## Architecture
 
 ```text
