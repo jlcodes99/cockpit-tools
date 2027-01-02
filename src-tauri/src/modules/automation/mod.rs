@@ -1,6 +1,6 @@
 use super::automation_protocol::{
-    AccountPlatform as Platform, CodexAccountImport, Operation, Outcome, Reply, Request, CODEBUDDY_CN_CLI_TARGET,
-    VERSION,
+    AccountPlatform as Platform, CodexAccountImport, CodexAccountProxyUpdate, Operation, Outcome,
+    Reply, Request, CODEBUDDY_CN_CLI_TARGET, VERSION,
 };
 use super::codebuddy_cli::{AccountRef, LaunchAccount, LaunchTarget, Region};
 use super::{
@@ -485,6 +485,12 @@ fn import_codex_accounts(request: CodexAccountImport) -> Result<Value, Failure> 
         .map(super::codex_proxy_runtime::normalize_binding)
         .transpose()
         .map_err(|_| Failure::new("invalid_proxy", "common.automation.operationFailed"))?;
+    let country = request
+        .country
+        .as_deref()
+        .map(super::codex_proxy_launch_guard::normalize_country_code)
+        .transpose()
+        .map_err(|_| Failure::new("invalid_country", "common.automation.operationFailed"))?;
     let group = request.group.as_deref().map(import_group_id).transpose()?;
     let mode = codex_account::FileImportMode::Offline {
         proxy: proxy.as_deref(),
@@ -547,11 +553,25 @@ fn import_codex_accounts(request: CodexAccountImport) -> Result<Value, Failure> 
         if !tags.is_empty() && codex_account::tag_imported_account(&mut account, &tags).is_err() {
             errors.push(json!({"id": account.id, "stage": "tags", "code": "tag_save_failed"}));
         }
+        let mut country_saved = None;
+        if let Some(code) = &country {
+            match super::codex_proxy_launch_guard::save_policy(&account.id, Some(code.clone())) {
+                Ok(policy) => country_saved = policy.expected_country,
+                Err(_) => errors.push(
+                    json!({"id": account.id, "stage": "country", "code": "country_save_failed"}),
+                ),
+            }
+        }
         ids.push(account.id.clone());
-        imported.push(json!({
+        let mut row = json!({
             "id": account.id, "email": account.email, "tags": account.tags.as_deref().unwrap_or_default(),
             "groupId": null, "proxyConfigured": configured(&account),
-        }));
+        });
+        if country.is_some() {
+            row["countryCheckEnabled"] = json!(country_saved.is_some());
+            row["expectedCountry"] = json!(country_saved);
+        }
+        imported.push(row);
     }
     imported.reverse();
     ids.reverse();
@@ -585,6 +605,242 @@ fn import_codex_accounts(request: CodexAccountImport) -> Result<Value, Failure> 
         }
     }
     Ok(json!({"imported": imported, "skipped": skipped, "errors": errors}))
+}
+
+#[derive(Clone)]
+enum ProxyMutation {
+    Unchanged,
+    Set(String),
+    Clear,
+}
+
+#[derive(Clone)]
+enum CountryMutation {
+    Unchanged,
+    Set(String),
+    Clear,
+}
+
+async fn update_codex_account_proxy(request: CodexAccountProxyUpdate) -> Result<Value, Failure> {
+    check_ids(&request.account_ids)?;
+    if request.proxy_url.is_some() && request.clear_proxy {
+        return Err(Failure::new(
+            "invalid_proxy",
+            "common.automation.operationFailed",
+        ));
+    }
+    if request.expected_country.is_some() && request.clear_country {
+        return Err(Failure::new(
+            "invalid_country",
+            "common.automation.operationFailed",
+        ));
+    }
+    let proxy_mutation = if request.clear_proxy {
+        ProxyMutation::Clear
+    } else if let Some(raw) = request.proxy_url.as_deref() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(Failure::new(
+                "invalid_proxy",
+                "common.automation.operationFailed",
+            ));
+        }
+        let normalized = super::codex_proxy_runtime::normalize_binding(trimmed)
+            .map_err(|_| Failure::new("invalid_proxy", "common.automation.operationFailed"))?;
+        ProxyMutation::Set(normalized)
+    } else {
+        ProxyMutation::Unchanged
+    };
+    let country_mutation = if request.clear_country {
+        CountryMutation::Clear
+    } else if let Some(raw) = request.expected_country.as_deref() {
+        let normalized = super::codex_proxy_launch_guard::normalize_country_code(raw)
+            .map_err(|_| Failure::new("invalid_country", "common.automation.operationFailed"))?;
+        CountryMutation::Set(normalized)
+    } else {
+        CountryMutation::Unchanged
+    };
+    if matches!(proxy_mutation, ProxyMutation::Unchanged)
+        && matches!(country_mutation, CountryMutation::Unchanged)
+    {
+        return Err(Failure::new(
+            "invalid_request",
+            "common.automation.operationFailed",
+        ));
+    }
+
+    let mut seen = HashSet::new();
+    let mut ids = Vec::new();
+    for id in request.account_ids {
+        if seen.insert(id.clone()) {
+            ids.push(id);
+        }
+    }
+
+    let mutates_proxy = !matches!(proxy_mutation, ProxyMutation::Unchanged);
+    let check_ids_list = ids.clone();
+    // Validate every target before the first write (fail closed, zero partial writes on bad input).
+    let validated_accounts = tokio::task::spawn_blocking(move || {
+        let mut loaded = Vec::with_capacity(check_ids_list.len());
+        for id in &check_ids_list {
+            super::codex_proxy_launch_guard::policy_key(id).map_err(|_| {
+                Failure::new("invalid_account_id", "common.automation.invalidAccountId")
+            })?;
+            let account = codex_account::load_account_checked(id)
+                .map_err(Failure::host)?
+                .filter(|account| account.id == *id)
+                .ok_or_else(codex_account_not_found)?;
+            if mutates_proxy && !super::codex_account_proxy::eligible(&account) {
+                return Err(Failure::new(
+                    "PROXY_ACCOUNT_UNSUPPORTED",
+                    "common.automation.operationFailed",
+                ));
+            }
+            loaded.push(account);
+        }
+        Ok::<_, Failure>(loaded)
+    })
+    .await
+    .map_err(|error| Failure::host(error.to_string()))??;
+
+    let mut updated_accounts = Vec::with_capacity(ids.len());
+    let mut response_rows = Vec::with_capacity(ids.len());
+    for mut account in validated_accounts {
+        let account_id = account.id.clone();
+        match &proxy_mutation {
+            ProxyMutation::Unchanged => {}
+            ProxyMutation::Set(url) => {
+                let lock = codex_account::codex_token_lock_for(&account_id);
+                let token_guard = lock.lock_owned().await;
+                let id_for_write = account_id.clone();
+                let url_for_write = url.clone();
+                let saved = tokio::task::spawn_blocking(move || {
+                    let _token_guard = token_guard;
+                    let saved = codex_account::update_account_egress_proxy(
+                        &id_for_write,
+                        Some(url_for_write),
+                        false,
+                    )
+                    .map_err(|error| {
+                        if error == "PROXY_ACCOUNT_UNSUPPORTED" {
+                            Failure::new(
+                                "PROXY_ACCOUNT_UNSUPPORTED",
+                                "common.automation.operationFailed",
+                            )
+                        } else {
+                            Failure::new("proxy_save_failed", "common.automation.operationFailed")
+                        }
+                    })?;
+                    super::codex_proxy_launch_guard::invalidate_report(&id_for_write);
+                    Ok::<_, Failure>(saved)
+                })
+                .await
+                .map_err(|error| Failure::host(error.to_string()))??;
+                account = saved;
+            }
+            ProxyMutation::Clear => {
+                let lock = codex_account::codex_token_lock_for(&account_id);
+                let token_guard = lock.lock_owned().await;
+                let id_for_write = account_id.clone();
+                let saved = tokio::task::spawn_blocking(move || {
+                    let _token_guard = token_guard;
+                    let saved =
+                        codex_account::update_account_egress_proxy(&id_for_write, None, false)
+                            .map_err(|error| {
+                                if error == "PROXY_ACCOUNT_UNSUPPORTED" {
+                                    Failure::new(
+                                        "PROXY_ACCOUNT_UNSUPPORTED",
+                                        "common.automation.operationFailed",
+                                    )
+                                } else {
+                                    Failure::new(
+                                        "proxy_save_failed",
+                                        "common.automation.operationFailed",
+                                    )
+                                }
+                            })?;
+                    super::codex_proxy_launch_guard::invalidate_report(&id_for_write);
+                    Ok::<_, Failure>(saved)
+                })
+                .await
+                .map_err(|error| Failure::host(error.to_string()))??;
+                account = saved;
+            }
+        }
+
+        let country_id = account.id.clone();
+        let policy = match &country_mutation {
+            CountryMutation::Unchanged => tokio::task::spawn_blocking(move || {
+                super::codex_proxy_launch_guard::policy(&country_id).map_err(Failure::host)
+            })
+            .await
+            .map_err(|error| Failure::host(error.to_string()))??,
+            CountryMutation::Set(code) => {
+                let code = code.clone();
+                tokio::task::spawn_blocking(move || {
+                    super::codex_proxy_launch_guard::save_policy(&country_id, Some(code))
+                        .map_err(Failure::host)
+                })
+                .await
+                .map_err(|error| Failure::host(error.to_string()))??
+            }
+            CountryMutation::Clear => tokio::task::spawn_blocking(move || {
+                super::codex_proxy_launch_guard::save_policy(&country_id, None)
+                    .map_err(Failure::host)
+            })
+            .await
+            .map_err(|error| Failure::host(error.to_string()))??,
+        };
+
+        let proxy_configured = super::codex_account_proxy::has_effective_proxy(&account, false);
+        response_rows.push(json!({
+            "accountId": account.id,
+            "email": account.email,
+            "proxyConfigured": proxy_configured,
+            "countryCheckEnabled": policy.expected_country.is_some(),
+            "expectedCountry": policy.expected_country,
+        }));
+        updated_accounts.push(account);
+    }
+
+    if mutates_proxy {
+        super::codex_proxy_runtime::invalidate_changed_bindings().await;
+        if crate::get_app_handle().is_some() {
+            let accounts_for_sync = updated_accounts;
+            let _ = tokio::task::spawn_blocking(move || {
+                let mut reload_gateway = false;
+                for account in &accounts_for_sync {
+                    if codex_local_access::sync_sidecar_auth_file_for_account(account).is_err() {
+                        logger::log_warn(&format!(
+                            "[Automation] sidecar proxy sync failed for account_id={}",
+                            account.id
+                        ));
+                    }
+                    if codex_local_access::collection_contains_account(&account.id) {
+                        reload_gateway = true;
+                    }
+                }
+                if reload_gateway {
+                    codex_local_access::trigger_gateway_reload_in_background(
+                        "CLI 更新账号出口代理",
+                    );
+                }
+            })
+            .await;
+            super::t3code_provider_bindings::schedule_codex_proxy_sync();
+        }
+    }
+
+    if let Some(app) = crate::get_app_handle() {
+        if let Err(error) = app.emit(
+            "accounts:changed",
+            json!({"platformId": "codex", "reason": "account-proxy"}),
+        ) {
+            logger::log_warn(&format!("[Automation] account proxy notification: {error}"));
+        }
+    }
+
+    Ok(json!({"accounts": response_rows}))
 }
 
 pub(super) async fn handle(request: Request, authorized: bool) -> Reply {
@@ -810,6 +1066,9 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
             tokio::task::spawn_blocking(move || import_codex_accounts(request))
                 .await
                 .map_err(|error| Failure::host(error.to_string()))?
+        }
+        Operation::CodexAccountProxyUpdate(request) => {
+            update_codex_account_proxy(request).await
         }
         Operation::CodexAccountAliasUpdate { account_id, alias } => {
             check_id(&account_id)?;
@@ -1339,6 +1598,7 @@ mod tests {
             group: Some("team".into()),
             tags: vec![" One ".into(), "one".into(), "two".into()],
             proxy: Some(proxy.clone()),
+            country: None,
         };
         let run = |params| execute(Operation::CodexAccountImport(params));
         for (group, code) in [
@@ -1493,6 +1753,7 @@ mod tests {
             group: None,
             tags: Vec::new(),
             proxy: None,
+            country: None,
         };
         let result = execute(Operation::CodexAccountImport(request))
             .await
@@ -1508,6 +1769,336 @@ mod tests {
             ])
         );
         assert_eq!(result["errors"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn codex_account_proxy_updates_proxy_and_country_strictly_offline() {
+        use super::{
+            codex_account, execute, CodexAccountImport, CodexAccountProxyUpdate, Operation,
+        };
+        use crate::modules::{
+            account_storage_tests, codex_proxy_launch_guard, codex_quota_refresh_scheduler,
+        };
+        let Some(root) = account_storage_tests::isolated_data(concat!(
+            module_path!(),
+            "::codex_account_proxy_updates_proxy_and_country_strictly_offline"
+        )) else {
+            return;
+        };
+        let write_fixture = |name: &str, email: &str, sub: &str| {
+            let path = root.join(name);
+            let sample = codex_account::import_fixture(email, "A", sub, "org", "tok");
+            std::fs::write(&path, serde_json::to_vec(&sample).unwrap()).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let file1 = write_fixture("one.json", "one@example.invalid", "u1");
+        let file2 = write_fixture("two.json", "two@example.invalid", "u2");
+
+        // Import first account with --country tw (verifying normalized uppercase + offline persistence).
+        let imported1 = execute(Operation::CodexAccountImport(CodexAccountImport {
+            file_paths: vec![file1],
+            no_check: true,
+            group: None,
+            tags: Vec::new(),
+            proxy: None,
+            country: Some(" tw ".into()),
+        }))
+        .await
+        .unwrap();
+        let id1 = imported1["imported"][0]["id"].as_str().unwrap().to_owned();
+        assert_eq!(imported1["imported"][0]["countryCheckEnabled"], json!(true));
+        assert_eq!(imported1["imported"][0]["expectedCountry"], json!("TW"));
+        assert_eq!(
+            codex_proxy_launch_guard::policy(&id1)
+                .unwrap()
+                .expected_country
+                .as_deref(),
+            Some("TW")
+        );
+
+        let imported2 = execute(Operation::CodexAccountImport(CodexAccountImport {
+            file_paths: vec![file2],
+            no_check: true,
+            group: None,
+            tags: Vec::new(),
+            proxy: None,
+            country: None,
+        }))
+        .await
+        .unwrap();
+        let id2 = imported2["imported"][0]["id"].as_str().unwrap().to_owned();
+
+        let run = |params| execute(Operation::CodexAccountProxyUpdate(params));
+
+        // 1. Set initial proxy on existing account, keeping previously saved country intact.
+        let secret_user = format!("u-{}", uuid::Uuid::new_v4());
+        let secret_pass = format!("p-{}", uuid::Uuid::new_v4());
+        let proxy1 = format!("https://{secret_user}:{secret_pass}@proxy-one.invalid:8443");
+        let res1 = run(CodexAccountProxyUpdate {
+            account_ids: vec![id1.clone()],
+            proxy_url: Some(proxy1.clone()),
+            clear_proxy: false,
+            expected_country: None,
+            clear_country: false,
+        })
+        .await
+        .unwrap();
+        assert!(!res1.to_string().contains(&secret_user));
+        assert!(!res1.to_string().contains(&secret_pass));
+        assert!(!res1.to_string().contains("proxy-one.invalid"));
+        assert_eq!(
+            res1,
+            json!({
+                "accounts": [{
+                    "accountId": id1,
+                    "email": "one@example.invalid",
+                    "proxyConfigured": true,
+                    "countryCheckEnabled": true,
+                    "expectedCountry": "TW",
+                }]
+            })
+        );
+        let saved1 = codex_account::load_account_checked(&id1).unwrap().unwrap();
+        assert!(saved1
+            .egress_proxy_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with(&proxy1)));
+        assert!(saved1.quota.is_none() && saved1.quota_error.is_none());
+
+        // 2. Overwrite existing proxy and set normalized exit country across multiple accounts (with duplicate ID dedup).
+        let proxy2 = format!("socks5://{secret_user}:{secret_pass}@proxy-two.invalid:1080");
+        let res2 = run(CodexAccountProxyUpdate {
+            account_ids: vec![id1.clone(), id2.clone(), id1.clone()],
+            proxy_url: Some(proxy2.clone()),
+            clear_proxy: false,
+            expected_country: Some("jp".into()),
+            clear_country: false,
+        })
+        .await
+        .unwrap();
+        assert!(!res2.to_string().contains(&secret_pass));
+        assert!(!res2.to_string().contains("proxy-two.invalid"));
+        assert_eq!(
+            res2,
+            json!({
+                "accounts": [
+                    {
+                        "accountId": id1,
+                        "email": "one@example.invalid",
+                        "proxyConfigured": true,
+                        "countryCheckEnabled": true,
+                        "expectedCountry": "JP",
+                    },
+                    {
+                        "accountId": id2,
+                        "email": "two@example.invalid",
+                        "proxyConfigured": true,
+                        "countryCheckEnabled": true,
+                        "expectedCountry": "JP",
+                    }
+                ]
+            })
+        );
+        for id in [&id1, &id2] {
+            let saved = codex_account::load_account_checked(id).unwrap().unwrap();
+            assert_eq!(saved.egress_proxy_url.as_deref(), Some(proxy2.as_str()));
+            assert_eq!(
+                codex_proxy_launch_guard::policy(id)
+                    .unwrap()
+                    .expected_country
+                    .as_deref(),
+                Some("JP")
+            );
+        }
+
+        // 3. Clear proxy only (country check remains enabled).
+        let res3 = run(CodexAccountProxyUpdate {
+            account_ids: vec![id1.clone()],
+            proxy_url: None,
+            clear_proxy: true,
+            expected_country: None,
+            clear_country: false,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            res3,
+            json!({
+                "accounts": [{
+                    "accountId": id1,
+                    "email": "one@example.invalid",
+                    "proxyConfigured": false,
+                    "countryCheckEnabled": true,
+                    "expectedCountry": "JP",
+                }]
+            })
+        );
+        assert!(codex_account::load_account_checked(&id1)
+            .unwrap()
+            .unwrap()
+            .egress_proxy_url
+            .is_none());
+
+        // 4. Clear country check only (proxy state remains untouched).
+        let res4 = run(CodexAccountProxyUpdate {
+            account_ids: vec![id2.clone()],
+            proxy_url: None,
+            clear_proxy: false,
+            expected_country: None,
+            clear_country: true,
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            res4,
+            json!({
+                "accounts": [{
+                    "accountId": id2,
+                    "email": "two@example.invalid",
+                    "proxyConfigured": true,
+                    "countryCheckEnabled": false,
+                    "expectedCountry": null,
+                }]
+            })
+        );
+        assert_eq!(
+            codex_proxy_launch_guard::policy(&id2)
+                .unwrap()
+                .expected_country,
+            None
+        );
+
+        // 5. Validation & fail-closed guarantees: bad proxy, bad country, missing account, conflicts, no-op, ineligible account.
+        let bad_proxy = format!("http://{secret_user}:{secret_pass}@bad.invalid:8080/forbidden");
+        let bad_proxy_err = run(CodexAccountProxyUpdate {
+            account_ids: vec![id1.clone()],
+            proxy_url: Some(bad_proxy.clone()),
+            clear_proxy: false,
+            expected_country: None,
+            clear_country: false,
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(bad_proxy_err.code, "invalid_proxy");
+        let bad_proxy_json = serde_json::to_string(&bad_proxy_err.outcome()).unwrap();
+        assert!(!bad_proxy_json.contains(&secret_pass));
+        assert!(!bad_proxy_json.contains("bad.invalid"));
+
+        for bad_country in ["", "   ", "ZZ", "USA"] {
+            let err = run(CodexAccountProxyUpdate {
+                account_ids: vec![id1.clone()],
+                proxy_url: None,
+                clear_proxy: false,
+                expected_country: Some(bad_country.into()),
+                clear_country: false,
+            })
+            .await
+            .unwrap_err();
+            assert_eq!(err.code, "invalid_country");
+        }
+
+        // Batch with one missing account must fail before mutating the valid account.
+        let missing_err = run(CodexAccountProxyUpdate {
+            account_ids: vec![id1.clone(), "nonexistent_account_id".into()],
+            proxy_url: Some(proxy1.clone()),
+            clear_proxy: false,
+            expected_country: Some("US".into()),
+            clear_country: false,
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(missing_err.code, "account_not_found");
+        assert!(codex_account::load_account_checked(&id1)
+            .unwrap()
+            .unwrap()
+            .egress_proxy_url
+            .is_none());
+        assert_eq!(
+            codex_proxy_launch_guard::policy(&id1)
+                .unwrap()
+                .expected_country
+                .as_deref(),
+            Some("JP")
+        );
+
+        // Conflicts & no-op.
+        assert_eq!(
+            run(CodexAccountProxyUpdate {
+                account_ids: vec![id1.clone()],
+                proxy_url: Some(proxy1.clone()),
+                clear_proxy: true,
+                expected_country: None,
+                clear_country: false,
+            })
+            .await
+            .unwrap_err()
+            .code,
+            "invalid_proxy"
+        );
+        assert_eq!(
+            run(CodexAccountProxyUpdate {
+                account_ids: vec![id1.clone()],
+                proxy_url: None,
+                clear_proxy: false,
+                expected_country: Some("US".into()),
+                clear_country: true,
+            })
+            .await
+            .unwrap_err()
+            .code,
+            "invalid_country"
+        );
+        assert_eq!(
+            run(CodexAccountProxyUpdate {
+                account_ids: vec![id1.clone()],
+                proxy_url: None,
+                clear_proxy: false,
+                expected_country: None,
+                clear_country: false,
+            })
+            .await
+            .unwrap_err()
+            .code,
+            "invalid_request"
+        );
+
+        // Ineligible account (API Key) cannot receive an OAuth account proxy binding.
+        let api_key_account = codex_account::upsert_api_key_account(
+            "sk-test-ineligible".into(),
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+            None,
+            None,
+            false,
+            false,
+            std::collections::HashMap::new(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            run(CodexAccountProxyUpdate {
+                account_ids: vec![api_key_account.id],
+                proxy_url: Some(proxy1),
+                clear_proxy: false,
+                expected_country: None,
+                clear_country: false,
+            })
+            .await
+            .unwrap_err()
+            .code,
+            "PROXY_ACCOUNT_UNSUPPORTED"
+        );
+
+        // Zero background quota/upstream refreshes were triggered.
+        assert_eq!(codex_quota_refresh_scheduler::scheduled_refresh_count(), 0);
     }
 
     fn mapped(error: &str) -> (String, &'static str) {

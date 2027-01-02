@@ -39,6 +39,13 @@ fn country_valid(value: &str) -> bool {
         ))
         .is_ok_and(|codes| codes.iter().any(|code| code == value))
 }
+pub(crate) fn normalize_country_code(value: &str) -> Result<String, String> {
+    let normalized = value.trim().to_ascii_uppercase();
+    if !country_valid(&normalized) {
+        return Err("PROXY_COUNTRY_INVALID".into());
+    }
+    Ok(normalized)
+}
 pub(crate) fn policy_key(account: &str) -> Result<String, String> {
     let account = account.trim();
     if account.is_empty() || account.len() > 256 || account.chars().any(char::is_control) {
