@@ -47,6 +47,7 @@
 - Codex 桌面切号后会在启动前准备目标账号的本地项目分组。切号并启动时，会话维护只执行一次。 [#4273](https://github.com/jlcodes99/cockpit-tools/pull/4273)
 - 修复 Codex Code Review 配额重置时间以毫秒返回或缺少有效绝对时间时的倒计时异常。 [#4277](https://github.com/jlcodes99/cockpit-tools/pull/4277)
 - Windows 更新会核对当前安装目录，避免更新到另一位置。无法确认目录时会提示手动下载并选择原目录。 [#4280](https://github.com/jlcodes99/cockpit-tools/pull/4280) [#4279](https://github.com/jlcodes99/cockpit-tools/issues/4279)
+- Codex 后台刷新、保活和定时唤醒会跳过已确认需要重新授权的账号，其余账号继续执行。保留账号池配置，重新授权后可恢复使用。 [#4282](https://github.com/jlcodes99/cockpit-tools/pull/4282)
 - Codex 会话用量汇总和请求明细按 API 服务中保存的模型价格估算费用。修改价格后重新查询即可更新估值，无需重建历史记录。 [#4220](https://github.com/jlcodes99/cockpit-tools/pull/4220) [#4219](https://github.com/jlcodes99/cockpit-tools/issues/4219)
 - 恢复 Orca 会话时，独立的子任务通知不会再因缺少对应工具调用而丢失。 [#4227](https://github.com/jlcodes99/cockpit-tools/pull/4227) [#4226](https://github.com/jlcodes99/cockpit-tools/issues/4226)
 - 全局代理只填写 IP 和端口时，Codex API 服务按 HTTP 使用该地址。单独设置的服务代理仍然优先。 [#4225](https://github.com/jlcodes99/cockpit-tools/pull/4225)

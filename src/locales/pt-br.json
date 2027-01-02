@@ -5036,6 +5036,7 @@
         "ultra": "Extremo"
       },
       "quotaSkipped": "Ignorada",
+      "skippedAuth": "Ignorado porque é preciso autorizar novamente",
       "quotaExhausted": "Ignorada por cota esgotada",
       "scheduleQuotaResetHint": "A tarefa é acionada com base no horário de redefinição da cota mais recente registrado na conta. O intervalo de atualização automática do Codex é mantido.",
       "scheduleQuotaResetSummary": "Executar após redefinição de cota ({{window}})",

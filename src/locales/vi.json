@@ -5036,6 +5036,7 @@
         "ultra": "Cực cao"
       },
       "quotaSkipped": "Đã bỏ qua",
+      "skippedAuth": "Đã bỏ qua vì cần cấp quyền lại",
       "quotaExhausted": "Đã bỏ qua vì hết hạn mức",
       "scheduleQuotaResetHint": "Tác vụ chạy theo thời điểm đặt lại hạn mức gần nhất đã ghi nhận của tài khoản. Chu kỳ làm mới tự động của Codex giữ nguyên theo cài đặt.",
       "scheduleQuotaResetSummary": "Chạy sau khi đặt lại hạn mức ({{window}})",

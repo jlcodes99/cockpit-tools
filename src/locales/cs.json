@@ -5036,6 +5036,7 @@
         "ultra": "Extrémní"
       },
       "quotaSkipped": "Přeskočeno",
+      "skippedAuth": "Přeskočeno, je nutné nové ověření",
       "quotaExhausted": "Přeskočeno kvůli vyčerpanému limitu",
       "scheduleQuotaResetHint": "Úloha se spustí podle posledního zaznamenaného času resetu kvóty účtu. Interval automatického obnovení Codexu zůstane stejný.",
       "scheduleQuotaResetSummary": "Spustit po resetu kvóty ({{window}})",

@@ -5036,6 +5036,7 @@
         "ultra": "Extremo"
       },
       "quotaSkipped": "Omitida",
+      "skippedAuth": "Se omitió porque se requiere una nueva autorización",
       "quotaExhausted": "Omitida por cuota agotada",
       "scheduleQuotaResetHint": "La tarea se activa según la última hora registrada de restablecimiento de la cuota de la cuenta. El intervalo de actualización automática de Codex se mantiene.",
       "scheduleQuotaResetSummary": "Ejecutar tras restablecimiento de cuota ({{window}})",

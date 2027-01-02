@@ -5036,6 +5036,7 @@
         "ultra": "Ekstremalny"
       },
       "quotaSkipped": "Pominięto",
+      "skippedAuth": "Pominięto, wymagana ponowna autoryzacja",
       "quotaExhausted": "Pominięto z powodu wyczerpania limitu",
       "scheduleQuotaResetHint": "Zadanie uruchomi się według ostatniego zapisanego czasu resetu limitu konta. Interwał automatycznego odświeżania Codex pozostanie bez zmian.",
       "scheduleQuotaResetSummary": "Uruchom po resecie limitu ({{window}})",

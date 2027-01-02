@@ -5036,6 +5036,7 @@
         "ultra": "Estremo"
       },
       "quotaSkipped": "Saltato",
+      "skippedAuth": "Operazione saltata, è necessaria una nuova autorizzazione",
       "quotaExhausted": "Saltato per quota esaurita",
       "scheduleQuotaResetHint": "L’attività si avvia in base all’ultimo orario registrato di reimpostazione della quota dell’account. L’intervallo di aggiornamento automatico di Codex rimane invariato.",
       "scheduleQuotaResetSummary": "Esegui dopo il reset della quota ({{window}})",

@@ -5036,6 +5036,7 @@
         "ultra": "Extrem"
       },
       "quotaSkipped": "Übersprungen",
+      "skippedAuth": "Übersprungen, erneute Anmeldung erforderlich",
       "quotaExhausted": "Wegen ausgeschöpften Kontingents übersprungen",
       "scheduleQuotaResetHint": "Die Aufgabe startet zum zuletzt erfassten Zeitpunkt der Kontingent-Zurücksetzung des Kontos. Das automatische Aktualisierungsintervall von Codex bleibt unverändert.",
       "scheduleQuotaResetSummary": "Nach Kontingent-Reset ausführen ({{window}})",

@@ -5899,6 +5899,7 @@
         "quota_reset": "配额重置后"
       },
       "quotaSkipped": "已跳过",
+      "skippedAuth": "账号需要重新授权，已跳过",
       "quotaExhausted": "额度已用尽，已跳过",
       "scheduleQuotaResetHint": "任务按账号最近记录的配额重置时间触发。Codex 自动刷新间隔保持原设置。",
       "quotaResetWindowLabel": "重置窗口触发条件",

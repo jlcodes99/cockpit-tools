@@ -2232,7 +2232,9 @@ export function CodexWakeupContent({
         const text = String(error);
         setExecutionSession((current) =>
           current && current.runId === runId
-            ? { ...current, running: false, errorText: text === 'CODEX_WAKEUP_POOL_EMPTY' ? t('codex.wakeup.taskAccountsApiPoolEmpty') : text }
+            ? { ...current, running: false, errorText: text === 'CODEX_WAKEUP_AUTH_REQUIRED'
+              ? t('codex.wakeup.skippedAuth')
+              : text === 'CODEX_WAKEUP_POOL_EMPTY' ? t('codex.wakeup.taskAccountsApiPoolEmpty') : text }
             : current,
         );
       }

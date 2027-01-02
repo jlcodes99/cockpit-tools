@@ -5036,6 +5036,7 @@
         "ultra": "Extrême"
       },
       "quotaSkipped": "Ignoré",
+      "skippedAuth": "Ignoré, une nouvelle autorisation est nécessaire",
       "quotaExhausted": "Compte ignoré car le quota est épuisé",
       "scheduleQuotaResetHint": "La tâche se déclenche selon la dernière heure de réinitialisation du quota enregistrée pour le compte. L’intervalle d’actualisation automatique de Codex reste inchangé.",
       "scheduleQuotaResetSummary": "Exécuter après réinitialisation du quota ({{window}})",

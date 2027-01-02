@@ -5036,6 +5036,7 @@
         "ultra": "극한"
       },
       "quotaSkipped": "건너뜀",
+      "skippedAuth": "재인증이 필요하여 건너뛰었습니다",
       "quotaExhausted": "할당량을 소진하여 건너뜀",
       "scheduleQuotaResetHint": "계정의 최근 기록된 할당량 초기화 시간을 기준으로 작업이 실행됩니다. Codex 자동 새로고침 간격은 기존 설정을 유지합니다.",
       "scheduleQuotaResetSummary": "할당량 초기화 후 실행 ({{window}})",

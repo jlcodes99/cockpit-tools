@@ -426,7 +426,7 @@ pub(crate) async fn keepalive_managed_account(
     if account.is_api_key_auth() || account.is_agent_identity_auth() {
         return Ok(CodexKeepaliveOutcome::Unchanged);
     }
-    if !is_managed_auth_refresh_due(&account) {
+    if is_account_background_auth_blocked(&account) || !is_managed_auth_refresh_due(&account) {
         return Ok(CodexKeepaliveOutcome::Unchanged);
     }
     let Some(_file_guard) = try_acquire_codex_token_refresh_file_lock(account_id, reason).await?

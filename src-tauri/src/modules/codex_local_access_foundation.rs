@@ -2099,20 +2099,49 @@ fn try_get_cached_account_for_routing(account_id: &str) -> Option<CodexAccount> 
         .map(|entry| entry.account.clone())
 }
 
+fn direct_codex_account_allows_unexpired_reauth(account: &CodexAccount) -> bool {
+    account.requires_reauth
+        && !account.is_api_key_auth()
+        && !account.is_agent_identity_auth()
+        && !account.is_web_session_auth()
+        && !codex_oauth::is_token_expired(&account.tokens.access_token)
+        && codex_account::api_account_auth_allows_routing(account)
+}
+
+fn reject_direct_codex_account_if_auth_blocked(account: &CodexAccount) -> Result<(), String> {
+    if account.is_api_key_auth()
+        || account.is_agent_identity_auth()
+        || account.is_web_session_auth()
+    {
+        return Ok(());
+    }
+    let blocked = codex_account::account_has_known_access_token_revocation(account)
+        || (account.requires_reauth && !direct_codex_account_allows_unexpired_reauth(account));
+    if blocked {
+        return Err(account
+            .reauth_reason
+            .clone()
+            .filter(|reason| !reason.trim().is_empty())
+            .or_else(|| account.quota_error.as_ref().map(|e| e.message.clone()))
+            .unwrap_or_else(|| crate::modules::i18n::translate(
+                &crate::modules::config::get_user_config().language,
+                "codex.authError.refreshTokenInvalidated", &[],
+            )));
+    }
+    Ok(())
+}
+
 /// Prepare a direct background request without consulting API Service state.
 /// A still-valid access token remains usable when only refresh authorization failed.
 async fn prepare_direct_codex_account(account_id: &str) -> Result<CodexAccount, String> {
     if is_hidden_chatgpt_plan_member(account_id) {
         return Err("CHATGPT_PLAN_REAUTH_REQUIRED".into());
     }
-    if let Some(account) = codex_account::load_account(account_id).filter(|account| {
-        account.requires_reauth
-            && !account.is_api_key_auth()
-            && !account.is_agent_identity_auth()
-            && !account.is_web_session_auth()
-            && !codex_oauth::is_token_expired(&account.tokens.access_token)
-    }) {
-        return Ok(account);
+    if let Some(account) = codex_account::load_account(account_id) {
+        reject_direct_codex_account_if_auth_blocked(&account)?;
+        if direct_codex_account_allows_unexpired_reauth(&account) {
+            return Ok(account);
+        }
     }
     Box::pin(codex_account::prepare_account_for_injection_from_store(account_id)).await
 }
@@ -3965,3 +3994,6 @@ fn filter_bound_oauth_quota_reserve_account(
     }
     scoped_account_ids
 }
+
+#[cfg(test)]
+include!("codex_local_access_direct_auth_tests.rs");

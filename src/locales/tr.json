@@ -5036,6 +5036,7 @@
         "ultra": "En üst"
       },
       "quotaSkipped": "Atlandı",
+      "skippedAuth": "Yeniden yetkilendirme gerektiği için atlandı",
       "quotaExhausted": "Kota tükendiği için atlandı",
       "scheduleQuotaResetHint": "Görev, hesabın en son kaydedilen kota sıfırlama zamanına göre tetiklenir. Codex otomatik yenileme aralığı mevcut ayarda kalır.",
       "scheduleQuotaResetSummary": "Kota sıfırlamasından sonra çalıştır ({{window}})",

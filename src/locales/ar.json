@@ -5084,6 +5084,7 @@
         "ultra": "فائق"
       },
       "quotaSkipped": "تم التخطي",
+      "skippedAuth": "تم التخطي لضرورة إعادة التفويض",
       "quotaExhausted": "تم التخطي لاستنفاد الحصة",
       "scheduleQuotaResetHint": "تعمل المهمة وفق آخر موعد مسجل لإعادة تعيين حصة الحساب. يبقى فاصل التحديث التلقائي لـ Codex كما هو.",
       "scheduleQuotaResetSummary": "التشغيل بعد إعادة تعيين الحصة ({{window}})",

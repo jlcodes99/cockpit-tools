@@ -5168,6 +5168,7 @@
         "ultra": "極致"
       },
       "quotaSkipped": "已略過",
+      "skippedAuth": "帳號需要重新授權，已略過",
       "quotaExhausted": "額度已用盡，已略過",
       "scheduleQuotaResetHint": "任務依帳號最近記錄的配額重置時間觸發。Codex 自動更新間隔維持原設定。",
       "scheduleQuotaResetSummary": "配額重置後觸發（{{window}}）",

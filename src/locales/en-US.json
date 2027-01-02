@@ -5899,6 +5899,7 @@
         "quota_reset": "After quota reset"
       },
       "quotaSkipped": "Skipped",
+      "skippedAuth": "Skipped because reauthorization is required",
       "quotaExhausted": "Skipped because quota is exhausted",
       "scheduleQuotaResetHint": "The task uses the account’s latest recorded quota reset time. The Codex auto-refresh interval stays as configured.",
       "quotaResetWindowLabel": "Reset window trigger condition",
