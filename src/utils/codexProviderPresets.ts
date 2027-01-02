@@ -1,5 +1,12 @@
 import defaultModels from "./codexProviderDefaultModels.json";
 import opencodeGoCatalog from "./opencodeGoCatalog.json";
+import {
+  HIPS_API_KEY_URL,
+  HIPS_MODEL_CATALOG,
+  HIPS_OPENAI_BASE_URL,
+  HIPS_VISION_MODEL_CATALOG,
+  HIPS_WEBSITE,
+} from "./hipsProvider.ts";
 export { opencodeGoCatalog };
 
 export interface CodexApiProviderPreset {
@@ -566,6 +573,15 @@ export const CODEX_API_PROVIDER_PRESETS: readonly CodexApiProviderPreset[] = [
     modelCatalog: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"],
     website: "https://brocod.ing",
     apiKeyUrl: "https://brocod.ing/keys",
+  },
+  {
+    id: "hips",
+    name: "HIPS",
+    baseUrls: [HIPS_OPENAI_BASE_URL],
+    modelCatalog: [...HIPS_MODEL_CATALOG],
+    visionModelCatalog: [...HIPS_VISION_MODEL_CATALOG],
+    website: HIPS_WEBSITE,
+    apiKeyUrl: HIPS_API_KEY_URL,
   },
 ];
 

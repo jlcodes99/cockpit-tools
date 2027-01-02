@@ -245,6 +245,20 @@ test("Brocoding preset uses its native Responses endpoint directly", () => {
   assert.equal(profile.requiresGateway, false);
 });
 
+test("HIPS preset goes through the Chat Completions gateway", () => {
+  const preset = findCodexApiProviderPresetByBaseUrl("https://ai.hips.com/v1/");
+  assert.equal(preset?.id, "hips");
+  assert.equal(preset.modelCatalog?.[0], "kimi-k3.1-pro");
+  assert.ok(preset.visionModelCatalog?.every((model) => preset.modelCatalog?.includes(model)));
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
+  assert.equal(profile.wireApi, "chat_completions");
+  assert.equal(profile.requiresGateway, true);
+  assert.equal(
+    codexProviderNeedsProtocolGateway({ api_wire_api: undefined, api_base_url: preset.baseUrls[0] }),
+    true,
+  );
+});
+
 test("DeepSeek keeps its native Responses default", () => {
   const profile = resolveCodexProviderCapabilityProfile({
     presetId: "deepseek",

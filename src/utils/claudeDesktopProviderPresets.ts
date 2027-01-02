@@ -8,6 +8,7 @@ import {
   APIKEY_FUN_REGISTER_URL,
   APIKEY_FUN_SOURCE_TAG,
 } from './apikeyFunLinks';
+import { HIPS_ANTHROPIC_BASE_URL, HIPS_API_KEY_URL, HIPS_WEBSITE } from './hipsProvider';
 
 export type ClaudeDesktopGatewayAuthScheme = 'bearer' | 'x-api-key' | 'auto';
 export type ClaudeDesktopGatewayApiKeyField = 'ANTHROPIC_AUTH_TOKEN' | 'ANTHROPIC_API_KEY';
@@ -938,6 +939,16 @@ export const CLAUDE_DESKTOP_GATEWAY_PROVIDER_PRESETS: readonly ClaudeDesktopGate
       'claude-opus-5.5',
       'claude-haiku-5.5',
     ),
+  },
+  {
+    id: 'hips',
+    name: 'HIPS',
+    baseUrls: [HIPS_ANTHROPIC_BASE_URL],
+    authScheme: 'bearer',
+    connectionMode: 'local_mapping',
+    website: HIPS_WEBSITE,
+    apiKeyUrl: HIPS_API_KEY_URL,
+    modelMappings: roleMappedRoutes('kimi-k3.1-pro', 'kimi-k3.1-pro', 'deepseek-v4.1-flash'),
   },
 ];
 

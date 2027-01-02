@@ -79,6 +79,7 @@ const CHAT_COMPLETIONS_PRESET_IDS = new Set([
   "pipellm",
   "therouter",
   "openrouter",
+  "hips",
   OLLAMA_CLOUD_API_PROVIDER_ID,
   OLLAMA_LOCAL_API_PROVIDER_ID,
   OPENCODE_GO_API_PROVIDER_ID,
