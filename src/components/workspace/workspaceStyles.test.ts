@@ -35,7 +35,15 @@ test('Skills and MCP keep wheel scrolling inside the matrix without shrinking th
   const page = load('../../pages/ClientExtensionsPage.css');
   assert.equal(declarations(tools, '.workspace-shell .main-content.cx-page').flex, '1 1 0');
   assert.equal(declarations(page, '.cx-page.main-content')['min-height'], '0');
-  assert.equal(declarations(page, '.cx-scroll').overflow, 'auto');
+  assert.equal(declarations(page, '.cx-sheet').flex, '1');
+  assert.equal(declarations(page, '.cx-sheet')['min-height'], '0');
+  assert.equal(declarations(page, '.cx-sheet')['overflow-y'], 'auto');
+  const scroll = declarations(page, '.cx-scroll');
+  assert.equal(scroll.overflow, 'auto');
+  assert.equal(scroll['overscroll-behavior'], undefined);
+  assert.equal(scroll['overscroll-behavior-y'], undefined);
+  assert.equal(scroll['overscroll-behavior-block'], undefined);
+  assert.equal(scroll['overscroll-behavior-inline'], 'contain');
   assert.equal(declarations(tools, '.workspace-shell .main-content.two-factor-query-page').flex, '1 0 auto');
 });
 

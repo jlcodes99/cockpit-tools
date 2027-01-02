@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Fixed vertical scrolling in the Skills and MCP tables so the page controls remain reachable in short windows. [#4266](https://github.com/jlcodes99/cockpit-tools/issues/4266) [#4305](https://github.com/jlcodes99/cockpit-tools/pull/4305)
 - WorkBuddy probes recognize the same model’s -free alias and distinguish a successful probe from an exhausted free allowance. Only actual rate limits trigger the rate-limit status. [#4265](https://github.com/jlcodes99/cockpit-tools/pull/4265)
 - Codex prepares the destination account’s local project groups before launching the desktop client after an account switch. Session maintenance runs once. [#4273](https://github.com/jlcodes99/cockpit-tools/pull/4273)
 - Fixed Codex Code Review countdowns when the reset time is in milliseconds or only a relative reset interval is available. [#4277](https://github.com/jlcodes99/cockpit-tools/pull/4277)

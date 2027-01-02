@@ -45,6 +45,7 @@
 
 ### 修复
 
+- 修复技能和 MCP 表格在短窗口中拦截纵向滚轮、难以滚动到分页栏的问题。 [#4266](https://github.com/jlcodes99/cockpit-tools/issues/4266) [#4305](https://github.com/jlcodes99/cockpit-tools/pull/4305)
 - WorkBuddy 模型探测可识别同一模型的 -free 别名。探测成功与免费额度用尽分别显示，免费额度不足不会再被当成模型限流。 [#4265](https://github.com/jlcodes99/cockpit-tools/pull/4265)
 - Codex 桌面切号后会在启动前准备目标账号的本地项目分组。切号并启动时，会话维护只执行一次。 [#4273](https://github.com/jlcodes99/cockpit-tools/pull/4273)
 - 修复 Codex Code Review 配额重置时间以毫秒返回或缺少有效绝对时间时的倒计时异常。 [#4277](https://github.com/jlcodes99/cockpit-tools/pull/4277)

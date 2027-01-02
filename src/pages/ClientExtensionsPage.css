@@ -204,7 +204,10 @@
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  /* Expanded warnings and wrapped controls can leave less than the matrix's
+     minimum height. Keep the footer reachable by scrolling the sheet. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .cx-tools {
   padding: 14px 16px;
@@ -283,7 +286,8 @@
   min-height: 110px;
   flex: 1;
   overflow: auto;
-  overscroll-behavior: contain;
+  /* Let vertical input reach the sheet or page at the edge of the matrix. */
+  overscroll-behavior-inline: contain;
 }
 .cx-matrix {
   table-layout: fixed;
