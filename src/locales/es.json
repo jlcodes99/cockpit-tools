@@ -9504,7 +9504,7 @@
       "run": "Iniciar prueba",
       "running": "Probando…",
       "failed": "Prueba fallida",
-      "status_available": "Disponible",
+      "status_available": "Prueba correcta",
       "status_rate_limited": "Limitado",
       "status_error": "Solicitud fallida",
       "status_unknown": "Sin confirmar",

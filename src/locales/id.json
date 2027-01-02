@@ -9686,7 +9686,7 @@
       "run": "Mulai uji",
       "running": "Menguji…",
       "failed": "Uji gagal",
-      "status_available": "Tersedia",
+      "status_available": "Uji berhasil",
       "status_rate_limited": "Dibatasi",
       "status_error": "Permintaan gagal",
       "status_unknown": "Belum dikonfirmasi",

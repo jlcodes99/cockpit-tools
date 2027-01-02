@@ -9504,7 +9504,7 @@
       "run": "Bắt đầu thử",
       "running": "Đang thử…",
       "failed": "Thử thất bại",
-      "status_available": "Khả dụng",
+      "status_available": "Kiểm tra thành công",
       "status_rate_limited": "Bị giới hạn",
       "status_error": "Yêu cầu thất bại",
       "status_unknown": "Chưa xác nhận",

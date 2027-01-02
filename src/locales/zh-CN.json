@@ -10198,7 +10198,7 @@
       "run": "开始探测",
       "running": "探测中…",
       "failed": "探测失败",
-      "status_available": "可用",
+      "status_available": "探测成功",
       "status_rate_limited": "受限",
       "status_error": "请求失败",
       "status_unknown": "尚未确认",

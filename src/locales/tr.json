@@ -9504,7 +9504,7 @@
       "run": "Testi başlat",
       "running": "Test ediliyor…",
       "failed": "Test başarısız",
-      "status_available": "Kullanılabilir",
+      "status_available": "Test başarılı",
       "status_rate_limited": "Sınırlı",
       "status_error": "İstek başarısız",
       "status_unknown": "Doğrulanmadı",

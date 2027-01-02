@@ -9504,7 +9504,7 @@
       "run": "Начать проверку",
       "running": "Проверка…",
       "failed": "Ошибка проверки",
-      "status_available": "Доступна",
+      "status_available": "Проверка пройдена",
       "status_rate_limited": "Ограничена",
       "status_error": "Ошибка запроса",
       "status_unknown": "Не подтверждено",

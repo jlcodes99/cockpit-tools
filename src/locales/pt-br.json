@@ -9504,7 +9504,7 @@
       "run": "Iniciar teste",
       "running": "Testando…",
       "failed": "Falha no teste",
-      "status_available": "Disponível",
+      "status_available": "Teste concluído",
       "status_rate_limited": "Limitado",
       "status_error": "Falha na solicitação",
       "status_unknown": "Não confirmado",

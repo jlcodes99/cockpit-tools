@@ -9504,7 +9504,7 @@
       "run": "Spustit test",
       "running": "Testování…",
       "failed": "Test selhal",
-      "status_available": "Dostupný",
+      "status_available": "Test úspěšný",
       "status_rate_limited": "Omezený",
       "status_error": "Požadavek selhal",
       "status_unknown": "Nepotvrzeno",

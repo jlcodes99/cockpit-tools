@@ -9504,7 +9504,7 @@
       "run": "확인 시작",
       "running": "확인 중…",
       "failed": "확인 실패",
-      "status_available": "사용 가능",
+      "status_available": "테스트 성공",
       "status_rate_limited": "사용 제한",
       "status_error": "요청 실패",
       "status_unknown": "미확인",

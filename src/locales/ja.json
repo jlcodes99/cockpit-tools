@@ -9504,7 +9504,7 @@
       "run": "確認開始",
       "running": "確認中…",
       "failed": "確認に失敗",
-      "status_available": "利用可能",
+      "status_available": "テスト成功",
       "status_rate_limited": "制限中",
       "status_error": "要求失敗",
       "status_unknown": "未確認",

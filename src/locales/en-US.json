@@ -10198,7 +10198,7 @@
       "run": "Run probe",
       "running": "Probing…",
       "failed": "Probe failed",
-      "status_available": "Available",
+      "status_available": "Probe passed",
       "status_rate_limited": "Rate limited",
       "status_error": "Request failed",
       "status_unknown": "Unconfirmed",

@@ -9552,7 +9552,7 @@
       "run": "بدء الاختبار",
       "running": "جارٍ الاختبار…",
       "failed": "فشل الاختبار",
-      "status_available": "متاح",
+      "status_available": "نجح الفحص",
       "status_rate_limited": "مقيّد",
       "status_error": "فشل الطلب",
       "status_unknown": "غير مؤكد",
