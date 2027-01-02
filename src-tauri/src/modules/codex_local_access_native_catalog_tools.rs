@@ -26,13 +26,17 @@ fn responses_tool_declaration(
         return (Some(if enabled { Native } else { Disabled }), code && enabled);
     }
     // A Chat setting alone must not change a converted Responses route.
-    // Outside the verified Flash default, require both client discovery and
+    // Outside verified defaults, require both client discovery and
     // ordinary functions to be explicitly supported on this account/model.
     let client = declared("tool_search_client");
     let function = declared("function");
+    let bridge_default = upstream.eq_ignore_ascii_case("k3.2-flash")
+        || (upstream.eq_ignore_ascii_case("k3.1-pro")
+            && account.api_base_url.as_deref().is_some_and(|url| {
+                url.trim().trim_end_matches('/') == "https://api.kimi.ai/coding/v1"
+            }));
     let bridge = (client == Some(true) && function == Some(true))
-        || (upstream.eq_ignore_ascii_case("k3.2-flash")
-            && client != Some(false) && function != Some(false));
+        || (bridge_default && client != Some(false) && function != Some(false));
     if !bridge || collection.gateway_mode != CodexLocalAccessGatewayMode::Native
         || codex_account::is_official_deepseek_base_url(
             account.api_base_url.as_deref().unwrap_or_default(),
@@ -1128,6 +1132,19 @@ fn chat_discovery_uses_client_declarations_for_live_and_attached_catalogs() {
     assert_eq!(policy(&responses, "glm-5.3"), None);
     assert_eq!(policy(&responses, "gpt-6.3-astra"), None);
     assert_eq!(policy(&pool, "k3.2-flash"), Some(FunctionFallback));
+    assert_eq!(policy(&pool, "k3.1-pro"), None);
+    let mut kimi = chat.clone();
+    kimi.api_base_url = Some("https://api.kimi.ai/coding/v1/".into());
+    let mut auto = pool.clone();
+    auto.capability_fallback.overrides.clear();
+    assert_eq!(responses_tool_declaration(&auto, &kimi, "k3.1-pro").0, Some(FunctionFallback));
+    assert_eq!(responses_tool_declaration(&auto, &kimi, "other-model").0, None);
+    for capability in ["function", "tool_search_client"] {
+        let mut opt_out = pool.clone();
+        opt_out.capability_fallback.overrides[0].capabilities.insert(
+            capability.into(), CodexLocalAccessCapabilitySupport::Unsupported);
+        assert_eq!(responses_tool_declaration(&opt_out, &kimi, "k3.1-pro").0, None);
+    }
     for (support, expected) in [
         (CodexLocalAccessCapabilitySupport::Unsupported, Disabled),
         (CodexLocalAccessCapabilitySupport::Supported, Native),
