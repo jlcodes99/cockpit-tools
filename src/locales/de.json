@@ -4197,6 +4197,7 @@
       "timeout": "Authentifizierung abgelaufen. Bitte klicken",
       "timeoutRetry": "Authentifizierungslink aktualisieren",
       "reauthEmailLabel": "Konto erneut autorisieren",
+      "runInBackground": "Autorisierung im Hintergrund fortsetzen",
       "reauthEmailChangeHint": "Wenn sich deine Anmelde-E-Mail geändert hat, verwende im Browser die neue Adresse. Cockpit aktualisiert die gespeicherte Adresse, sobald derselbe Nutzer und Arbeitsbereich bestätigt sind.",
       "browserMode": {
         "title": "Browser-Anmeldemodus wählen",

@@ -4197,6 +4197,7 @@
       "timeout": "驗證逾時，請點擊",
       "timeoutRetry": "更新驗證連結",
       "reauthEmailLabel": "重新授權帳號",
+      "runInBackground": "在背景繼續授權",
       "reauthEmailChangeHint": "如果已更換登入電子郵件，請在瀏覽器使用新地址登入。確認是同一使用者和工作區後，Cockpit 會更新這筆記錄的電子郵件。",
       "browserMode": {
         "title": "選擇瀏覽器登入模式",

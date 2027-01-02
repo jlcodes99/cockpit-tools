@@ -4197,6 +4197,7 @@
       "timeout": "Kimlik doğrulama zaman aşımına uğradı. Lütfen tıklayın",
       "timeoutRetry": "Kimlik Doğrulama Bağlantısını Yenile",
       "reauthEmailLabel": "Yeniden yetkilendirilecek hesap",
+      "runInBackground": "Yetkilendirmeye arka planda devam et",
       "reauthEmailChangeHint": "Giriş e-postanız değiştiyse tarayıcıda yeni adresi kullanın. Cockpit, kullanıcının ve çalışma alanının aynı olduğunu doğruladıktan sonra kayıtlı adresi günceller.",
       "browserMode": {
         "title": "Tarayıcı Giriş Modunu Seçin",

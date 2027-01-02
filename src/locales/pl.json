@@ -4197,6 +4197,7 @@
       "timeout": "Uwierzytelnianie przekroczyło limit czasu. Kliknij",
       "timeoutRetry": "Odśwież link uwierzytelniania",
       "reauthEmailLabel": "Konto do ponownej autoryzacji",
+      "runInBackground": "Kontynuuj autoryzację w tle",
       "reauthEmailChangeHint": "Jeśli adres e-mail logowania się zmienił, użyj nowego adresu w przeglądarce. Cockpit zaktualizuje zapisany adres po potwierdzeniu tego samego użytkownika i obszaru roboczego.",
       "browserMode": {
         "title": "Wybierz tryb logowania przeglądarki",

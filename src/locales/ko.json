@@ -4197,6 +4197,7 @@
       "timeout": "인증이 시간 초과되었습니다. 클릭하세요",
       "timeoutRetry": "인증 링크 새로고침",
       "reauthEmailLabel": "재인증 계정",
+      "runInBackground": "백그라운드에서 인증 계속",
       "reauthEmailChangeHint": "로그인 이메일이 변경되었다면 브라우저에서 새 주소를 사용하세요. Cockpit은 같은 사용자와 작업 공간임을 확인한 뒤 저장된 이메일을 업데이트합니다.",
       "browserMode": {
         "title": "브라우저 로그인 모드 선택",

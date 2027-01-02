@@ -4197,6 +4197,7 @@
       "timeout": "Autenticação expirou. Clique",
       "timeoutRetry": "Atualizar link de autenticação",
       "reauthEmailLabel": "Conta para reautorizar",
+      "runInBackground": "Continuar a autorização em segundo plano",
       "reauthEmailChangeHint": "Se o e-mail de login mudou, use o novo endereço no navegador. O Cockpit atualizará o endereço salvo após confirmar que o usuário e o espaço de trabalho são os mesmos.",
       "browserMode": {
         "title": "Selecionar modo de login do navegador",

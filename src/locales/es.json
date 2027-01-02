@@ -4197,6 +4197,7 @@
       "timeout": "La autenticación expiró. Haga clic",
       "timeoutRetry": "Actualizar enlace de autenticación",
       "reauthEmailLabel": "Cuenta para reautorizar",
+      "runInBackground": "Continuar la autorización en segundo plano",
       "reauthEmailChangeHint": "Si cambió tu correo de inicio de sesión, usa la dirección nueva en el navegador. Cockpit actualizará la dirección guardada tras verificar que se trata del mismo usuario y espacio de trabajo.",
       "browserMode": {
         "title": "Seleccionar modo de inicio de sesión",

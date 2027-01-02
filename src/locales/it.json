@@ -4197,6 +4197,7 @@
       "timeout": "Autenticazione scaduta. Fare clic",
       "timeoutRetry": "Aggiorna link autenticazione",
       "reauthEmailLabel": "Account da riautorizzare",
+      "runInBackground": "Continua l’autorizzazione in background",
       "reauthEmailChangeHint": "Se l’email di accesso è cambiata, usa il nuovo indirizzo nel browser. Cockpit aggiornerà l’indirizzo salvato dopo aver verificato che utente e spazio di lavoro siano gli stessi.",
       "browserMode": {
         "title": "Scegli la modalità di accesso del browser",

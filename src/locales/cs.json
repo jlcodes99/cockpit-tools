@@ -4197,6 +4197,7 @@
       "timeout": "Autentizace vypršela. Klikněte prosím",
       "timeoutRetry": "Aktualizovat odkaz pro ověření",
       "reauthEmailLabel": "Účet pro nové ověření",
+      "runInBackground": "Pokračovat v autorizaci na pozadí",
       "reauthEmailChangeHint": "Pokud se přihlašovací e-mail změnil, použijte v prohlížeči novou adresu. Cockpit aktualizuje uloženou adresu po ověření stejného uživatele a pracovního prostoru.",
       "browserMode": {
         "title": "Vyberte režim přihlášení v prohlížeči",

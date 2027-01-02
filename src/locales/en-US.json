@@ -4522,6 +4522,7 @@
       "timeout": "Authentication timed out. Please click",
       "timeoutRetry": "Refresh Auth Link",
       "reauthEmailLabel": "Reauth account",
+      "runInBackground": "Keep authorization running in the background",
       "reauthEmailChangeHint": "If your sign-in email has changed, use the new address in the browser. The saved address updates after Cockpit verifies the same user and workspace.",
       "browserMode": {
         "title": "Select Browser Login Mode",

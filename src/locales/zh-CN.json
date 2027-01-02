@@ -4522,6 +4522,7 @@
       "timeout": "授权超时，请点击",
       "timeoutRetry": "刷新授权链接",
       "reauthEmailLabel": "重新授权账号",
+      "runInBackground": "在后台继续授权",
       "reauthEmailChangeHint": "如果已更换登录邮箱，请在浏览器使用新邮箱登录。确认是同一用户和工作区后，Cockpit 会更新这条记录的邮箱。",
       "browserMode": {
         "title": "选择浏览器登录模式",
