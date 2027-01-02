@@ -567,7 +567,12 @@
       },
       "effortDefault": "По умолчанию (не задавать)",
       "effortNone": "Откл.",
-      "effortMinimal": "Минимальный"
+      "effortMinimal": "Минимальный",
+      "primaryEvidence": "Основной критерий",
+      "auxiliaryObservations": "Вспомогательные наблюдения",
+      "speedTooltip": "Ориентируйтесь в первую очередь на совпадение отпечатка модели и степень уверенности. Исправные модели могут работать так же быстро. Проверьте расход токенов рассуждения и сам ответ.",
+      "reasoningTokens": "Рассуждения {{tokens}}",
+      "outputSamplesSummary": "Вывод {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

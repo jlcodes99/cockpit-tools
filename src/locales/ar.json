@@ -567,7 +567,12 @@
       },
       "effortDefault": "الافتراضي (عدم الإرسال)",
       "effortNone": "إيقاف",
-      "effortMinimal": "الحد الأدنى"
+      "effortMinimal": "الحد الأدنى",
+      "primaryEvidence": "الدليل الأساسي",
+      "auxiliaryObservations": "ملاحظات مساعدة",
+      "speedTooltip": "اعتمد أولاً على تطابق بصمة النموذج ودرجة الثقة. قد تكون النماذج السليمة بالسرعة نفسها. راجع استهلاك رموز الاستدلال والمخرجات الفعلية قبل الحكم.",
+      "reasoningTokens": "التفكير {{tokens}}",
+      "outputSamplesSummary": "المخرجات {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

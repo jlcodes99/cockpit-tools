@@ -25,6 +25,7 @@
 
 ### 优化
 
+- Codex 测智把指纹匹配与置信度作为主判据，速度、推理用量和有效输出数量分列在辅助观察中。可展开样本查看实际回复。 [#4270](https://github.com/jlcodes99/cockpit-tools/issues/4270) [#4304](https://github.com/jlcodes99/cockpit-tools/pull/4304)
 - Codex API 日志补充了本地拒绝后重新选号及额度预留后重建候选列表的原因和次数，账号标识已脱敏。 [#4272](https://github.com/jlcodes99/cockpit-tools/pull/4272)
 - Codex 重新授权时可在官方登录与浏览器授权间切换，保留目标账号并优先匹配其验证码。打开或复制授权链接后，关闭弹框可在后台继续授权。 [#4275](https://github.com/jlcodes99/cockpit-tools/pull/4275)
 - Codex 浏览器授权完成后的回调页跟随应用语言显示。 [#4278](https://github.com/jlcodes99/cockpit-tools/pull/4278)

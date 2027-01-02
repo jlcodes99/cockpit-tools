@@ -567,7 +567,12 @@
       },
       "effortDefault": "Predeterminado (omitir)",
       "effortNone": "Ninguno",
-      "effortMinimal": "Mínimo"
+      "effortMinimal": "Mínimo",
+      "primaryEvidence": "Evidencia principal",
+      "auxiliaryObservations": "Observaciones auxiliares",
+      "speedTooltip": "Fíjate sobre todo en la coincidencia de la huella del modelo y el nivel de confianza. Un modelo en buen estado puede ser igual de rápido. Revisa los tokens de razonamiento y la respuesta.",
+      "reasoningTokens": "Razonamiento {{tokens}}",
+      "outputSamplesSummary": "Salida {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

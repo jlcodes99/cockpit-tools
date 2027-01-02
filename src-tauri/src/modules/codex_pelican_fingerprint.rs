@@ -656,6 +656,16 @@ fn summarize(
     value
 }
 
+// Only the numbered challenges belong in the fingerprint reasoning metric.
+// Later tokenizer probes contribute to billing, but are not challenge samples.
+fn sample_reasoning_tokens(usage: &Value) -> Option<u64> {
+    [usage, &usage["output_tokens_details"], &usage["completion_tokens_details"]]
+        .into_iter()
+        .find_map(|part| {
+            part["reasoning_tokens"].as_u64().or_else(|| part["reasoningTokens"].as_u64())
+        })
+}
+
 #[derive(Default)]
 struct Usage {
     input: Option<u64>,
@@ -791,6 +801,7 @@ pub(super) async fn run(job: &ActiveBatch, index: usize, batch: &Batch) -> Resul
         let _ = job.update(|b| {
             if let Some(fp) = b.items[index].fingerprint.as_mut() {
                 let s = &mut fp.samples[c.index];
+                s.reasoning_tokens = r.usage.as_ref().and_then(sample_reasoning_tokens);
                 s.accepted_count = r.count;
                 s.status = if r.error.is_none() {
                     "completed"
@@ -1174,6 +1185,27 @@ mod tests {
         assert_eq!(anth_none["thinking"], json!({"type": "disabled"}));
         assert!(anth_none.get("output_config").is_none());
     }
+    #[test]
+    fn fingerprint_sample_reasoning_distinguishes_missing_zero_and_reported_counts() {
+        let mut sample: FingerprintSampleSummary = serde_json::from_value(json!({
+            "index": 0, "lang": "zh", "expectedCount": 300, "acceptedCount": 268,
+            "imageMode": false, "status": "completed"
+        })).unwrap();
+        assert_eq!(sample.reasoning_tokens, None);
+        assert!(json!(&sample).get("reasoningTokens").is_none());
+        for (usage, count) in [
+            (json!({"output_tokens_details":{"reasoning_tokens":0}}), Some(0)),
+            (json!({"completion_tokens_details":{"reasoning_tokens":42}}), Some(42)),
+            (json!({"reasoning_tokens":31}), Some(31)),
+            (json!({"reasoningTokens":18}), Some(18)),
+            (json!({"output_tokens":400}), None),
+            (json!({"reasoning_tokens":-1}), None),
+        ] {
+            sample.reasoning_tokens = sample_reasoning_tokens(&usage);
+            assert_eq!(json!(&sample)["reasoningTokens"].as_u64(), count);
+        }
+    }
+
     #[test]
     fn missing_usage_stays_missing() {
         let mut usage = Usage::default();

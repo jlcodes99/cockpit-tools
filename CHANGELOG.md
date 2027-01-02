@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Codex fingerprint results now highlight model match and confidence. Speed, reasoning tokens and output counts appear separately, with sample replies available for inspection. [#4270](https://github.com/jlcodes99/cockpit-tools/issues/4270) [#4304](https://github.com/jlcodes99/cockpit-tools/pull/4304)
 - Codex API logs now explain local rejections, account reselection and candidate rebuilds after quota reservations. Account identifiers are masked. [#4272](https://github.com/jlcodes99/cockpit-tools/pull/4272)
 - Codex reauthorization keeps the selected account when switching sign-in methods and prioritizes its matching verification code. Once you open or copy the browser link, you can dismiss the dialog and continue in the background. [#4275](https://github.com/jlcodes99/cockpit-tools/pull/4275)
 - The Codex browser sign-in callback page now uses the app language. [#4278](https://github.com/jlcodes99/cockpit-tools/pull/4278)

@@ -567,7 +567,12 @@
       },
       "effortDefault": "Výchozí (vynechat)",
       "effortNone": "Žádné",
-      "effortMinimal": "Minimální"
+      "effortMinimal": "Minimální",
+      "primaryEvidence": "Hlavní důkaz",
+      "auxiliaryObservations": "Pomocná pozorování",
+      "speedTooltip": "Rozhodující je shoda otisku modelu a míra jistoty. I funkční modely mohou být stejně rychlé. Ověřte spotřebu tokenů při uvažování i samotný výstup.",
+      "reasoningTokens": "Uvažování {{tokens}}",
+      "outputSamplesSummary": "Výstup {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

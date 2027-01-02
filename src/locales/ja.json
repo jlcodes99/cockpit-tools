@@ -567,7 +567,12 @@
       },
       "effortDefault": "デフォルト（未指定）",
       "effortNone": "なし",
-      "effortMinimal": "最小"
+      "effortMinimal": "最小",
+      "primaryEvidence": "主な判定根拠",
+      "auxiliaryObservations": "補助的な観察指標",
+      "speedTooltip": "モデルのフィンガープリントの一致度と信頼度を重視してください。正常なモデルでも同程度の速度が出るため、推論トークンの使用量と実際の出力も確認してください。",
+      "reasoningTokens": "推論 {{tokens}}",
+      "outputSamplesSummary": "出力 {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

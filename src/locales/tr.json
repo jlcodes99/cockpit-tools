@@ -567,7 +567,12 @@
       },
       "effortDefault": "Varsayılan (gönderme)",
       "effortNone": "Kapalı",
-      "effortMinimal": "En düşük"
+      "effortMinimal": "En düşük",
+      "primaryEvidence": "Birincil kanıt",
+      "auxiliaryObservations": "Yardımcı gözlemler",
+      "speedTooltip": "Öncelikle model parmak izinin eşleşmesine ve güven düzeyine bakın. Sağlıklı modeller de aynı hızda çalışabilir. Akıl yürütme token kullanımını ve yanıtı da inceleyin.",
+      "reasoningTokens": "Akıl yürütme {{tokens}}",
+      "outputSamplesSummary": "Çıktı {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

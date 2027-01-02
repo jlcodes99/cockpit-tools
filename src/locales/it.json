@@ -567,7 +567,12 @@
       },
       "effortDefault": "Predefinito (ometti)",
       "effortNone": "Nessuno",
-      "effortMinimal": "Minimo"
+      "effortMinimal": "Minimo",
+      "primaryEvidence": "Evidenza principale",
+      "auxiliaryObservations": "Osservazioni ausiliarie",
+      "speedTooltip": "Considera soprattutto la corrispondenza dell’impronta del modello e il livello di confidenza. Anche un modello sano può essere altrettanto veloce. Verifica i token di ragionamento usati e la risposta.",
+      "reasoningTokens": "Ragionamento {{tokens}}",
+      "outputSamplesSummary": "Output {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

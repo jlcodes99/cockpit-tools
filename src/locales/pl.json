@@ -567,7 +567,12 @@
       },
       "effortDefault": "Domyślnie (pomiń)",
       "effortNone": "Brak",
-      "effortMinimal": "Minimalny"
+      "effortMinimal": "Minimalny",
+      "primaryEvidence": "Główne kryterium",
+      "auxiliaryObservations": "Obserwacje pomocnicze",
+      "speedTooltip": "Najważniejsze są zgodność odcisku modelu i poziom pewności. Sprawne modele mogą działać równie szybko. Sprawdź zużycie tokenów rozumowania i treść odpowiedzi.",
+      "reasoningTokens": "Rozumowanie {{tokens}}",
+      "outputSamplesSummary": "Wynik {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

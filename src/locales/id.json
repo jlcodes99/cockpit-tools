@@ -567,7 +567,12 @@
       },
       "effortDefault": "Bawaan (lewati)",
       "effortNone": "Nonaktif",
-      "effortMinimal": "Sangat rendah"
+      "effortMinimal": "Sangat rendah",
+      "primaryEvidence": "Bukti utama",
+      "auxiliaryObservations": "Observasi tambahan",
+      "speedTooltip": "Utamakan kecocokan sidik jari model dan tingkat keyakinan. Model yang berfungsi normal bisa sama cepatnya. Periksa penggunaan token penalaran dan isi keluaran.",
+      "reasoningTokens": "Penalaran {{tokens}}",
+      "outputSamplesSummary": "Keluaran {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

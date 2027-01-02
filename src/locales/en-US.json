@@ -567,7 +567,12 @@
       },
       "effortDefault": "Default (omit)",
       "effortNone": "None",
-      "effortMinimal": "Minimal"
+      "effortMinimal": "Minimal",
+      "primaryEvidence": "Primary evidence",
+      "auxiliaryObservations": "Auxiliary observations",
+      "speedTooltip": "Use the fingerprint match and confidence as the main evidence. Healthy models can be just as fast. Check reasoning token usage and the actual output before drawing conclusions.",
+      "reasoningTokens": "Reasoning {{tokens}}",
+      "outputSamplesSummary": "Output {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

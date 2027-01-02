@@ -567,7 +567,12 @@
       },
       "effortDefault": "Padrão (omitir)",
       "effortNone": "Nenhum",
-      "effortMinimal": "Mínimo"
+      "effortMinimal": "Mínimo",
+      "primaryEvidence": "Evidência principal",
+      "auxiliaryObservations": "Observações auxiliares",
+      "speedTooltip": "Priorize a correspondência da impressão digital do modelo e o nível de confiança. Modelos saudáveis podem ser igualmente rápidos. Confira o uso de tokens de raciocínio e a resposta.",
+      "reasoningTokens": "Raciocínio {{tokens}}",
+      "outputSamplesSummary": "Saída {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

@@ -567,7 +567,12 @@
       },
       "effortDefault": "Par défaut (omettre)",
       "effortNone": "Aucun",
-      "effortMinimal": "Très faible"
+      "effortMinimal": "Très faible",
+      "primaryEvidence": "Preuve principale",
+      "auxiliaryObservations": "Observations auxiliaires",
+      "speedTooltip": "Fiez-vous surtout à la correspondance de l’empreinte du modèle et au niveau de confiance. Un modèle sain peut être aussi rapide. Vérifiez les jetons de raisonnement utilisés et la réponse obtenue.",
+      "reasoningTokens": "Raisonnement {{tokens}}",
+      "outputSamplesSummary": "Sortie {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

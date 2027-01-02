@@ -567,7 +567,12 @@
       },
       "effortDefault": "기본값 (생략)",
       "effortNone": "없음",
-      "effortMinimal": "최소"
+      "effortMinimal": "최소",
+      "primaryEvidence": "주요 판별 근거",
+      "auxiliaryObservations": "보조 관찰 지표",
+      "speedTooltip": "모델 지문 일치 여부와 신뢰도를 우선 확인하세요. 정상 모델도 비슷한 속도를 낼 수 있으므로 추론 토큰 사용량과 실제 출력도 함께 살펴보세요.",
+      "reasoningTokens": "추론 {{tokens}}",
+      "outputSamplesSummary": "출력 {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

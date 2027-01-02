@@ -567,7 +567,12 @@
       },
       "effortDefault": "Standard (weglassen)",
       "effortNone": "Aus",
-      "effortMinimal": "Sehr niedrig"
+      "effortMinimal": "Sehr niedrig",
+      "primaryEvidence": "Hauptkriterium",
+      "auxiliaryObservations": "Hilfsbeobachtungen",
+      "speedTooltip": "Entscheidend sind die Übereinstimmung des Modellfingerabdrucks und die Konfidenz. Auch intakte Modelle können so schnell sein. Prüfen Sie den Verbrauch an Reasoning-Tokens und die tatsächliche Ausgabe.",
+      "reasoningTokens": "Denken {{tokens}}",
+      "outputSamplesSummary": "Ausgabe {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

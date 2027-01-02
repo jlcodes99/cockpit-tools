@@ -567,7 +567,12 @@
       },
       "effortDefault": "預設（不傳送）",
       "effortNone": "關閉",
-      "effortMinimal": "極低"
+      "effortMinimal": "極低",
+      "primaryEvidence": "主判據",
+      "auxiliaryObservations": "輔助觀察",
+      "speedTooltip": "主要依據模型指紋的比對結果和信心程度。正常模型也可能有相近的速度，速度僅供參考。請搭配推理用量和輸出內容複核。",
+      "reasoningTokens": "思考 {{tokens}}",
+      "outputSamplesSummary": "輸出 {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {
