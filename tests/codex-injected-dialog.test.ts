@@ -142,7 +142,7 @@ test('Antigravity switches quotas and shows only matching chat speed and cache w
   }};
   const labels = {acpProgressLabels: {
     unavailable:'{{platform}} 环境不可用 · 点击处理', antigravity:'检查 CLI 路径',
-    starting:'启动 {{platform}}', connecting:'连接 {{platform}}', waiting:'等待 {{platform}}', resuming:'恢复 {{platform}}',
+    starting:'启动 {{platform}}', connecting:'连接 {{platform}}', reconnecting:'重连 {{platform}}', waiting:'等待 {{platform}}', resuming:'恢复 {{platform}}',
     reading:'读取对话历史', rebuilding:'重建会话',
     reviewQuota:'审批已限额',reviewRetry:'审批已限额 · {{time}} 后重试',reviewFailed:'自动审批失败',reviewHint:'可切换请求批准',
     auth:'授权失效', quota:'额度不足', switching:'切换 {{platform}} 账号', seconds:'{{count}} 秒',
@@ -337,6 +337,11 @@ test('Antigravity switches quotas and shows only matching chat speed and cache w
     assert.match(summary(), /额度不足/);
     renderStatus('starting','auth');
     assert.match(summary(), /授权失效/);
+    renderStatus('reconnecting',null);
+    assert.equal(summary(),'重连 Antigravity 0 秒');
+    assert.doesNotMatch(summary(), /切换/);
+    renderStatus('reconnecting','switching');
+    assert.equal(summary(),'切换 Antigravity 账号 · 重连 Antigravity 0 秒');
     renderStatus('connecting','switching');
     assert.match(summary(), /切换 Antigravity 账号/);
     assert.equal(renderStatus('unavailable','platform').runtimeHelp,false);

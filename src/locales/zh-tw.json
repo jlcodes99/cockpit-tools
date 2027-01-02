@@ -161,6 +161,7 @@
     "reading": "正在讀取對話記錄",
     "starting": "正在啟動 {{platform}}",
     "connecting": "正在連線至 {{platform}}",
+    "reconnecting": "正在重新連線至 {{platform}}",
     "resuming": "正在還原 {{platform}} 工作階段",
     "waiting": "正在等候 {{platform}} 回應",
     "switching": "正在切換 {{platform}} 帳號",

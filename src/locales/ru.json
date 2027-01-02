@@ -161,6 +161,7 @@
     "reading": "Чтение истории чата",
     "starting": "Запуск {{platform}}",
     "connecting": "Подключение к {{platform}}",
+    "reconnecting": "Повторное подключение к {{platform}}",
     "resuming": "Возобновление сеанса {{platform}}",
     "waiting": "Ожидание ответа {{platform}}",
     "switching": "Смена аккаунта {{platform}}",

@@ -161,6 +161,7 @@
     "reading": "جارٍ قراءة سجل المحادثة",
     "starting": "جارٍ تشغيل {{platform}}",
     "connecting": "جارٍ الاتصال بـ {{platform}}",
+    "reconnecting": "جارٍ إعادة الاتصال بـ {{platform}}",
     "resuming": "جارٍ استئناف جلسة {{platform}}",
     "waiting": "في انتظار رد {{platform}}",
     "switching": "جارٍ تبديل حساب {{platform}}",

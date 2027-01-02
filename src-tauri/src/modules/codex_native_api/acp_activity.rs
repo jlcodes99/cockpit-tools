@@ -22,6 +22,7 @@ pub(super) enum Phase {
     Platform,
     Starting,
     Connecting,
+    Reconnecting,
     Resuming,
     Rebuilding,
     Reading,
@@ -40,6 +41,7 @@ impl Phase {
             Self::Platform => "platform",
             Self::Starting => "starting",
             Self::Connecting => "connecting",
+            Self::Reconnecting => "reconnecting",
             Self::Resuming => "resuming",
             Self::Rebuilding => "rebuilding",
             Self::Reading => "reading",
@@ -236,6 +238,10 @@ impl Activity {
         self.show_since(phase, chrono::Utc::now().timestamp_millis());
     }
 
+    pub(super) fn show_reconnecting(&self) {
+        self.show_since(Phase::Reconnecting, chrono::Utc::now().timestamp_millis());
+    }
+
     pub fn waiting_since(&self, last_output: i64) {
         self.show_since(Phase::Waiting, last_output);
     }
@@ -266,6 +272,9 @@ impl Activity {
                         return false;
                     }
                     row.phase = phase;
+                    if row.change.is_none() && change.is_some() {
+                        row.started = started;
+                    }
                     row.change = if phase == Phase::Rebuilding {
                         row.change.or(change)
                     } else {
@@ -354,6 +363,41 @@ mod tests {
             assert_eq!(ui.snapshot(), first);
         }
         assert_eq!(ui.snapshot(), json!({}));
+    }
+
+    #[test]
+    fn reconnecting_is_distinct_and_first_switch_resets_timer_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4().to_string();
+        let profile = LocalProfile::fixture(temp.path().into(), temp.path().into(), &id);
+        let mut ui = Subscription::new(temp.path());
+        let mut activity = Activity::new(&profile, &id, "Codex", "").unwrap();
+        activity.started = 1;
+        activity.show_since(Phase::Reconnecting, 100);
+        let first_reconnect = ui.snapshot();
+        assert_eq!(first_reconnect[&id]["phase"], "reconnecting");
+        assert!(first_reconnect[&id]["change"].is_null());
+        assert_eq!(first_reconnect[&id]["started"], 100);
+        // Repeated reconnect retries retain the original reconnect timestamp.
+        activity.show_since(Phase::Reconnecting, 200);
+        assert_eq!(ui.snapshot(), first_reconnect);
+        // The first real account switch resets the timer to the switch instant.
+        activity.show_since(Phase::Switching, 500);
+        let first_switch = ui.snapshot();
+        assert_eq!(first_switch[&id]["phase"], "switching");
+        assert_eq!(first_switch[&id]["change"], "switching");
+        assert_eq!(first_switch[&id]["started"], 500);
+        // Further switches or reconnects after a switch keep the first switch timestamp.
+        activity.show_since(Phase::Quota, 900);
+        let second_switch = ui.snapshot();
+        assert_eq!(second_switch[&id]["phase"], "quota");
+        assert_eq!(second_switch[&id]["change"], "quota");
+        assert_eq!(second_switch[&id]["started"], 500);
+        activity.show_since(Phase::Reconnecting, 1200);
+        let reconnect_after_switch = ui.snapshot();
+        assert_eq!(reconnect_after_switch[&id]["phase"], "reconnecting");
+        assert_eq!(reconnect_after_switch[&id]["change"], "quota");
+        assert_eq!(reconnect_after_switch[&id]["started"], 500);
     }
 
     #[tokio::test]

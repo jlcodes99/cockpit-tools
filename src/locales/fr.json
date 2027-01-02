@@ -161,6 +161,7 @@
     "reading": "Lecture de l’historique",
     "starting": "Démarrage de {{platform}}",
     "connecting": "Connexion à {{platform}}",
+    "reconnecting": "Reconnexion à {{platform}}",
     "resuming": "Reprise de la session {{platform}}",
     "waiting": "En attente de la réponse de {{platform}}",
     "switching": "Changement de compte {{platform}}",

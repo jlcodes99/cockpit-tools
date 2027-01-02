@@ -417,6 +417,12 @@ impl RequestTracker {
         self.switch_activity = profile.and_then(|p| p.switch_activity());
     }
 
+    pub(super) fn show_reconnecting(&self) {
+        if let Some(activity) = &self.switch_activity {
+            activity.show_reconnecting();
+        }
+    }
+
     pub(super) fn authorized(&mut self, caller: &Caller, model: &str) {
         if let Some(report) = self
             .report

@@ -161,6 +161,7 @@
     "reading": "Đang đọc lịch sử trò chuyện",
     "starting": "Đang khởi động {{platform}}",
     "connecting": "Đang kết nối với {{platform}}",
+    "reconnecting": "Đang kết nối lại với {{platform}}",
     "resuming": "Đang tiếp tục phiên {{platform}}",
     "waiting": "Đang chờ {{platform}} phản hồi",
     "switching": "Đang chuyển tài khoản {{platform}}",

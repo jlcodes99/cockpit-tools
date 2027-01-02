@@ -161,6 +161,7 @@
     "reading": "Lettura cronologia",
     "starting": "Avvio di {{platform}}",
     "connecting": "Connessione a {{platform}}",
+    "reconnecting": "Riconnessione a {{platform}}",
     "resuming": "Ripresa della sessione di {{platform}}",
     "waiting": "In attesa di una risposta da {{platform}}",
     "switching": "Cambio di account {{platform}}",

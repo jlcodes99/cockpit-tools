@@ -161,6 +161,7 @@
     "reading": "대화 기록 읽는 중",
     "starting": "{{platform}} 시작 중",
     "connecting": "{{platform}}에 연결 중",
+    "reconnecting": "{{platform}}에 다시 연결 중",
     "resuming": "{{platform}} 세션 재개 중",
     "waiting": "{{platform}} 응답 대기 중",
     "switching": "{{platform}} 계정 전환 중",

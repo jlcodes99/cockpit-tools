@@ -175,6 +175,34 @@ async fn prepare_excluding(
     compact: bool,
     websocket: bool,
 ) -> Result<Prepared, ServiceError> {
+    prepare_excluding_with_egresses(
+        state,
+        caller,
+        incoming,
+        body,
+        preferred,
+        retry_exclusions,
+        capability_fallback_from,
+        compact,
+        websocket,
+        &[],
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prepare_excluding_with_egresses(
+    state: &AppState,
+    caller: &Caller,
+    incoming: &HeaderMap,
+    body: Value,
+    preferred: Option<&str>,
+    retry_exclusions: Option<Vec<String>>,
+    capability_fallback_from: Option<String>,
+    compact: bool,
+    websocket: bool,
+    skip_egresses: &[ProxyEgress],
+) -> Result<Prepared, ServiceError> {
     let execution = super::execution::current_or_new(state).await?;
     execution
         .run(super::execution::prepare(
@@ -188,6 +216,7 @@ async fn prepare_excluding(
                     state, caller, incoming, expanded.as_ref().map(|partial|partial.body.clone()).unwrap_or(body), preferred,
                     retry_exclusions, capability_fallback_from, compact, websocket,
                     expanded.as_ref().map(|partial| partial.account_id.as_str()),
+                    skip_egresses,
                 ).await?;
                 if let Some(original) = original {
                     prepared.source_body = original;
@@ -232,6 +261,7 @@ fn choice_requires_history() -> ServiceError {
     ServiceError::new(409, "thread_account_history_required", message).with_upstream_not_sent(true)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn prepare_excluding_inner(
     state: &AppState,
     caller: &Caller,
@@ -243,6 +273,7 @@ async fn prepare_excluding_inner(
     compact: bool,
     websocket: bool,
     partial_owner: Option<&str>,
+    skip_egresses: &[ProxyEgress],
 ) -> Result<Prepared, ServiceError> {
     body = super::request_compat::ingress(body)?;
     apply_request_image_policy(incoming, &mut body);
@@ -367,7 +398,7 @@ async fn prepare_excluding_inner(
     let selected = if selected_account.is_none() && !compact && rebuild_plan.is_some() && request.preferred_account_id.is_some() {
         super::execution::within(state, state.host.route_for_rebuild(caller, request.clone())).await
     } else {
-        route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, initial_selection).await
+        route_skipping_local_rejections_and_egresses(state, caller, &mut request, allow_local_reselect, initial_selection, skip_egresses).await
     };
     let selected = match selected {
         Ok(selected) => selected,
@@ -1052,9 +1083,117 @@ fn routing_log_tag(account: &str) -> String {
     super::compat_http::cache_digest(["routing-log", account])[..12].to_owned()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ProxyEgress {
+    Proxy {
+        url: Option<String>,
+        name: Option<String>,
+    },
+    Direct {
+        origin: String,
+    },
+}
+
+impl ProxyEgress {
+    pub(super) fn from_route(route: &Route) -> Self {
+        let url = route
+            .proxy_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(normalize_proxy_url);
+        let proxy_route = route.proxy_route.as_ref();
+        let kind = proxy_route
+            .and_then(|value| value.get("kind"))
+            .and_then(Value::as_str)
+            .map(str::trim);
+        let name = proxy_route
+            .filter(|_| kind == Some("proxy"))
+            .and_then(|value| value.get("name"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        if url.is_some() || kind == Some("proxy") {
+            return Self::Proxy { url, name };
+        }
+        let base_url = route
+            .websocket_endpoint
+            .as_ref()
+            .map_or(route.base_url.as_str(), |endpoint| endpoint.base_url.as_str());
+        Self::Direct {
+            origin: normalize_origin(base_url),
+        }
+    }
+
+    pub(super) fn matches(&self, route: &Route) -> bool {
+        let other = Self::from_route(route);
+        match (self, &other) {
+            (
+                Self::Proxy {
+                    url: a_url,
+                    name: a_name,
+                },
+                Self::Proxy {
+                    url: b_url,
+                    name: b_name,
+                },
+            ) => match (a_url, b_url) {
+                (Some(a), Some(b)) if a == b => match (a_name, b_name) {
+                    (Some(an), Some(bn)) => an == bn,
+                    _ => true,
+                },
+                (Some(_), Some(_)) => false,
+                _ => matches!((a_name, b_name), (Some(an), Some(bn)) if an == bn),
+            },
+            (Self::Direct { origin: a }, Self::Direct { origin: b }) => a == b,
+            _ => false,
+        }
+    }
+}
+
+fn normalize_proxy_url(raw: &str) -> String {
+    let Ok(url) = url::Url::parse(raw) else {
+        return raw.to_owned();
+    };
+    let scheme = url.scheme().to_ascii_lowercase();
+    let Some(host) = url.host_str() else {
+        return raw.to_owned();
+    };
+    let host = host.to_ascii_lowercase();
+    let userinfo = if !url.username().is_empty() || url.password().is_some() {
+        match url.password() {
+            Some(pass) => format!("{}:{}@", url.username(), pass),
+            None => format!("{}@", url.username()),
+        }
+    } else {
+        String::new()
+    };
+    match url.port_or_known_default() {
+        Some(port) => format!("{scheme}://{userinfo}{host}:{port}"),
+        None => format!("{scheme}://{userinfo}{host}"),
+    }
+}
+
+fn normalize_origin(raw: &str) -> String {
+    let Ok(url) = url::Url::parse(raw) else {
+        return raw.trim().trim_end_matches('/').to_ascii_lowercase();
+    };
+    let scheme = url.scheme().to_ascii_lowercase();
+    let Some(host) = url.host_str() else {
+        return raw.trim().trim_end_matches('/').to_ascii_lowercase();
+    };
+    let host = host.to_ascii_lowercase();
+    match url.port_or_known_default() {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    }
+}
+
 /// Exclude only a locally rejected, unsent candidate. Scope and authorization
 /// are re-evaluated by the host for every selection, and each identity is tried
 /// at most once within the same opening deadline.
+#[cfg_attr(not(test), allow(dead_code))]
 async fn route_skipping_local_rejections(
     state: &AppState,
     caller: &Caller,
@@ -1062,10 +1201,51 @@ async fn route_skipping_local_rejections(
     allow_reselect: bool,
     initial_selection: bool,
 ) -> Result<Route, ServiceError> {
+    route_skipping_local_rejections_and_egresses(
+        state,
+        caller,
+        request,
+        allow_reselect,
+        initial_selection,
+        &[],
+    )
+    .await
+}
+
+async fn route_skipping_local_rejections_and_egresses(
+    state: &AppState,
+    caller: &Caller,
+    request: &mut RouteRequest,
+    allow_reselect: bool,
+    initial_selection: bool,
+    skip_egresses: &[ProxyEgress],
+) -> Result<Route, ServiceError> {
     let mut first_local_error: Option<ServiceError> = None;
     loop {
         match route(state, caller, request.clone()).await {
             Ok(selected) => {
+                if skip_egresses.iter().any(|failed| failed.matches(&selected)) {
+                    let account_id = selected.account_id.clone();
+                    drop(selected);
+                    if account_id.is_empty() || request.excluded_account_ids.contains(&account_id) {
+                        return Err(first_local_error.unwrap_or_else(|| {
+                            ServiceError::new(
+                                503,
+                                "no_available_account",
+                                "No alternate proxy egress is available",
+                            )
+                        }));
+                    }
+                    tracing::info!(
+                        target: "codex_api",
+                        reason = "shared_proxy_egress_failed",
+                        from_account_tag = %routing_log_tag(&account_id),
+                        excluded_count = request.excluded_account_ids.len() + 1,
+                        "[NativeAPI][mapping] dial_egress_reselect=skipped"
+                    );
+                    request.excluded_account_ids.push(account_id);
+                    continue;
+                }
                 if let Some(first_error) = &first_local_error {
                     tracing::info!(
                         target: "codex_api",
@@ -1306,11 +1486,38 @@ fn prepare_rebuilt<'a>(
     caller: &'a Caller,
     original_headers: &'a HeaderMap,
     original_body: &'a Value,
+    plan: super::identity::rebuild::Plan,
+    excluded: Vec<String>,
+    capability_fallback_from: Option<String>,
+    websocket: bool,
+    compact: bool,
+) -> futures_util::future::BoxFuture<'a, Result<Prepared, ServiceError>> {
+    prepare_rebuilt_with_egresses(
+        state,
+        caller,
+        original_headers,
+        original_body,
+        plan,
+        excluded,
+        capability_fallback_from,
+        websocket,
+        compact,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_rebuilt_with_egresses<'a>(
+    state: &'a AppState,
+    caller: &'a Caller,
+    original_headers: &'a HeaderMap,
+    original_body: &'a Value,
     mut plan: super::identity::rebuild::Plan,
     excluded: Vec<String>,
     capability_fallback_from: Option<String>,
     websocket: bool,
     compact: bool,
+    skip_egresses: &'a [ProxyEgress],
 ) -> futures_util::future::BoxFuture<'a, Result<Prepared, ServiceError>> {
     Box::pin(async move {
         let model = plan.body["model"].as_str().unwrap_or_default().to_owned();
@@ -1350,7 +1557,7 @@ fn prepare_rebuilt<'a>(
             && request.target_account_id.is_none()
             && request.capability_fallback_from.is_none()
             && local_quota_references_are_clean(&plan.headers, &plan.body, true);
-        let selected = route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, false).await?;
+        let selected = route_skipping_local_rejections_and_egresses(state, caller, &mut request, allow_local_reselect, false, skip_egresses).await?;
         if selected.wire_api != super::contract::WireApi::Responses
             && (compact || super::capabilities::encrypted(&plan.body))
         {
@@ -1836,12 +2043,22 @@ pub(super) async fn retry_other_account(
     state: &AppState,
     prepared: &mut Prepared,
 ) -> Result<(), ServiceError> {
+    retry_other_account_excluding_egress(state, prepared, &[]).await
+}
+
+/// Like `retry_other_account`, but skips candidates sharing a proxy egress
+/// that already failed to establish a WebSocket connection during this turn.
+pub(super) async fn retry_other_account_excluding_egress(
+    state: &AppState,
+    prepared: &mut Prepared,
+    skip_egresses: &[ProxyEgress],
+) -> Result<(), ServiceError> {
     let execution = prepared.execution.renew_open();
     execution
         .clone()
         .run(super::execution::prepare(
             state,
-            retry_other_account_inner(state, prepared),
+            retry_other_account_inner(state, prepared, skip_egresses),
         ))
         .await?;
     prepared.execution = execution;
@@ -1858,7 +2075,7 @@ pub(super) async fn retry_local_quota_account(
     execution
         .run(super::execution::prepare(
             state,
-            retry_other_account_inner(state, prepared),
+            retry_other_account_inner(state, prepared, &[]),
         ))
         .await
 }
@@ -1866,6 +2083,7 @@ pub(super) async fn retry_local_quota_account(
 async fn retry_other_account_inner(
     state: &AppState,
     prepared: &mut Prepared,
+    skip_egresses: &[ProxyEgress],
 ) -> Result<(), ServiceError> {
     if prepared.execution.selected_account().is_some() {
         return Err(choice_unavailable());
@@ -1880,7 +2098,7 @@ async fn retry_other_account_inner(
             excluded.push(prepared.route.account_id.clone());
         }
         prepared.route.permit = None;
-        let mut next = prepare_rebuilt(
+        let mut next = prepare_rebuilt_with_egresses(
             state,
             &prepared.caller,
             &prepared.source_headers,
@@ -1890,6 +2108,7 @@ async fn retry_other_account_inner(
             prepared.request.capability_fallback_from.clone(),
             prepared.request.auxiliary.as_deref() == Some("responses.websocket"),
             false,
+            skip_egresses,
         )
         .await?;
         inherit_capability_trace(prepared, &mut next);
@@ -1940,7 +2159,7 @@ async fn retry_other_account_inner(
         next.request.excluded_account_ids = excluded;
         next
     } else {
-        prepare_excluding(
+        prepare_excluding_with_egresses(
             state,
             &prepared.caller,
             &prepared.source_headers,
@@ -1950,6 +2169,7 @@ async fn retry_other_account_inner(
             prepared.request.capability_fallback_from.clone(),
             prepared.compact,
             prepared.request.auxiliary.as_deref() == Some("responses.websocket"),
+            skip_egresses,
         )
         .await?
     };

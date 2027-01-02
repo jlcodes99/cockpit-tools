@@ -1276,3 +1276,513 @@ async fn reasoning_only_websocket_preserves_usage_and_never_replays() {
     assert!(!reports[0].success);
     assert_eq!(reports[0].usage.as_ref().unwrap()["output_tokens"],14);
 }
+
+#[derive(Clone)]
+struct DialCandidate {
+    account_id: &'static str,
+    base_url: String,
+    proxy_url: Option<&'static str>,
+    proxy_route: Option<Value>,
+}
+
+struct DialEgressHost {
+    candidates: Vec<DialCandidate>,
+    policy: ExecutionPolicy,
+    selections: Mutex<Vec<RouteRequest>>,
+    failures: Mutex<Vec<(String, u16)>>,
+    capacity: Arc<tokio::sync::Semaphore>,
+}
+
+impl Host for DialEgressHost {
+    fn authorize<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
+        Box::pin(async {
+            Ok(Caller {
+                id: "caller".into(),
+                label: "dial-test".into(),
+            })
+        })
+    }
+    fn route<'a>(
+        &'a self,
+        _: &'a Caller,
+        request: RouteRequest,
+    ) -> BoxFuture<'a, Result<Route, ServiceError>> {
+        Box::pin(async move {
+            self.selections.lock().unwrap().push(request.clone());
+            let Some(candidate) = self
+                .candidates
+                .iter()
+                .find(|candidate| {
+                    request
+                        .preferred_account_id
+                        .as_deref()
+                        .is_none_or(|preferred| preferred == candidate.account_id)
+                        && !request
+                            .excluded_account_ids
+                            .iter()
+                            .any(|excluded| excluded == candidate.account_id)
+                })
+                .cloned()
+            else {
+                return Err(ServiceError::new(
+                    503,
+                    "no_available_account",
+                    "No alternate account",
+                ));
+            };
+            let permit: Option<Arc<dyn Send + Sync>> = if request.requires_permit {
+                Some(Arc::new(
+                    self.capacity.clone().try_acquire_owned().map_err(|_| {
+                        ServiceError::new(429, "account_busy", "Permit retained during retry")
+                    })?,
+                ))
+            } else {
+                None
+            };
+            let mut headers = HeaderMap::new();
+            headers.insert("authorization", HeaderValue::from_static("Bearer fixture"));
+            Ok(Route {
+                session_affinity: None,
+                continuity_account_id: None,
+                installation_profile: None,
+                official_authorization_revision: None,
+                official_registration_id: None,
+                client_tool_search: None,
+                official_fallback_registration_id: None,
+                official_fallback_authorization_revision: None,
+                authorization_scope_fingerprint: None,
+                official_fallback_failure: None,
+                transport_identity: None,
+                account_id: candidate.account_id.into(),
+                owner_id: format!("owner-{}", candidate.account_id),
+                base_url: candidate.base_url,
+                model: request.model,
+                headers,
+                client: reqwest::Client::builder().no_proxy().build().unwrap(),
+                proxy_url: candidate.proxy_url.map(str::to_owned),
+                proxy_route: candidate.proxy_route,
+                chatgpt: false,
+                chatgpt_plan: false,
+                wire_api: WireApi::Responses,
+                compact_endpoint: None,
+                websocket_endpoint: None,
+                default_service_tier: None,
+                permit,
+            })
+        })
+    }
+    fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
+        Box::pin(async { Ok(json!({})) })
+    }
+    fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
+        Box::pin(async { Ok(self.policy.clone()) })
+    }
+    fn route_failed<'a>(
+        &'a self,
+        account: &'a str,
+        status: u16,
+        _: Option<Duration>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.failures.lock().unwrap().push((account.into(), status));
+        })
+    }
+    fn record(&self, _: RequestReport) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+}
+
+async fn start_hanging_ws_server() -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/hang", listener.local_addr().unwrap());
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let count = attempts.clone();
+    let task = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            count.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let _hold = stream;
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            });
+        }
+    });
+    (base, attempts, task)
+}
+
+async fn start_ok_ws_server(
+    response_id: &'static str,
+) -> (String, Arc<Upstream>, tokio::task::JoinHandle<()>) {
+    let upstream = Arc::new(Upstream {
+        behavior: Behavior::Success,
+        response_id,
+        attempts: AtomicUsize::new(0),
+        handshakes: Mutex::new(Vec::new()),
+        requests: Mutex::new(Vec::new()),
+    });
+    let app = Router::new().route(
+        "/ok/responses",
+        get({
+            let state = upstream.clone();
+            move |headers, ws| endpoint(state.clone(), headers, ws)
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/ok", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (base, upstream, task)
+}
+
+async fn start_429_ws_server() -> (String, Arc<Upstream>, tokio::task::JoinHandle<()>) {
+    let upstream = Arc::new(Upstream {
+        behavior: Behavior::Handshake(429),
+        response_id: "rejected",
+        attempts: AtomicUsize::new(0),
+        handshakes: Mutex::new(Vec::new()),
+        requests: Mutex::new(Vec::new()),
+    });
+    let app = Router::new().route(
+        "/rl/responses",
+        get({
+            let state = upstream.clone();
+            move |headers, ws| endpoint(state.clone(), headers, ws)
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/rl", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (base, upstream, task)
+}
+
+async fn run_dial_request(addr: std::net::SocketAddr) -> Value {
+    let mut outbound = format!("ws://{addr}/v1/responses")
+        .into_client_request()
+        .unwrap();
+    outbound
+        .headers_mut()
+        .insert("authorization", HeaderValue::from_static("Bearer local"));
+    let (mut socket, _) = tokio_tungstenite::connect_async(outbound).await.unwrap();
+    socket
+        .send(ClientMessage::Text(request().to_string().into()))
+        .await
+        .unwrap();
+    let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let _ = socket.close(None).await;
+    match message {
+        ClientMessage::Text(text) => serde_json::from_str(text.as_str()).unwrap(),
+        other => panic!("expected text event, got {other:?}"),
+    }
+}
+
+fn dial_policy() -> ExecutionPolicy {
+    ExecutionPolicy {
+        credential_retries: 4,
+        send_retries: 1,
+        status_retries: 0,
+        retry_base_delay: Duration::from_millis(5),
+        send_retry_max_delay: Duration::from_millis(10),
+        websocket_connect_timeout: Duration::from_millis(80),
+        total_timeout: Duration::from_secs(3),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn websocket_single_account_dial_timeout_returns_error_without_switching() {
+    let (hang_base, hang_attempts, hang_task) = start_hanging_ws_server().await;
+    let host = Arc::new(DialEgressHost {
+        candidates: vec![DialCandidate {
+            account_id: "a",
+            base_url: hang_base,
+            proxy_url: Some("http://127.0.0.1:7890"),
+            proxy_route: Some(json!({"kind": "proxy", "name": "http://127.0.0.1:7890"})),
+        }],
+        policy: dial_policy(),
+        selections: Mutex::new(Vec::new()),
+        failures: Mutex::new(Vec::new()),
+        capacity: Arc::new(tokio::sync::Semaphore::new(1)),
+    });
+    let path = std::env::temp_dir().join(format!("ws-dial-single-{}", uuid::Uuid::now_v7()));
+    let mut handle = crate::modules::codex_native_api::start(
+        "127.0.0.1:0".parse().unwrap(),
+        host.clone(),
+        path.join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    let event = run_dial_request(handle.addr).await;
+    assert_eq!(event["status"], 504, "{event}");
+    assert_eq!(event["error"]["code"], "websocket_connect_timeout", "{event}");
+    assert_eq!(hang_attempts.load(Ordering::SeqCst), 2);
+    assert!(host.failures.lock().unwrap().is_empty());
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    assert_eq!(host.capacity.available_permits(), 1);
+    hang_task.abort();
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[tokio::test]
+async fn websocket_shared_proxy_dial_timeout_does_not_rotate_accounts() {
+    let (hang_base, hang_attempts, hang_task) = start_hanging_ws_server().await;
+    let (ok_base, ok_upstream, ok_task) = start_ok_ws_server("should-not-hit").await;
+    let host = Arc::new(DialEgressHost {
+        candidates: vec![
+            DialCandidate {
+                account_id: "a",
+                base_url: hang_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "shared-proxy"})),
+            },
+            DialCandidate {
+                account_id: "b",
+                base_url: ok_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "shared-proxy", "transportHttp1Fallback": true})),
+            },
+        ],
+        policy: dial_policy(),
+        selections: Mutex::new(Vec::new()),
+        failures: Mutex::new(Vec::new()),
+        capacity: Arc::new(tokio::sync::Semaphore::new(1)),
+    });
+    let path = std::env::temp_dir().join(format!("ws-dial-shared-{}", uuid::Uuid::now_v7()));
+    let mut handle = crate::modules::codex_native_api::start(
+        "127.0.0.1:0".parse().unwrap(),
+        host.clone(),
+        path.join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    let event = run_dial_request(handle.addr).await;
+    assert_eq!(event["status"], 504, "{event}");
+    assert_eq!(event["error"]["code"], "websocket_connect_timeout", "{event}");
+    assert_eq!(hang_attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(ok_upstream.attempts.load(Ordering::SeqCst), 0);
+    assert!(host.failures.lock().unwrap().is_empty());
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    assert_eq!(host.capacity.available_permits(), 1);
+    hang_task.abort();
+    ok_task.abort();
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[tokio::test]
+async fn websocket_shared_proxy_connect_failed_does_not_rotate_accounts() {
+    let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_base = format!("http://{}/dead", unused.local_addr().unwrap());
+    drop(unused);
+    let (ok_base, ok_upstream, ok_task) = start_ok_ws_server("should-not-hit").await;
+    let host = Arc::new(DialEgressHost {
+        candidates: vec![
+            DialCandidate {
+                account_id: "a",
+                base_url: dead_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "shared-proxy"})),
+            },
+            DialCandidate {
+                account_id: "b",
+                base_url: ok_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "shared-proxy"})),
+            },
+        ],
+        policy: dial_policy(),
+        selections: Mutex::new(Vec::new()),
+        failures: Mutex::new(Vec::new()),
+        capacity: Arc::new(tokio::sync::Semaphore::new(1)),
+    });
+    let path = std::env::temp_dir().join(format!("ws-dial-refused-{}", uuid::Uuid::now_v7()));
+    let mut handle = crate::modules::codex_native_api::start(
+        "127.0.0.1:0".parse().unwrap(),
+        host.clone(),
+        path.join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    let event = run_dial_request(handle.addr).await;
+    assert_eq!(event["status"], 502, "{event}");
+    assert_eq!(event["error"]["code"], "websocket_connect_failed", "{event}");
+    assert_eq!(ok_upstream.attempts.load(Ordering::SeqCst), 0);
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    assert_eq!(host.capacity.available_permits(), 1);
+    ok_task.abort();
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[tokio::test]
+async fn websocket_shared_proxy_dial_timeout_fails_over_to_alternate_egress() {
+    let (hang_base, hang_attempts, hang_task) = start_hanging_ws_server().await;
+    let (same_base, same_upstream, same_task) = start_ok_ws_server("same-egress-skipped").await;
+    let (alt_base, alt_upstream, alt_task) = start_ok_ws_server("alt-egress-ok").await;
+    let host = Arc::new(DialEgressHost {
+        candidates: vec![
+            DialCandidate {
+                account_id: "a",
+                base_url: hang_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "proxy-1"})),
+            },
+            DialCandidate {
+                account_id: "b",
+                base_url: same_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "proxy-1"})),
+            },
+            DialCandidate {
+                account_id: "c",
+                base_url: alt_base,
+                proxy_url: Some("http://127.0.0.1:7891"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "proxy-2"})),
+            },
+        ],
+        policy: dial_policy(),
+        selections: Mutex::new(Vec::new()),
+        failures: Mutex::new(Vec::new()),
+        capacity: Arc::new(tokio::sync::Semaphore::new(1)),
+    });
+    let path = std::env::temp_dir().join(format!("ws-dial-alt-{}", uuid::Uuid::now_v7()));
+    let mut handle = crate::modules::codex_native_api::start(
+        "127.0.0.1:0".parse().unwrap(),
+        host.clone(),
+        path.join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    let event = run_dial_request(handle.addr).await;
+    assert_eq!(event["type"], "response.completed", "{event}");
+    assert_eq!(event["response"]["id"], "alt-egress-ok", "{event}");
+    assert_eq!(hang_attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(same_upstream.attempts.load(Ordering::SeqCst), 0);
+    assert_eq!(alt_upstream.attempts.load(Ordering::SeqCst), 1);
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    assert_eq!(host.capacity.available_permits(), 1);
+    hang_task.abort();
+    same_task.abort();
+    alt_task.abort();
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[tokio::test]
+async fn websocket_shared_proxy_429_still_switches_accounts() {
+    let (rl_base, rl_upstream, rl_task) = start_429_ws_server().await;
+    let (ok_base, ok_upstream, ok_task) = start_ok_ws_server("shared-429-backup").await;
+    let host = Arc::new(DialEgressHost {
+        candidates: vec![
+            DialCandidate {
+                account_id: "a",
+                base_url: rl_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "shared-proxy"})),
+            },
+            DialCandidate {
+                account_id: "b",
+                base_url: ok_base,
+                proxy_url: Some("http://127.0.0.1:7890"),
+                proxy_route: Some(json!({"kind": "proxy", "name": "shared-proxy"})),
+            },
+        ],
+        policy: dial_policy(),
+        selections: Mutex::new(Vec::new()),
+        failures: Mutex::new(Vec::new()),
+        capacity: Arc::new(tokio::sync::Semaphore::new(1)),
+    });
+    let path = std::env::temp_dir().join(format!("ws-shared-429-{}", uuid::Uuid::now_v7()));
+    let mut handle = crate::modules::codex_native_api::start(
+        "127.0.0.1:0".parse().unwrap(),
+        host.clone(),
+        path.join("identity.sqlite"),
+        Options::default(),
+    )
+    .await
+    .unwrap();
+    let event = run_dial_request(handle.addr).await;
+    assert_eq!(event["type"], "response.completed", "{event}");
+    assert_eq!(event["response"]["id"], "shared-429-backup", "{event}");
+    assert_eq!(rl_upstream.attempts.load(Ordering::SeqCst), 1);
+    assert_eq!(ok_upstream.attempts.load(Ordering::SeqCst), 1);
+    assert_eq!(host.failures.lock().unwrap().as_slice(), &[("a".into(), 429)]);
+    handle.shutdown(Duration::from_secs(2)).await.unwrap();
+    assert_eq!(host.capacity.available_permits(), 1);
+    rl_task.abort();
+    ok_task.abort();
+    let _ = std::fs::remove_dir_all(path);
+}
+
+#[test]
+fn proxy_egress_identity_distinguishes_proxies_and_direct_origins() {
+    let make_route = |base_url: &str, proxy_url: Option<&str>, proxy_route: Option<Value>| Route {
+        session_affinity: None,
+        continuity_account_id: None,
+        installation_profile: None,
+        official_authorization_revision: None,
+        official_registration_id: None,
+        client_tool_search: None,
+        official_fallback_registration_id: None,
+        official_fallback_authorization_revision: None,
+        authorization_scope_fingerprint: None,
+        official_fallback_failure: None,
+        transport_identity: None,
+        account_id: "acct".into(),
+        owner_id: "owner".into(),
+        base_url: base_url.into(),
+        model: "model".into(),
+        headers: HeaderMap::new(),
+        client: reqwest::Client::builder().no_proxy().build().unwrap(),
+        proxy_url: proxy_url.map(str::to_owned),
+        proxy_route,
+        chatgpt: false,
+        chatgpt_plan: false,
+        wire_api: WireApi::Responses,
+        compact_endpoint: None,
+        websocket_endpoint: None,
+        default_service_tier: None,
+        permit: None,
+    };
+
+    let shared_a = make_route(
+        "https://chatgpt.com/backend-api/codex",
+        Some("http://127.0.0.1:7890"),
+        Some(json!({"kind": "proxy", "name": "node-1"})),
+    );
+    let shared_b = make_route(
+        "https://chatgpt.com/backend-api/codex",
+        Some("HTTP://127.0.0.1:7890/"),
+        Some(json!({"kind": "proxy", "name": "node-1", "transportHttp1Fallback": true})),
+    );
+    let shared_no_name = make_route(
+        "https://chatgpt.com/backend-api/codex",
+        Some("http://127.0.0.1:7890"),
+        None,
+    );
+    let other_proxy = make_route(
+        "https://chatgpt.com/backend-api/codex",
+        Some("http://127.0.0.1:7891"),
+        Some(json!({"kind": "proxy", "name": "node-2"})),
+    );
+    let direct_a = make_route("https://chatgpt.com/backend-api/codex", None, None);
+    let direct_a_same_origin = make_route("https://CHATGPT.COM:443/v1", None, None);
+    let direct_other_origin = make_route("http://127.0.0.1:50002/b", None, None);
+
+    let egress_shared = mapping::ProxyEgress::from_route(&shared_a);
+    assert!(egress_shared.matches(&shared_b));
+    assert!(egress_shared.matches(&shared_no_name));
+    assert!(!egress_shared.matches(&other_proxy));
+    assert!(!egress_shared.matches(&direct_a));
+
+    let egress_direct = mapping::ProxyEgress::from_route(&direct_a);
+    assert!(egress_direct.matches(&direct_a_same_origin));
+    assert!(!egress_direct.matches(&direct_other_origin));
+    assert!(!egress_direct.matches(&shared_a));
+}

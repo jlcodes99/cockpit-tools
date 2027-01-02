@@ -161,6 +161,7 @@
     "reading": "Odczyt historii czatu",
     "starting": "Uruchamianie {{platform}}",
     "connecting": "Łączenie z {{platform}}",
+    "reconnecting": "Ponowne łączenie z {{platform}}",
     "resuming": "Wznawianie sesji {{platform}}",
     "waiting": "Oczekiwanie na odpowiedź {{platform}}",
     "switching": "Zmienianie konta {{platform}}",

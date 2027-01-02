@@ -202,6 +202,7 @@ impl StatuslineLocale {
                 "reviewHint": translate("acpProgress.reviewHint"),
                 "starting": translate("acpProgress.starting"),
                 "connecting": translate("acpProgress.connecting"),
+                "reconnecting": translate("acpProgress.reconnecting"),
                 "resuming": translate("acpProgress.resuming"),
                 "rebuilding": translate("acpProgress.rebuilding"),
                 "reading": translate("acpProgress.reading"),

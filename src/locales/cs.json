@@ -161,6 +161,7 @@
     "reading": "Čtení historie chatu",
     "starting": "Spouštění {{platform}}",
     "connecting": "Připojování k {{platform}}",
+    "reconnecting": "Opětovné připojování k {{platform}}",
     "resuming": "Obnovování relace {{platform}}",
     "waiting": "Čekání na odpověď {{platform}}",
     "switching": "Přepínání účtu {{platform}}",

@@ -161,6 +161,7 @@
     "reading": "Chatverlauf wird gelesen",
     "starting": "{{platform}} wird gestartet",
     "connecting": "Verbindung mit {{platform}} wird hergestellt",
+    "reconnecting": "Verbindung mit {{platform}} wird wiederhergestellt",
     "resuming": "{{platform}}-Sitzung wird fortgesetzt",
     "waiting": "Warten auf Antwort von {{platform}}",
     "switching": "{{platform}}-Konto wird gewechselt",

@@ -161,6 +161,7 @@
     "reading": "正在读取对话历史",
     "starting": "正在启动 {{platform}}",
     "connecting": "正在连接 {{platform}}",
+    "reconnecting": "正在重连 {{platform}}",
     "resuming": "正在恢复 {{platform}} 会话",
     "waiting": "正在等待 {{platform}} 响应",
     "switching": "正在切换 {{platform}} 账号",

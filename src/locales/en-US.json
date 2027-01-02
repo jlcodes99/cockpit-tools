@@ -161,6 +161,7 @@
     "reading": "Reading chat history",
     "starting": "Starting {{platform}}",
     "connecting": "Connecting to {{platform}}",
+    "reconnecting": "Reconnecting to {{platform}}",
     "resuming": "Resuming {{platform}} session",
     "waiting": "Waiting for {{platform}} to respond",
     "switching": "Switching {{platform}} accounts",

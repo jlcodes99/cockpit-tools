@@ -161,6 +161,7 @@
     "reading": "Sohbet geçmişi okunuyor",
     "starting": "{{platform}} başlatılıyor",
     "connecting": "{{platform}} bağlantısı kuruluyor",
+    "reconnecting": "{{platform}} bağlantısı yeniden kuruluyor",
     "resuming": "{{platform}} oturumu sürdürülüyor",
     "waiting": "{{platform}} yanıtı bekleniyor",
     "switching": "{{platform}} hesabı değiştiriliyor",

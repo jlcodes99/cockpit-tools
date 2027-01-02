@@ -2116,6 +2116,7 @@ struct OpeningRetries {
     bootstrap: u8,
     cooldown_round: bool,
     last_upstream_failure: Option<ServiceError>,
+    failed_egresses: Vec<mapping::ProxyEgress>,
 }
 
 /// A local quota gate can skip a candidate only before inference is sent and
@@ -2304,7 +2305,15 @@ async fn retry_opening_failure(
         }
         _ => None,
     };
+    let is_dial_failure = matches!(kind, OpeningFailure::Send)
+        && matches!(
+            error.code,
+            "websocket_connect_timeout" | "websocket_connect_failed"
+        );
     if let Some((delay, maximum)) = backoff {
+        if is_dial_failure {
+            tracker.show_reconnecting();
+        }
         super::retry::delay(state, delay, maximum, deadline).await?;
         if error.transport_failure_kind().is_some() {
             super::retry::renew_transport_after_failure(state, prepared, tracker, error).await?;
@@ -2342,11 +2351,28 @@ async fn retry_opening_failure(
             || super::retry::credential_limit_allows(policy, retries.credentials))
         && super::retry::can_switch_account(prepared)
     {
+        if is_dial_failure {
+            let egress = mapping::ProxyEgress::from_route(&prepared.route);
+            if !retries.failed_egresses.contains(&egress) {
+                retries.failed_egresses.push(egress);
+            }
+        }
         tracker.release_route();
         let mut stop = state.stop.clone();
         let replacement = tokio::select! {
             _ = stop.wait() => return Err(stopping_error()),
-            result = deadline::timeout_at(deadline, mapping::retry_other_account(state, prepared)) => result.map_err(|_| super::retry::total_timeout())?,
+            result = deadline::timeout_at(
+                deadline,
+                mapping::retry_other_account_excluding_egress(
+                    state,
+                    prepared,
+                    if is_dial_failure {
+                        &retries.failed_egresses
+                    } else {
+                        &[]
+                    },
+                ),
+            ) => result.map_err(|_| super::retry::total_timeout())?,
         };
         match replacement {
             Ok(()) => {

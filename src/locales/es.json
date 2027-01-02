@@ -161,6 +161,7 @@
     "reading": "Leyendo historial",
     "starting": "Iniciando {{platform}}",
     "connecting": "Conectando con {{platform}}",
+    "reconnecting": "Reconectando con {{platform}}",
     "resuming": "Reanudando la sesión de {{platform}}",
     "waiting": "Esperando respuesta de {{platform}}",
     "switching": "Cambiando de cuenta de {{platform}}",
