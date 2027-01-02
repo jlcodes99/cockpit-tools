@@ -29,7 +29,7 @@
 - Codex 浏览器授权完成后的回调页跟随应用语言显示。 [#4278](https://github.com/jlcodes99/cockpit-tools/pull/4278)
 - Codex 大请求在拥塞缓解后可逐步恢复并发。排队和内部重试共用等待时间，超时会区分本地等待和上游限流。同一网关运行期间，客户端可复用同一请求的 Idempotency-Key 识别近期重复提交。 [#4218](https://github.com/jlcodes99/cockpit-tools/pull/4218)
 - Codex API 使用「优先高配额」时，同等条件下，包括 WebSocket 在内的新会话优先分给当前绑定会话较少的账号。已有会话、指定账号与父子任务的归属规则保持不变。 [#4179](https://github.com/jlcodes99/cockpit-tools/pull/4179) [#4271](https://github.com/jlcodes99/cockpit-tools/pull/4271)
-- K3.2 Flash 和已声明兼容的 Responses 路由可通过函数调用保留客户端工具搜索，HTTP 和 WebSocket 均支持。显式关闭搜索的设置仍然生效。 [#4224](https://github.com/jlcodes99/cockpit-tools/pull/4224) [#4223](https://github.com/jlcodes99/cockpit-tools/issues/4223)
+- Kimi Code 官方端点的 K3.1 Pro、K3.2 Flash 和已声明兼容的 Responses 路由可通过函数调用保留客户端工具搜索，HTTP 和 WebSocket 均支持。显式关闭搜索的设置仍然生效。 [#4224](https://github.com/jlcodes99/cockpit-tools/pull/4224) [#4223](https://github.com/jlcodes99/cockpit-tools/issues/4223) [#4285](https://github.com/jlcodes99/cockpit-tools/pull/4285)
 - 邮件预览只读取响应的前 512 KiB，请求失败时不再显示含私密参数的完整地址。 [#4236](https://github.com/jlcodes99/cockpit-tools/pull/4236)
 - 本地 WebSocket 拒绝来自未受信任网页的连接。切号客户端提供令牌时会校验令牌，原有未传令牌的客户端仍可使用。 [#4239](https://github.com/jlcodes99/cockpit-tools/pull/4239)
 - 导入、删除账号和恢复 WebDAV 备份时会检查文件名和路径。批量删除遇到无效账号路径时，不会先删掉其他有效账号。 [#4240](https://github.com/jlcodes99/cockpit-tools/pull/4240)
