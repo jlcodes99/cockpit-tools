@@ -1411,9 +1411,14 @@ fn parse_quota_from_usage(usage: &UsageResponse, raw_body: &str) -> Result<Codex
         .map(reset_credit_fields)
         .unwrap_or_default();
 
+    // Imports may be confirmed minutes after the preview. Timestamp the
+    // response now so later writes cannot move either window's cost cutoff.
+    let sampled = chrono::Utc::now().timestamp_millis();
     Ok(CodexQuota {
         hourly_percentage,
         hourly_reset_time,
+        hourly_sampled_at_ms: primary_window.map(|_| sampled),
+        weekly_sampled_at_ms: secondary_window.map(|_| sampled),
         early_primary_reset: None,
         hourly_window_minutes,
         hourly_window_present: Some(primary_window.is_some()),
@@ -1566,6 +1571,8 @@ fn workbuddy_quota_unavailable() -> CodexQuota {
     CodexQuota {
         hourly_percentage: 0,
         hourly_reset_time: None,
+        hourly_sampled_at_ms: None,
+        weekly_sampled_at_ms: None,
         early_primary_reset: None,
         hourly_window_minutes: None,
         hourly_window_present: Some(false),
@@ -1705,6 +1712,8 @@ async fn fetch_new_api_quota(account: &CodexAccount) -> Result<FetchQuotaResult,
         quota: CodexQuota {
             hourly_percentage: percentage,
             hourly_reset_time: reset_time,
+            hourly_sampled_at_ms: None,
+            weekly_sampled_at_ms: None,
             early_primary_reset: None,
             hourly_window_minutes: None,
             hourly_window_present: Some(true),
@@ -3032,11 +3041,30 @@ mod quota_unauthorized_retry_tests {
         account
     }
 
+    #[test]
+    fn delayed_import_keeps_the_preview_sample_for_only_the_reported_window() {
+        let raw = json!({ "rate_limit": { "primary_window": {
+            "used_percent": 25, "reset_at": 2_000_000_000, "limit_window_seconds": 18000
+        } } });
+        let usage: UsageResponse = serde_json::from_value(raw.clone()).unwrap();
+        let quota = parse_quota_from_usage(&usage, &raw.to_string()).unwrap();
+        let sampled = quota.hourly_sampled_at_ms.expect("preview must timestamp the returned quota");
+        let confirmed = sampled / 1000 + 120;
+        let mut account = oauth_account(None);
+        account.replace_quota_preserving_team_history(quota, confirmed);
+        assert_eq!(account.usage_updated_at, Some(confirmed));
+        let saved = account.quota.unwrap();
+        assert_eq!(saved.hourly_sampled_at_ms, Some(sampled));
+        assert_eq!(saved.weekly_sampled_at_ms, None);
+    }
+
     fn sample_fetch_result(weekly_percentage: i32) -> FetchQuotaResult {
         FetchQuotaResult {
             quota: CodexQuota {
                 hourly_percentage: 100,
                 hourly_reset_time: None,
+                hourly_sampled_at_ms: None,
+                weekly_sampled_at_ms: None,
                 early_primary_reset: None,
                 hourly_window_minutes: Some(300),
                 hourly_window_present: Some(true),

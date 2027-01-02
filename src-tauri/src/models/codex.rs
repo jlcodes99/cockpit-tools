@@ -463,6 +463,12 @@ pub(crate) struct CodexEarlyPrimaryReset {
 /// Codex 配额数据（5小时配额 + 周配额）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodexQuota {
+    /// Observation time of each allowance in Unix milliseconds. A partial
+    /// gateway report must not move the other window's cost cutoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hourly_sampled_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_sampled_at_ms: Option<i64>,
     /// 5小时配额百分比 (0-100)
     pub hourly_percentage: i32,
     /// 5小时配额重置时间 (Unix timestamp)

@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Codex cards and lists estimate full-window costs using separate 5-hour and weekly quota samples. Batch imports keep the preview sample time. Live usage continues to update. Hover for the sample time and calculation. API key and ChatGPT Plan accounts no longer reuse quota samples from another source. [#4194](https://github.com/jlcodes99/cockpit-tools/issues/4194) [#4286](https://github.com/jlcodes99/cockpit-tools/pull/4286)
 - Fixed vertical scrolling in the Skills and MCP tables so the page controls remain reachable in short windows. [#4266](https://github.com/jlcodes99/cockpit-tools/issues/4266) [#4305](https://github.com/jlcodes99/cockpit-tools/pull/4305)
 - WorkBuddy probes recognize the same model’s -free alias and distinguish a successful probe from an exhausted free allowance. Only actual rate limits trigger the rate-limit status. [#4265](https://github.com/jlcodes99/cockpit-tools/pull/4265)
 - Codex prepares the destination account’s local project groups before launching the desktop client after an account switch. Session maintenance runs once. [#4273](https://github.com/jlcodes99/cockpit-tools/pull/4273)

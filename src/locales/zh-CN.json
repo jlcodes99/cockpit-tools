@@ -5732,6 +5732,8 @@
       "resetCreditGrantedAt": "发放",
       "resetCreditExpiresAt": "到期",
       "windowAccountCostHint": "按模型 API 单价估算用量价值。订阅剩余额度以账号返回的百分比为准。",
+      "windowSample": "额度采样",
+      "windowAwaitSample": "等待有效额度采样",
       "windowEstimatedFullCostHint": "按已用额度比例估算的窗口满额用量价值",
       "windowUserCostHint": "用户计费",
       "windowWeeks": "{{count}} 周配额",

@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Přiděleno",
       "resetCreditExpiresAt": "Vyprší",
       "windowAccountCostHint": "Hodnota využití odhadnutá podle cen API modelu. Zbývající kvóta předplatného vychází z procenta vráceného účtem.",
+      "windowSample": "Vzorek kvóty",
+      "windowAwaitSample": "Čekání na použitelný vzorek kvóty",
       "windowEstimatedFullCostHint": "Odhad hodnoty pro celé období vypočtený z dosud využitého podílu kvóty",
       "windowUserCostHint": "Účtování uživatele",
       "windowWeeks": "Kvóta {{count}} týd.",

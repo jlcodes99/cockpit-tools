@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Attribué",
       "resetCreditExpiresAt": "Expire",
       "windowAccountCostHint": "Valeur estimée aux tarifs API des modèles. Le quota d’abonnement restant correspond au pourcentage renvoyé par le compte.",
+      "windowSample": "Relevé de quota",
+      "windowAwaitSample": "En attente d’un relevé de quota valide",
       "windowEstimatedFullCostHint": "Valeur estimée pour le quota complet, extrapolée à partir de la part déjà utilisée",
       "windowUserCostHint": "Facturation utilisateur",
       "windowWeeks": "Quota {{count}} sem.",

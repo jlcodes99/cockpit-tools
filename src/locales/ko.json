@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "지급",
       "resetCreditExpiresAt": "만료",
       "windowAccountCostHint": "모델 API 단가로 추정한 사용 가치입니다. 남은 구독 할당량은 계정에서 반환한 비율을 따릅니다.",
+      "windowSample": "할당량 측정",
+      "windowAwaitSample": "유효한 할당량 측정 대기 중",
       "windowEstimatedFullCostHint": "현재까지 사용한 할당량 비율로 계산한 전체 기간의 예상 사용 가치",
       "windowUserCostHint": "사용자 과금",
       "windowWeeks": "{{count}}주 할당량",

@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "付与",
       "resetCreditExpiresAt": "期限",
       "windowAccountCostHint": "モデルの API 単価に基づく推定金額です。サブスクリプションの残り使用枠は、アカウントから取得した割合で表示します。",
+      "windowSample": "クォータ計測",
+      "windowAwaitSample": "有効なクォータ計測を待機中",
       "windowEstimatedFullCostHint": "すでに使用した枠の割合から推定した、使用枠全体の金額",
       "windowUserCostHint": "ユーザー課金",
       "windowWeeks": "{{count}}週クォータ",

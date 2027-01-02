@@ -38,7 +38,11 @@ impl GatewayQuotaWriteback {
                     let mut runtime = quota_reserve_coordinator().lock().ok()?;
                     let watched = runtime.watched_account.as_deref() == Some(&id);
                     let entry = runtime.routing_observations.get_mut(&id)?;
-                    entry.take_gateway_snapshot(&wake, cutoff, watched)
+                    let snapshot = entry.take_gateway_snapshot(&wake, cutoff, watched)?;
+                    let now = now_ms();
+                    let at = |slot: &Option<RoutingObservedWindow>| slot.as_ref().map(|entry|
+                        now.saturating_sub(entry.window.observed_at.elapsed().as_millis() as i64));
+                    Some((snapshot, [at(&entry.primary), at(&entry.secondary)]))
                 })
             })
             .await;

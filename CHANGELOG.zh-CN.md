@@ -45,6 +45,7 @@
 
 ### 修复
 
+- Codex 卡片和列表分别按 5 小时与周额度的采样时间估算整窗费用。批量导入使用预览时查到的额度和采样时间。实时用量继续更新，悬停可查看采样时间和折算依据。API Key 和 ChatGPT Plan 账号不再套用其他来源的额度采样。 [#4194](https://github.com/jlcodes99/cockpit-tools/issues/4194) [#4286](https://github.com/jlcodes99/cockpit-tools/pull/4286)
 - 修复技能和 MCP 表格在短窗口中拦截纵向滚轮、难以滚动到分页栏的问题。 [#4266](https://github.com/jlcodes99/cockpit-tools/issues/4266) [#4305](https://github.com/jlcodes99/cockpit-tools/pull/4305)
 - WorkBuddy 模型探测可识别同一模型的 -free 别名。探测成功与免费额度用尽分别显示，免费额度不足不会再被当成模型限流。 [#4265](https://github.com/jlcodes99/cockpit-tools/pull/4265)
 - Codex 桌面切号后会在启动前准备目标账号的本地项目分组。切号并启动时，会话维护只执行一次。 [#4273](https://github.com/jlcodes99/cockpit-tools/pull/4273)

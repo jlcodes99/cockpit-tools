@@ -88,7 +88,7 @@ export function buildCodexAccountWindowStatQueries(
     return [
       {
         accountId,
-        ...(window.sampleAt !== undefined ? { sampleAt } : {}),
+        sampleAt,
         windowKey: window.id,
         startAt,
         endAt: nowMs,
@@ -163,12 +163,10 @@ export function formatCodexWindowAccountEstimate(value: number): string {
  * 窗口内没有费用、或还没有消耗（无法折算）时返回 null，调用方据此隐藏这一项。
  */
 export function estimateCodexWindowFullCostUsd(
-  stats?: Pick<CodexWindowStats, "estimatedCostUsd" | "sampleAt" | "sampleCostUsd"> | null,
+  stats?: Pick<CodexWindowStats, "sampleAt" | "sampleCostUsd"> | null,
   remainingPercent?: number | null,
 ): number | null {
-  const cost = stats?.sampleAt === undefined
-    ? stats?.estimatedCostUsd ?? 0
-    : stats.sampleAt === null ? 0 : stats.sampleCostUsd ?? 0;
+  const cost = stats?.sampleAt != null ? stats.sampleCostUsd ?? 0 : 0;
   const percent =
     typeof remainingPercent === "number" && Number.isFinite(remainingPercent)
       ? remainingPercent
@@ -183,6 +181,18 @@ export function estimateCodexWindowFullCostUsd(
   }
   const estimate = cost / (consumedPercent / 100);
   return Number.isFinite(estimate) ? estimate : null;
+}
+
+export function codexWindowSampleDetail(
+  stats: CodexWindowStats, remainingPercent: number | null | undefined, fullCostUsd: number | null,
+  t: (key: string) => string,
+): string {
+  if (stats.sampleAt == null || stats.sampleCostUsd == null || remainingPercent == null || fullCostUsd == null) {
+    return t("codex.quota.windowAwaitSample");
+  }
+  const used = Number((100 - remainingPercent).toFixed(3));
+  const calculation = formatCodexWindowCostUsd(stats.sampleCostUsd) + " ÷ " + used + "% ≈ " + formatCodexWindowCostUsd(fullCostUsd);
+  return [t("codex.quota.windowSample"), new Date(stats.sampleAt).toLocaleString(), calculation].join(" · ");
 }
 
 export function hasVisibleCodexWindowStats(

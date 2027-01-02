@@ -268,6 +268,8 @@ export function isCodexWebSessionAccount(account?: CodexAccount | null): boolean
 
 /** Codex 配额数据 */
 export interface CodexQuota {
+  hourly_sampled_at_ms?: number | null;
+  weekly_sampled_at_ms?: number | null;
   /** 5小时配额百分比 (0-100) */
   hourly_percentage: number;
   /** 5小时配额重置时间 (Unix timestamp) */

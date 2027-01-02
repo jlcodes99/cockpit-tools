@@ -4910,6 +4910,8 @@
       "resetCreditGrantedAt": "發放",
       "resetCreditExpiresAt": "到期",
       "windowAccountCostHint": "依模型 API 單價估算用量價值。訂閱剩餘額度以帳號回傳的百分比為準。",
+      "windowSample": "額度取樣",
+      "windowAwaitSample": "等待有效的額度取樣",
       "windowEstimatedFullCostHint": "依已用額度比例估算的視窗滿額用量價值",
       "windowUserCostHint": "使用者計費",
       "windowWeeks": "{{count}} 週配額",

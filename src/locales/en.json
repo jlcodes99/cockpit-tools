@@ -5732,6 +5732,8 @@
       "resetCreditGrantedAt": "Granted",
       "resetCreditExpiresAt": "Expires",
       "windowAccountCostHint": "Usage value estimated from model API prices. Remaining subscription quota follows the account-reported percentage.",
+      "windowSample": "Quota sample",
+      "windowAwaitSample": "Waiting for a usable quota sample",
       "windowEstimatedFullCostHint": "Estimated full-window usage value, extrapolated from the quota used so far",
       "windowUserCostHint": "User billed",
       "windowWeeks": "{{count}}-week quota",

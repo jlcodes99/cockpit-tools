@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Gewährt",
       "resetCreditExpiresAt": "Läuft ab",
       "windowAccountCostHint": "Geschätzter Nutzungswert anhand der Modell-API-Preise. Das verbleibende Abokontingent entspricht dem vom Konto gemeldeten Prozentsatz.",
+      "windowSample": "Kontingentmessung",
+      "windowAwaitSample": "Warten auf eine gültige Kontingentmessung",
       "windowEstimatedFullCostHint": "Geschätzter Nutzungswert des ganzen Zeitraums, hochgerechnet aus dem bisherigen Verbrauch",
       "windowUserCostHint": "Nutzerkosten",
       "windowWeeks": "{{count}}-Wochen-Kontingent",

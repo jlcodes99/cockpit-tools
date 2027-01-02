@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Concessa",
       "resetCreditExpiresAt": "Scade",
       "windowAccountCostHint": "Valore di utilizzo stimato secondo i prezzi API del modello. La quota residua dell’abbonamento segue la percentuale indicata dall’account.",
+      "windowSample": "Rilevazione quota",
+      "windowAwaitSample": "In attesa di una rilevazione valida della quota",
       "windowEstimatedFullCostHint": "Valore stimato per l’intera quota, estrapolato dalla parte già utilizzata",
       "windowUserCostHint": "Addebito utente",
       "windowWeeks": "Quota {{count}} sett.",

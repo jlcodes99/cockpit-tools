@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Verildi",
       "resetCreditExpiresAt": "Biter",
       "windowAccountCostHint": "Modelin API fiyatlarına göre tahmini kullanım değeri. Kalan abonelik kotası, hesabın bildirdiği yüzdeye göre gösterilir.",
+      "windowSample": "Kota ölçümü",
+      "windowAwaitSample": "Geçerli bir kota ölçümü bekleniyor",
       "windowEstimatedFullCostHint": "Şu ana kadar kullanılan kota oranından hesaplanan tam aralık kullanım değeri tahmini",
       "windowUserCostHint": "Kullanıcı ücreti",
       "windowWeeks": "{{count}} haftalık kota",

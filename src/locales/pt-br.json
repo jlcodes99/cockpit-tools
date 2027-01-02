@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Concedida",
       "resetCreditExpiresAt": "Expira",
       "windowAccountCostHint": "Valor de uso estimado pelos preços da API do modelo. A cota restante da assinatura segue o percentual informado pela conta.",
+      "windowSample": "Amostra da cota",
+      "windowAwaitSample": "Aguardando uma amostra válida da cota",
       "windowEstimatedFullCostHint": "Valor estimado para a cota inteira, extrapolado a partir da parcela já usada",
       "windowUserCostHint": "Cobrança do usuário",
       "windowWeeks": "Cota {{count}} sem.",

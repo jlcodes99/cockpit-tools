@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Przyznano",
       "resetCreditExpiresAt": "Wygasa",
       "windowAccountCostHint": "Wartość użycia oszacowana według cen API modelu. Pozostały limit subskrypcji wynika z wartości procentowej zwróconej przez konto.",
+      "windowSample": "Pomiar limitu",
+      "windowAwaitSample": "Oczekiwanie na prawidłowy pomiar limitu",
       "windowEstimatedFullCostHint": "Szacunkowa wartość całego limitu, obliczona na podstawie wykorzystanej części",
       "windowUserCostHint": "Opłata użytkownika",
       "windowWeeks": "Limit {{count}} tyg.",

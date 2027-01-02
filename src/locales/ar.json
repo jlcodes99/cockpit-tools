@@ -4826,6 +4826,8 @@
       "resetCreditGrantedAt": "مُنحت",
       "resetCreditExpiresAt": "تنتهي",
       "windowAccountCostHint": "قيمة استخدام مقدّرة وفق أسعار API للنموذج. تظهر حصة الاشتراك المتبقية وفق النسبة التي يعيدها الحساب.",
+      "windowSample": "عيّنة الحصة",
+      "windowAwaitSample": "في انتظار عيّنة صالحة للحصة",
       "windowEstimatedFullCostHint": "قيمة الاستخدام المقدّرة لكامل النافذة، محسوبة من نسبة الحصة المستخدمة",
       "windowUserCostHint": "فوترة المستخدم",
       "windowWeeks": "حصة {{count}} أسابيع",

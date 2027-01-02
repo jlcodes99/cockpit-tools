@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Concedido",
       "resetCreditExpiresAt": "Vence",
       "windowAccountCostHint": "Valor de uso estimado según los precios de API del modelo. La cuota restante de la suscripción sigue el porcentaje que devuelve la cuenta.",
+      "windowSample": "Muestra de cuota",
+      "windowAwaitSample": "Esperando una muestra válida de la cuota",
       "windowEstimatedFullCostHint": "Valor estimado de la cuota completa, extrapolado a partir de la parte ya utilizada",
       "windowUserCostHint": "Coste de usuario",
       "windowWeeks": "Cuota {{count}} sem.",

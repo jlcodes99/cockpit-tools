@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Выдано",
       "resetCreditExpiresAt": "Истекает",
       "windowAccountCostHint": "Стоимость использования оценена по тарифам API модели. Остаток квоты подписки отображается по проценту, полученному от аккаунта.",
+      "windowSample": "Замер квоты",
+      "windowAwaitSample": "Ожидание корректного замера квоты",
       "windowEstimatedFullCostHint": "Оценка стоимости полной квоты на основе уже использованной доли",
       "windowUserCostHint": "Счёт пользователя",
       "windowWeeks": "Квота {{count}} нед.",

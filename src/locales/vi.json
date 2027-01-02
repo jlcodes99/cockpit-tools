@@ -4778,6 +4778,8 @@
       "resetCreditGrantedAt": "Được cấp",
       "resetCreditExpiresAt": "Hết hạn",
       "windowAccountCostHint": "Giá trị sử dụng ước tính theo đơn giá API của mô hình. Hạn mức thuê bao còn lại theo tỷ lệ tài khoản trả về.",
+      "windowSample": "Mẫu hạn mức",
+      "windowAwaitSample": "Đang chờ mẫu hạn mức hợp lệ",
       "windowEstimatedFullCostHint": "Giá trị ước tính cho toàn bộ kỳ, ngoại suy từ tỷ lệ hạn mức đã dùng",
       "windowUserCostHint": "Phí người dùng",
       "windowWeeks": "Hạn mức {{count}} tuần",
