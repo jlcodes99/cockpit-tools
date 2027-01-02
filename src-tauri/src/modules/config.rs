@@ -3094,6 +3094,7 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
             super::automation_protocol::CODEX_ACCOUNT_ORGANIZATION_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_PIN_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_IMPORT_FEATURE.into(),
+            super::automation_protocol::CODEX_ACCOUNT_PROXY_FEATURE.into(),
         ],
     };
 

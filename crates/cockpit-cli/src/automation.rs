@@ -2,8 +2,9 @@ use anyhow::{anyhow, Context};
 use clap::{Subcommand, ValueEnum};
 use cockpit_core::modules::{
     automation_protocol::{
-        AccountPlatform, CodexAccountImport, Operation, Outcome, PelicanProviderTarget, Reply, Request,
-        CODEBUDDY_CN_CLI_TARGET, CODEX_ACCOUNT_PIN_FEATURE, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
+        AccountPlatform, CodexAccountImport, CodexAccountProxyUpdate, Operation, Outcome,
+        PelicanProviderTarget, Reply, Request, CODEBUDDY_CN_CLI_TARGET, CODEX_ACCOUNT_PIN_FEATURE,
+        REQUEST_TYPE, RESPONSE_TYPE, VERSION,
     },
     config, i18n,
 };
@@ -62,6 +63,32 @@ pub enum AccountCommand {
         /// Bind a proxy without testing connectivity
         #[arg(long, value_name = "URL")]
         proxy: Option<String>,
+        /// Require this ISO-3166 alpha-2 exit country code before launch (e.g. TW, US, JP)
+        #[arg(long, value_name = "ISO_CODE")]
+        country: Option<String>,
+    },
+    /// Update saved Codex account egress proxy and pre-launch exit country check without network probes
+    #[command(group(
+        clap::ArgGroup::new("proxy_update")
+            .required(true)
+            .multiple(true)
+            .args(["url", "clear", "country", "clear_country"])
+    ))]
+    Proxy {
+        #[arg(required = true, value_name = "ACCOUNT_ID")]
+        account_ids: Vec<String>,
+        /// Bind or replace the account egress proxy URL without testing connectivity
+        #[arg(long, value_name = "URL", conflicts_with = "clear")]
+        url: Option<String>,
+        /// Clear the account's dedicated egress proxy binding
+        #[arg(long, conflicts_with = "url")]
+        clear: bool,
+        /// Require this ISO-3166 alpha-2 exit country code before launch (e.g. TW, US, JP)
+        #[arg(long, value_name = "ISO_CODE", conflicts_with = "clear_country")]
+        country: Option<String>,
+        /// Disable and clear the pre-launch exit country check
+        #[arg(long = "clear-country", conflicts_with = "country")]
+        clear_country: bool,
     },
     /// Add or remove tags on saved Codex accounts
     Tags {
@@ -603,6 +630,7 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
             group,
             tags,
             proxy,
+            country,
         } => {
             for (index, file) in file_paths.iter_mut().enumerate() {
                 let invalid = || {
@@ -627,6 +655,55 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
                 group,
                 tags,
                 proxy,
+                country,
+            })
+        }
+        AccountCommand::Proxy {
+            account_ids,
+            url,
+            clear,
+            country,
+            clear_country,
+        } => {
+            if url.is_some() && clear {
+                return Err(RequestError::new(
+                    "invalid_proxy",
+                    anyhow!("--url and --clear cannot be used together"),
+                ));
+            }
+            if country.is_some() && clear_country {
+                return Err(RequestError::new(
+                    "invalid_country",
+                    anyhow!("--country and --clear-country cannot be used together"),
+                ));
+            }
+            if url.is_none() && !clear && country.is_none() && !clear_country {
+                return Err(RequestError::new(
+                    "invalid_request",
+                    anyhow!("at least one of --url, --clear, --country, or --clear-country is required"),
+                ));
+            }
+            if url.as_deref().is_some_and(|value| value.trim().is_empty()) {
+                return Err(RequestError::new(
+                    "invalid_proxy",
+                    anyhow!("--url must not be empty"),
+                ));
+            }
+            if country
+                .as_deref()
+                .is_some_and(|value| value.trim().is_empty())
+            {
+                return Err(RequestError::new(
+                    "invalid_country",
+                    anyhow!("--country must not be empty"),
+                ));
+            }
+            Operation::CodexAccountProxyUpdate(CodexAccountProxyUpdate {
+                account_ids,
+                proxy_url: url,
+                clear_proxy: clear,
+                expected_country: country,
+                clear_country,
             })
         }
         AccountCommand::Tags {
@@ -935,6 +1012,8 @@ mod import_tests {
             "b",
             "--proxy",
             "https://proxy.invalid",
+            "--country",
+            "TW",
             "--json",
         ])
         .unwrap();
@@ -947,6 +1026,7 @@ mod import_tests {
                     group,
                     tags,
                     proxy,
+                    country,
                 },
         }) = cli.command
         else {
@@ -957,5 +1037,144 @@ mod import_tests {
         assert_eq!(group.as_deref(), Some("team"));
         assert_eq!(tags, ["a", "b"]);
         assert_eq!(proxy.as_deref(), Some("https://proxy.invalid"));
+        assert_eq!(country.as_deref(), Some("TW"));
+    }
+
+    #[test]
+    fn parses_codex_proxy_options_and_enforces_mutual_exclusion() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["cockpit-cli", "account", "proxy"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        // Missing account IDs or missing all mutation options must fail.
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["acc-1"]).is_err());
+        assert!(parse(&["--url", "http://proxy.invalid:8080"]).is_err());
+        // Mutually exclusive flag pairs must fail.
+        assert!(parse(&["acc-1", "--url", "http://proxy.invalid:8080", "--clear"]).is_err());
+        assert!(parse(&["acc-1", "--country", "TW", "--clear-country"]).is_err());
+
+        let set_both = parse(&[
+            "acc-1",
+            "acc-2",
+            "--url",
+            "socks5://user:pass@proxy.invalid:1080",
+            "--country",
+            "jp",
+            "--json",
+        ])
+        .unwrap();
+        assert!(set_both.json);
+        let Some(Commands::Account {
+            command:
+                AccountCommand::Proxy {
+                    account_ids,
+                    url,
+                    clear,
+                    country,
+                    clear_country,
+                },
+        }) = set_both.command
+        else {
+            panic!("expected account proxy")
+        };
+        assert_eq!(account_ids, ["acc-1", "acc-2"]);
+        assert_eq!(url.as_deref(), Some("socks5://user:pass@proxy.invalid:1080"));
+        assert!(!clear);
+        assert_eq!(country.as_deref(), Some("jp"));
+        assert!(!clear_country);
+
+        let clear_both = parse(&["acc-1", "--clear", "--clear-country"]).unwrap();
+        assert!(matches!(
+            clear_both.command,
+            Some(Commands::Account {
+                command: AccountCommand::Proxy {
+                    url: None,
+                    clear: true,
+                    country: None,
+                    clear_country: true,
+                    ..
+                }
+            })
+        ));
+
+        let country_only = parse(&["acc-1", "--country", "US"]).unwrap();
+        assert!(matches!(
+            country_only.command,
+            Some(Commands::Account {
+                command: AccountCommand::Proxy {
+                    url: None,
+                    clear: false,
+                    country: Some(ref code),
+                    clear_country: false,
+                    ..
+                }
+            }) if code == "US"
+        ));
+    }
+
+    #[tokio::test]
+    async fn account_proxy_fails_closed_on_legacy_host_without_proxy_feature() {
+        let legacy_host = ServerStatus {
+            ws_port: 1,
+            auth_token: "test-token".into(),
+            automation_version: VERSION,
+            automation_switch_targets: Vec::new(),
+            automation_query_targets: Vec::new(),
+            automation_features: vec!["codex_account_import_v1".into()],
+        };
+        let error = request(
+            legacy_host.clone(),
+            Operation::CodexAccountProxyUpdate(CodexAccountProxyUpdate {
+                account_ids: vec!["acc-1".into()],
+                proxy_url: Some("http://proxy.invalid:8080".into()),
+                clear_proxy: false,
+                expected_country: None,
+                clear_country: false,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, "unsupported_host_feature");
+
+        let import_country_error = request(
+            legacy_host,
+            Operation::CodexAccountImport(CodexAccountImport {
+                file_paths: vec!["one.json".into()],
+                no_check: true,
+                group: None,
+                tags: Vec::new(),
+                proxy: None,
+                country: Some("TW".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(import_country_error.code, "unsupported_host_feature");
+
+        let empty_url = call_account(AccountCommand::Proxy {
+            account_ids: vec!["acc-1".into()],
+            url: Some("   ".into()),
+            clear: false,
+            country: None,
+            clear_country: false,
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(empty_url.code, "invalid_proxy");
+
+        let empty_country = call_account(AccountCommand::Proxy {
+            account_ids: vec!["acc-1".into()],
+            url: None,
+            clear: false,
+            country: Some("  ".into()),
+            clear_country: false,
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(empty_country.code, "invalid_country");
     }
 }

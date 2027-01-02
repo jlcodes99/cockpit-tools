@@ -58,6 +58,7 @@ pub const PELICAN_FINGERPRINT_FEATURE: &str = "pelican_fingerprint_v1";
 pub const CODEX_ACCOUNT_ORGANIZATION_FEATURE: &str = "codex_account_organization_v1";
 pub const CODEX_ACCOUNT_PIN_FEATURE: &str = "codex_account_pin_v1";
 pub const CODEX_ACCOUNT_IMPORT_FEATURE: &str = "codex_account_import_v1";
+pub const CODEX_ACCOUNT_PROXY_FEATURE: &str = "codex_account_proxy_v1";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -68,6 +69,8 @@ pub struct CodexAccountImport {
     #[serde(default)]
     pub tags: Vec<String>,
     pub proxy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
 }
 
 impl std::fmt::Debug for CodexAccountImport {
@@ -75,6 +78,33 @@ impl std::fmt::Debug for CodexAccountImport {
         f.debug_struct("CodexAccountImport")
             .field("files", &self.file_paths.len())
             .field("proxy_configured", &self.proxy.is_some())
+            .field("country", &self.country)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CodexAccountProxyUpdate {
+    pub account_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_url: Option<String>,
+    #[serde(default)]
+    pub clear_proxy: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_country: Option<String>,
+    #[serde(default)]
+    pub clear_country: bool,
+}
+
+impl std::fmt::Debug for CodexAccountProxyUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodexAccountProxyUpdate")
+            .field("accounts", &self.account_ids.len())
+            .field("proxy_configured", &self.proxy_url.is_some())
+            .field("clear_proxy", &self.clear_proxy)
+            .field("expected_country", &self.expected_country)
+            .field("clear_country", &self.clear_country)
             .finish_non_exhaustive()
     }
 }
@@ -183,6 +213,7 @@ pub enum Operation {
         batch_id: String,
     },
     CodexAccountImport(CodexAccountImport),
+    CodexAccountProxyUpdate(CodexAccountProxyUpdate),
     CodexAccountTagsUpdate {
         account_ids: Vec<String>,
         add: Vec<String>,
@@ -234,7 +265,12 @@ impl Operation {
             Self::CodexPelicanFingerprintStart { .. } | Self::CodexPelicanProviderTargets => {
                 Some(PELICAN_FINGERPRINT_FEATURE)
             }
-            Self::CodexAccountImport(_) => Some(CODEX_ACCOUNT_IMPORT_FEATURE),
+            Self::CodexAccountImport(request) => Some(if request.country.is_some() {
+                CODEX_ACCOUNT_PROXY_FEATURE
+            } else {
+                CODEX_ACCOUNT_IMPORT_FEATURE
+            }),
+            Self::CodexAccountProxyUpdate(_) => Some(CODEX_ACCOUNT_PROXY_FEATURE),
             Self::CodexAccountTagsUpdate { .. }
             | Self::CodexAccountGroupsList
             | Self::CodexAccountGroupAdd { .. }
@@ -327,8 +363,57 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&command).unwrap(), request);
         assert!(!format!("{command:?}").contains("proxy.invalid"));
+        let mut with_country = request.clone();
+        with_country["country"] = json!("TW");
+        let country_command: Operation = serde_json::from_value(with_country.clone()).unwrap();
+        assert_eq!(
+            country_command.required_feature(),
+            Some(CODEX_ACCOUNT_PROXY_FEATURE)
+        );
+        assert_eq!(serde_json::to_value(&country_command).unwrap(), with_country);
+        assert!(!format!("{country_command:?}").contains("proxy.invalid"));
         let mut invalid = request;
         invalid["platform"] = json!("cursor");
+        assert!(serde_json::from_value::<Operation>(invalid).is_err());
+    }
+
+    #[test]
+    fn codex_account_proxy_update_round_trips_denies_unknown_fields_and_hides_credentials() {
+        let secret = "https://secret-user:super-secret-pass@proxy.invalid:8443";
+        let request = json!({
+            "operation": "codex_account_proxy_update",
+            "accountIds": ["acc-1", "acc-2"],
+            "proxyUrl": secret,
+            "clearProxy": false,
+            "expectedCountry": "TW",
+            "clearCountry": false
+        });
+        let command: Operation = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(
+            command.required_feature(),
+            Some(CODEX_ACCOUNT_PROXY_FEATURE)
+        );
+        assert_eq!(serde_json::to_value(&command).unwrap(), request);
+        let debug_text = format!("{command:?}");
+        assert!(!debug_text.contains("secret-user"));
+        assert!(!debug_text.contains("super-secret-pass"));
+        assert!(!debug_text.contains("proxy.invalid"));
+        assert!(debug_text.contains("proxy_configured: true"));
+
+        let clear_only = json!({
+            "operation": "codex_account_proxy_update",
+            "accountIds": ["acc-1"],
+            "clearProxy": true,
+            "clearCountry": true
+        });
+        let clear_command: Operation = serde_json::from_value(clear_only).unwrap();
+        assert_eq!(
+            clear_command.required_feature(),
+            Some(CODEX_ACCOUNT_PROXY_FEATURE)
+        );
+
+        let mut invalid = request;
+        invalid["unexpectedField"] = json!(true);
         assert!(serde_json::from_value::<Operation>(invalid).is_err());
     }
 
