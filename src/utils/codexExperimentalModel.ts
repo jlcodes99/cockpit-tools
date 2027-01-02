@@ -47,6 +47,27 @@ export function getCodexExperimentalModelErrorMessage(
   error: unknown,
 ): string | null {
   const message = String(error);
+  const invalidDefault = 'EXPERIMENTAL_MODEL_CATALOG_DEFAULT_REASONING_INVALID';
+  const marker = message.indexOf(invalidDefault);
+  if (marker !== -1) {
+    const payload = message.slice(marker + invalidDefault.length).trim();
+    if (payload.startsWith('{')) {
+      let detail: { model?: unknown; selected?: unknown; supported?: unknown } | undefined;
+      try {
+        detail = JSON.parse(payload);
+      } catch {
+        // Older hosts can return the error code without machine-readable details.
+      }
+      if (typeof detail?.model === 'string' && typeof detail.selected === 'string'
+          && Array.isArray(detail.supported) && detail.supported.length
+          && detail.supported.every(level => typeof level === 'string')) {
+        return t('codex.experimentalModels.unsupportedModelDefault', {
+          model: detail.model, selected: detail.selected, levels: detail.supported.join(', '),
+        });
+      }
+    }
+    return t('codex.experimentalModels.defaultReasoningInvalid');
+  }
   if (message.includes('EXPERIMENTAL_MODEL_CATALOG_MODELS_REQUIRED')) {
     return t(
       'codex.experimentalModelCatalog.models.validation.required',

@@ -71,14 +71,6 @@ pub(crate) fn resolve_account_file_path(account_id: &str) -> Result<PathBuf, Str
     Ok(get_accounts_dir()?.join(format!("{}.json", normalized)))
 }
 
-pub(crate) fn with_locked_account<T>(
-    account_id: &str,
-    action: impl FnOnce(Option<WorkbuddyAccount>) -> Result<T, String>,
-) -> Result<T, String> {
-    let path = resolve_account_file_path(account_id)?;
-    crate::modules::atomic_write::with_path_write_lock(&path, || action(load_account(account_id)))
-}
-
 pub fn load_account(account_id: &str) -> Option<WorkbuddyAccount> {
     let account_path = resolve_account_file_path(account_id).ok()?;
     if !account_path.exists() {
@@ -115,16 +107,7 @@ fn load_account_for_list(account_id: &str) -> Option<WorkbuddyAccount> {
     let root = get_data_dir().ok()?;
     let id = normalize_account_id(account_id).ok()?;
     let path = root.join(ACCOUNTS_DIR).join(format!("{id}.json"));
-    crate::modules::secure_account_storage::read_for_account_list_observing(
-        &root,
-        &path,
-        &id,
-        |account: &WorkbuddyAccount, metadata| {
-            if account.id == id {
-                crate::modules::codex_local_access::observe_workbuddy_desktop(account, metadata);
-            }
-        },
-    )
+    crate::modules::secure_account_storage::read_for_account_list(&root, &path, &id)
 }
 
 fn save_account_file(account: &WorkbuddyAccount) -> Result<(), String> {
@@ -135,11 +118,6 @@ fn save_account_file(account: &WorkbuddyAccount) -> Result<(), String> {
         account,
     )
     .map_err(|e| format!("保存账号失败:{}", e))?;
-    if cfg!(feature = "workbuddy-cli-preview") {
-        if let Ok(metadata) = fs::metadata(&path) {
-            crate::modules::codex_local_access::observe_workbuddy_desktop(account, &metadata);
-        }
-    }
     Ok(())
 }
 
@@ -167,11 +145,8 @@ fn load_account_index_checked() -> Result<WorkbuddyAccountIndex, String> {
 
 pub(crate) struct CliPersonalSummary {
     pub subject: String,
+    pub email: String,
     pub plan_type: Option<String>,
-}
-
-pub(crate) fn cli_personal_subject(id: &str) -> Option<String> {
-    Some(cli_personal_summary(id)?.subject)
 }
 
 pub(crate) fn cli_personal_summary(id: &str) -> Option<CliPersonalSummary> {
@@ -180,7 +155,7 @@ pub(crate) fn cli_personal_summary(id: &str) -> Option<CliPersonalSummary> {
 
 /// Null UID/email selectors restrict the typed provider lookup to summary_by_id.
 /// Never trigger repair from account details on the CLI path.
-fn cli_personal_summary_in(
+pub(crate) fn cli_personal_summary_in(
     store: &crate::modules::antigravity_account_index_store::IndexStore<WorkbuddyAccountIndex>,
     id: &str,
 ) -> Option<CliPersonalSummary> {
@@ -201,6 +176,7 @@ fn cli_personal_summary_in(
     }
     Some(CliPersonalSummary {
         subject: identity.subject.filter(|uid| !uid.trim().is_empty())?,
+        email: row.email,
         plan_type: row.plan_type,
     })
 }
@@ -647,7 +623,6 @@ pub(crate) fn upsert_account_with_target(
     account.last_used = now;
 
     save_indexed_account(&mut index, &account)?;
-    crate::modules::t3code_provider_bindings::schedule_workbuddy_sync();
 
     logger::log_info(&format!(
         "WorkBuddy 账号已保存:id={}, email={}",
@@ -854,6 +829,22 @@ mod quota_refresh_tests {
         assert!(!apply_refresh_result(&mut account, payload, None));
         assert_eq!(account.quota_query_last_error, None);
         assert!(account.usage_updated_at.is_some_and(|time| time > 1));
+    }
+
+    #[test]
+    fn automatic_refresh_skips_only_confirmed_revocations_until_relogin() {
+        let (mut account, payload) = fixture();
+        account.quota_query_last_error = Some("profile 401".into());
+        assert!(should_refresh(&account, true, |_| panic!("not revoked")));
+        account.quota_query_last_error = Some(workbuddy_oauth::REAUTH_REQUIRED.into());
+        assert!(!should_refresh(&account, true, |_| Some(account.clone())));
+        assert!(should_refresh(&account, false, |_| panic!("manual")));
+        let mut restored = account.clone();
+        restored.access_token = "new-login".into();
+        restored.quota_query_last_error = None;
+        assert!(should_refresh(&account, true, |_| Some(restored.clone())));
+        assert_eq!(account.quota_raw, payload.quota_raw);
+        assert_eq!(account.usage_updated_at, Some(1));
     }
 
     #[test]
@@ -1186,18 +1177,31 @@ mod switch_source_tests {
 
 pub(super) mod renewal;
 
-async fn refresh_account_token_once(account_id: &str, maintenance: bool) -> Result<WorkbuddyAccount, String> {
+#[derive(Clone, Copy, PartialEq)]
+enum RefreshSource {
+    Manual,
+    Automatic,
+    Maintenance,
+}
+
+fn requires_login(account: &WorkbuddyAccount) -> bool {
+    account.quota_query_last_error.as_deref() == Some(workbuddy_oauth::REAUTH_REQUIRED)
+}
+
+async fn refresh_account_token_once(account_id: &str, source: RefreshSource) -> Result<WorkbuddyAccount, String> {
     crate::modules::platform_account_proxy::with_route("workbuddy", account_id, async {
         let id = account_id.to_owned();
         let mut original = tokio::task::spawn_blocking(move || renewal::current_for_acp(&id))
             .await.map_err(|e| e.to_string())?.ok_or("账号不存在")?;
-        let (payload, quota_error) = if original.quota_query_last_error.as_deref()
-            == Some(workbuddy_oauth::REAUTH_REQUIRED)
-        {
+        let (payload, quota_error) = if requires_login(&original) {
+            // A queued refresh may have been revoked since its timer fired.
+            if source != RefreshSource::Manual {
+                return Err(workbuddy_oauth::REAUTH_REQUIRED.into());
+            }
             // A manual check may recover a restored session. Never reuse a revoked refresh token.
             workbuddy_oauth::query_quota(&original).await?
         } else {
-            let scheduled = maintenance && renewal::due(&original, chrono::Utc::now().timestamp_millis());
+            let scheduled = source == RefreshSource::Maintenance && renewal::due(&original, chrono::Utc::now().timestamp_millis());
             renewal::query_with_renewal(
                 &mut original,
                 scheduled,
@@ -1241,50 +1245,60 @@ fn save_quota_result(
     Ok(account)
 }
 
-pub async fn refresh_account_token(account_id: &str) -> Result<WorkbuddyAccount, String> {
+async fn refresh_from(account_id: &str, source: RefreshSource) -> Result<WorkbuddyAccount, String> {
     let id = normalize_account_id(account_id)?;
-    renewal::single_flight(account_id.trim(), async move { refresh_account_token_once(&id, false).await }).await
+    renewal::single_flight(account_id.trim(), async move { refresh_account_token_once(&id, source).await }).await
+}
+
+pub async fn refresh_account_token(account_id: &str) -> Result<WorkbuddyAccount, String> {
+    refresh_from(account_id, RefreshSource::Manual).await
 }
 
 pub(crate) async fn maintain_session(account_id: &str) -> Result<WorkbuddyAccount, String> {
-    let id = normalize_account_id(account_id)?;
-    renewal::single_flight(account_id.trim(), async move { refresh_account_token_once(&id, true).await }).await
+    refresh_from(account_id, RefreshSource::Maintenance).await
 }
 
-pub async fn refresh_all_tokens() -> Result<Vec<(String, Result<WorkbuddyAccount, String>)>, String>
-{
-    use futures::future::join_all;
-    use std::sync::Arc;
-    use tokio::sync::Semaphore;
+// A restored desktop session may clear the previous login's revoked marker.
+// Do not let an automatic skip share a flight with a user's explicit check.
+fn should_refresh(
+    account: &WorkbuddyAccount,
+    automatic: bool,
+    reconcile: impl FnOnce(&str) -> Option<WorkbuddyAccount>,
+) -> bool {
+    !automatic || !requires_login(account)
+        || reconcile(&account.id).is_some_and(|a| a.id == account.id && !requires_login(&a))
+}
 
+pub async fn refresh_all_tokens(
+    automatic: bool,
+    account_id: Option<String>,
+) -> Result<Vec<(String, Result<WorkbuddyAccount, String>)>, String> {
+    use futures::StreamExt;
     const MAX_CONCURRENT: usize = 5;
-    let accounts = tokio::task::spawn_blocking(list_accounts_checked)
-        .await.map_err(|e| e.to_string())??;
-    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT));
-    let tasks: Vec<_> = accounts
-        .into_iter()
-        .map(|account| {
-            let id = account.id;
-            let semaphore = semaphore.clone();
-            async move {
-                let _permit = semaphore
-                    .acquire_owned()
-                    .await
-                    .map_err(|e| format!("获取并发许可失败:{}", e))?;
-                let result = refresh_account_token(&id).await;
-                Ok::<(String, Result<WorkbuddyAccount, String>), String>((id, result))
-            }
-        })
-        .collect();
-
-    let mut results = Vec::with_capacity(tasks.len());
-    for task in join_all(tasks).await {
-        match task {
-            Ok(item) => results.push(item),
-            Err(err) => return Err(err),
+    let source = if automatic { RefreshSource::Automatic } else { RefreshSource::Manual };
+    let ids = tokio::task::spawn_blocking(move || {
+        let accounts = match account_id {
+            Some(id) => vec![load_account(&id).filter(|a| a.id == id).ok_or("账号不存在")?],
+            None => list_accounts_checked()?,
+        };
+        let total = accounts.len();
+        let ids: Vec<_> = accounts.into_iter()
+            .filter(|a| should_refresh(a, automatic, renewal::current_for_acp))
+            .map(|a| a.id)
+            .collect();
+        if total != ids.len() {
+            logger::log_info(&format!("[WorkBuddy] automatic skipped_reauth={}", total - ids.len()));
         }
-    }
-    Ok(results)
+        Ok::<_, String>(ids)
+    }).await.map_err(|error| error.to_string())??;
+    Ok(futures::stream::iter(ids)
+        .map(|id| async move {
+            let result = refresh_from(&id, source).await;
+            (id, result)
+        })
+        .buffered(MAX_CONCURRENT)
+        .collect()
+        .await)
 }
 
 pub fn remove_account(account_id: &str) -> Result<(), String> {
@@ -1338,7 +1352,6 @@ pub async fn import_from_json(
         import_payload_saver(),
     )
     .await;
-    crate::modules::t3code_provider_bindings::schedule_workbuddy_sync();
     result
 }
 

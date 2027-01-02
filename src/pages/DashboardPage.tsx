@@ -29,6 +29,10 @@ import { useCursorAccountStore } from '../stores/useCursorAccountStore';
 import { useGrokAccountStore } from '../stores/useGrokAccountStore';
 import { useClaudeAccountStore } from '../stores/useClaudeAccountStore';
 import { useCodebuddyAccountStore } from '../stores/useCodebuddyAccountStore';
+import { useCodebuddyCliLoginStore, type CodebuddyCliLogin } from '../stores/useCodebuddyCliLoginStore';
+import { CodebuddyCliLauncher } from '../components/codebuddy/CodebuddyCliLauncher';
+import { useCodebuddyCliAccounts } from '../hooks/useCodebuddyCliAccounts';
+import { presentCodebuddyCli } from '../presentation/codebuddyCli';
 import { useCodebuddyCnAccountStore } from '../stores/useCodebuddyCnAccountStore';
 import { useQoderAccountStore } from '../stores/useQoderAccountStore';
 import { useQoderCnAccountStore } from '../stores/useQoderCnAccountStore';
@@ -187,6 +191,7 @@ import {
 } from './dashboardAccountHelpers';
 
 interface DashboardPageProps {
+  onOpenT3: (id: string) => void;
   onNavigate: (page: Page) => void;
   onOpenPlatformLayout: () => void;
   onEasterEggTriggerClick: () => void;
@@ -211,6 +216,11 @@ const fetchCursorAccounts = storeAccountRead(useCursorAccountStore);
 const fetchGrokAccounts = storeAccountRead(useGrokAccountStore);
 const fetchCodebuddyAccounts = storeAccountRead(useCodebuddyAccountStore);
 const fetchCodebuddyCnAccounts = storeAccountRead(useCodebuddyCnAccountStore);
+const fetchCodebuddyCliAccounts = async () => {
+  await useCodebuddyCliLoginStore.getState().load();
+  const { readError } = useCodebuddyCliLoginStore.getState();
+  if (readError) throw new Error(readError);
+};
 const fetchQoderAccounts = storeAccountRead(useQoderAccountStore);
 const fetchQoderCnAccounts = storeAccountRead(useQoderCnAccountStore);
 const fetchZcodeAccounts = storeAccountRead(useZcodeAccountStore);
@@ -232,6 +242,7 @@ const dashboardReads: Array<[PlatformId, AccountRead]> = [
   ['grok', fetchGrokAccounts],
   ['codebuddy', fetchCodebuddyAccounts],
   ['codebuddy_cn', fetchCodebuddyCnAccounts],
+  ['codebuddy_cli', fetchCodebuddyCliAccounts],
   ['qoder', fetchQoderAccounts],
   ['qoder_cn', fetchQoderCnAccounts],
   ['zcode', fetchZcodeAccounts],
@@ -251,6 +262,7 @@ const workspaceReads: typeof dashboardReads = isPlatformAvailable('gemini_deskto
   ? [...dashboardReads, ['gemini_desktop', fetchGeminiAccounts]] : dashboardReads;
 
 export function DashboardPage({
+  onOpenT3,
   onNavigate,
   onOpenPlatformLayout,
   onEasterEggTriggerClick: _onEasterEggTriggerClick,
@@ -517,6 +529,10 @@ export function DashboardPage({
     switchAccount: switchCodebuddyCnAccount,
   } = useCodebuddyCnAccountStore();
 
+  const { accounts: cliAccounts, refreshCredits } = useCodebuddyCliAccounts();
+  const [launchCliId, setLaunchCliId] = React.useState<string>();
+  const launchCli = cliAccounts.find(account => account.id === launchCliId);
+
   const {
     accounts: qoderAccounts,
     currentAccountId: qoderCurrentId,
@@ -686,6 +702,7 @@ export function DashboardPage({
         cursorAccounts.length +        grokAccounts.length +
         codebuddyAccounts.length +
         codebuddyCnAccounts.length +
+        cliAccounts.length +
         qoderAccounts.length +
         qoderCnAccounts.length +
         zcodeAccounts.length +
@@ -704,6 +721,7 @@ export function DashboardPage({
       cursor: cursorAccounts.length,      grok: grokAccounts.length,
       codebuddy: codebuddyAccounts.length,
       codebuddy_cn: codebuddyCnAccounts.length,
+      codebuddy_cli: cliAccounts.length,
       qoder: qoderAccounts.length,
       qoder_cn: qoderCnAccounts.length,
       zcode: zcodeAccounts.length,
@@ -715,7 +733,7 @@ export function DashboardPage({
       workbuddy: workbuddyAccounts.length,
       minimaxcode: minimaxCodeAccounts.length,
     };
-  }, [geminiAccountCount, agAccounts, codexAccounts, claudeAccounts, zedAccounts, githubCopilotAccounts, windsurfAccounts, kiroAccounts, cursorAccounts, grokAccounts, codebuddyAccounts, codebuddyCnAccounts, qoderAccounts, qoderCnAccounts, zcodeAccounts, t3codeAccounts, traeAccounts, traeAccountsByPlatform, workbuddyAccounts, workbuddyAiAccounts, minimaxCodeAccounts]);
+  }, [geminiAccountCount, cliAccounts.length, agAccounts, codexAccounts, claudeAccounts, zedAccounts, githubCopilotAccounts, windsurfAccounts, kiroAccounts, cursorAccounts, grokAccounts, codebuddyAccounts, codebuddyCnAccounts, qoderAccounts, qoderCnAccounts, zcodeAccounts, t3codeAccounts, traeAccounts, traeAccountsByPlatform, workbuddyAccounts, workbuddyAiAccounts, minimaxCodeAccounts]);
 
   const dashboardAvailableTags = useMemo(() => {
     const tagSet = new Set<string>();
@@ -1507,9 +1525,9 @@ export function DashboardPage({
     if (!codexAccounts.some(account => acpSource(account))) return null;
     return {
       antigravity: new Map(agAccounts.map(row => [row.id, row])),
-      workbuddy: new Map(workbuddyAccounts.map(row => [row.id, row])),
+      workbuddy: new Map(cliAccounts.map(row => [row.id, row])),
     };
-  }, [agAccounts, codexAccounts, workbuddyAccounts]);
+  }, [agAccounts, codexAccounts, cliAccounts]);
 
   const workspaceCodexPresentation = (account: CodexAccount) => {
     const source = acpSource(account);
@@ -1528,13 +1546,15 @@ export function DashboardPage({
     if (!account) return emptyAccount(fetchCodexAccounts, fetchCodexCurrent);
     const source = acpSource(account);
     if (source && linkedSources) {
-      const refresh = source.platform === 'antigravity' ? useAccountStore.getState().refreshQuota
-        : useWorkbuddyAccountStore.getState().refreshToken;
+      const cli = source.platform === 'workbuddy' ? linkedSources.workbuddy.get(source.sourceId) : undefined;
+      const refresh = source.platform === 'antigravity' && linkedSources.antigravity.has(source.sourceId)
+        ? () => useAccountStore.getState().refreshQuota(source.sourceId)
+        : cli && !cli.needsLogin ? () => refreshCredits(cli) : undefined;
       const actions = accountActions('codex', account.id,
-        async () => useCodexPelicanStore.getState().openAccountPreview(account.id),
-        linkedSources[source.platform].has(source.sourceId) ? () => refresh(source.sourceId) : undefined);
+        async () => useCodexPelicanStore.getState().openAccountPreview(account.id), refresh);
       return renderUnifiedAccountCard({
-        presentation: workspaceCodexPresentation(account), ...actions, switchLabel: t('instances.actions.start'),
+        presentation: workspaceCodexPresentation(account), ...actions,
+        isRefreshing: actions.isRefreshing || !!cli?.credits.refreshing, switchLabel: t('instances.actions.start'),
       });
     }
     const actions = accountActions('codex', account.id, switchCodexAccount, useCodexAccountStore.getState().refreshQuota);
@@ -1696,6 +1716,18 @@ export function DashboardPage({
     });
   };
 
+  const cliPresentation = (account: CodebuddyCliLogin) =>
+    presentCodebuddyCli(account, t, i18n.resolvedLanguage || i18n.language);
+
+  const renderCliAccountContent = (account: CodebuddyCliLogin) => renderUnifiedAccountCard({
+    presentation: cliPresentation(account),
+    onSwitch: () => setLaunchCliId(account.id),
+    switchLabel: t('instances.actions.start'),
+    isSwitching: false,
+    onRefresh: account.needsLogin ? undefined : () => void refreshCredits(account),
+    isRefreshing: account.credits.refreshing,
+  });
+
   const renderCodebuddyCnAccountContent = (account: CodebuddyAccount | null) => {
     if (!account) return emptyAccount(fetchCodebuddyCnAccounts);
 
@@ -1798,6 +1830,7 @@ export function DashboardPage({
     grok: stats.grok,
     codebuddy: stats.codebuddy,
     codebuddy_cn: stats.codebuddy_cn,
+    codebuddy_cli: stats.codebuddy_cli,
     qoder: stats.qoder,
     qoder_cn: stats.qoder_cn,
     zcode: stats.zcode,
@@ -2302,6 +2335,28 @@ export function DashboardPage({
       );
     }
 
+    if (platformId === 'codebuddy_cli') {
+      return (
+        <div className="main-card windsurf-card" key={platformId}>
+          <div className="main-card-header">
+            <div className="header-title">
+              <CodebuddyIcon style={{ width: 18, height: 18 }} />
+              <h3>{getPlatformLabel(platformId, t)}</h3>
+            </div>
+            <div className="header-action-group">{hideCardButton}</div>
+          </div>
+          <div className="split-content">
+            {cliAccounts.length ? cliAccounts.slice(0, 2).map(account => (
+              <div key={account.id} className="split-half">{renderCliAccountContent(account)}</div>
+            )) : emptyAccount(fetchCodebuddyCliAccounts)}
+          </div>
+          <button className="card-footer-action" onClick={() => onNavigate('codebuddy-cli')}>
+            {t('dashboard.viewAllAccounts')}
+          </button>
+        </div>
+      );
+    }
+
     if (platformId === 'codebuddy_cn') {
       return (
         <div className="main-card windsurf-card" key={platformId}>
@@ -2777,6 +2832,10 @@ export function DashboardPage({
       current: codebuddyCurrentId, recommended: codebuddyRecommended, name: getCodebuddyAccountDisplayEmail,
       present: account => ({ ...buildCodebuddyAccountPresentation(account, t), quotaItems: buildCodebuddyCategoryQuotaItems(account) }),
     }),
+    ...accountRows('codebuddy_cli', cliAccounts, renderCliAccountContent, {
+      current: null, present: cliPresentation,
+      issue: account => account.needsLogin ? 'authorization' : account.credits.error ? 'quotaError' : undefined,
+    }),
     ...accountRows('codebuddy_cn', codebuddyCnAccounts, renderCodebuddyCnAccountContent, {
       current: codebuddyCnCurrentId, recommended: codebuddyCnRecommended, name: getCodebuddyAccountDisplayEmail,
       present: account => ({ ...buildCodebuddyAccountPresentation(account, t), quotaItems: buildCodebuddyCategoryQuotaItems(account) }),
@@ -2876,6 +2935,9 @@ export function DashboardPage({
           renderPlatform={renderPlatformCard}
           relayVisible={apiRelayDashboardEnabled}
       />
+
+      {launchCli && <CodebuddyCliLauncher key={launchCli.id} account={launchCli} mask={maskAccountText}
+        onOpenT3={onOpenT3} onClose={() => setLaunchCliId(undefined)} />}
 
       {launchAgAccount && <AntigravityLaunchDialog
         key={launchAgAccount.id}

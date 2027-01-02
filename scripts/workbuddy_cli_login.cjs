@@ -1,4 +1,4 @@
-// Local Windows preview. This launcher only opens Tencent's own interactive
+// Local preview. This launcher only opens Tencent's own interactive
 // login. No token, desktop account file, or CLI conversation is read here.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -65,7 +65,8 @@ function prepare(config, slot) {
   }
   const bin = path.dirname(process.execPath);
   env.PATH = env.SystemRoot ? [bin, path.join(env.SystemRoot, 'System32'), env.SystemRoot,
-    path.join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0')].join(path.delimiter) : bin;
+    path.join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0')].join(path.delimiter)
+    : [bin, '/usr/bin', '/bin'].join(path.delimiter);
   return { cwd, env, args: [entry, '--tools', '', '--strict-mcp-config', '--setting-sources', 'none'] };
 }
 

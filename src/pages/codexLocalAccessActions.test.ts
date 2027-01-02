@@ -138,11 +138,16 @@ test('Codex imports skip unrelated provider storage and continue API sync on pro
     formatCodexProviderImportError, t, syncImportedCodexApiKeys,
     emitAccountsChanged: async ({ reason }: { reason: string }) => notified.push(reason),
   });
+  const importProxy = { sourceId: 'source', itemId: 'node', groupId: null, selections: {} };
   const context = {
-    t, notifyImportedAccounts, fetchAccounts() {}, assignCodexAccountsToTargetGroup() {},
+    t, notifyImportedAccounts, fetchAccounts() {}, assignCodexAccountsToTargetGroup() {}, importProxy,
     codexService: {
-      importCodexFromLocal: async () => oauth,
-      importCodexFromJson: async (value: string) => {
+      importCodexFromLocal: async (_id: string, choice: unknown) => {
+        assert.equal(choice, importProxy);
+        return oauth;
+      },
+      importCodexFromJson: async (value: string, choice: unknown) => {
+        assert.equal(choice, importProxy);
         if (value === 'bad') throw new Error('invalid account');
         return [oauth, key];
       },
@@ -258,7 +263,7 @@ test('saving routing options sends the mapping draft and accepts the persisted s
       switchNoticeModeDraft: "detailed",
       sessionIdentityMappingEnabledDraft: enabled,
       sessionAffinityDraft: true, sessionAffinityTtlDraft: '3600',
-      responsesWebsocketsEnabledDraft: false, chatClientToolSearchDraft: enabled, maxRetryCredentialsDraft: '0', maxRetryIntervalDraft: '3',
+      responsesWebsocketsEnabledDraft: false, chatClientToolSearchDraft: enabled, chatSkipOldReasoningDraft: !enabled, maxRetryCredentialsDraft: '0', maxRetryIntervalDraft: '3',
       disableCoolingDraft: false, immediateSseResponseDraft: false,
       maxConcurrentImageRequestsDraft: '1', maxAccountConcurrencyDraft: '2', accountConcurrencyWaitDraft: '120',
       parseIntegerDraft: Number, routingSaving: false,
@@ -274,6 +279,7 @@ test('saving routing options sends the mapping draft and accepts the persisted s
     assert.equal(calls[0].switchNoticeMode, "detailed");
     assert.equal(calls[0].sessionIdentityMappingEnabled, enabled);
     assert.equal(calls[0].chatClientToolSearch, enabled);
+    assert.equal(calls[0].chatSkipOldReasoning, !enabled);
     assert.equal(calls[0].sessionAffinity, true);
     assert.equal(saved, next);
     assert.deepEqual(busy, [true, false]);
@@ -407,7 +413,7 @@ test('saving affinity during a partial read keeps saved members and routing, but
     setNotice() {}, setSessionAffinityTtlError() {}, setMemberSavePending() {}, onClose() {},
     selected, collection, completeLocalAccessAccounts: accounts,
     localAccessAccountById: new Map(accounts.map(account => [account.id, account])),
-    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off', chatClientToolSearch: true,
+    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off', chatClientToolSearch: true, chatSkipOldReasoning: true,
     customRoutingDraft: { b: { isBackup: true } }, customRoutingRuleByAccountId: new Map(),
     imageGenerationPolicies: {}, filterCodexLocalAccessAccountIds, resolveCodexMemberImagePolicy, t,
     onSaveAccounts: (options: { accountIds: string[] }) => save(options.accountIds, accounts, collection, options, t),
@@ -417,6 +423,7 @@ test('saving affinity during a partial read keeps saved members and routing, but
   assert.deepEqual(JSON.parse(JSON.stringify(requests[0].slice(0, 4))), [collection.accountIds, ['b'], [], false]);
   assert.equal(requests[0][8], 'off');
   assert.equal(requests[0][9], true);
+  assert.equal(requests[0][10], true);
   selected.delete('b');
   await submit();
   assert.deepEqual(requests[1][0], ['a', 'paused']);
@@ -441,7 +448,7 @@ test('both member entry points save selected Free accounts regardless of the leg
     backupAccountIds: ['antigravity-oauth:existing', 'unselected'],
     preferredAccountIds: ['antigravity-oauth:new'],
     sessionIdentityMappingEnabled: true,
-    chatClientToolSearch: true,
+    chatClientToolSearch: true, chatSkipOldReasoning: true,
     sessionAffinity: true,
     sessionAffinityTtlMs: 3600,
     imageGenerationAccountPolicies: {},
@@ -469,7 +476,7 @@ test('both member entry points save selected Free accounts regardless of the leg
   await page(
     memberIds, options.backupAccountIds, options.preferredAccountIds,
     options.imageGenerationAccountPolicies, options.officialAccountBindings,
-    options.sessionAffinity, options.sessionAffinityTtlMs, options.sessionIdentityMappingEnabled, undefined, options.chatClientToolSearch,
+    options.sessionAffinity, options.sessionAffinityTtlMs, options.sessionIdentityMappingEnabled, undefined, options.chatClientToolSearch, options.chatSkipOldReasoning,
   );
   assert.equal(requests.length, 2);
   assert.equal(requests[0], requests[1]);
@@ -722,7 +729,7 @@ test('partial ACP saves show masked account errors in the open member picker and
     setNotice() {}, setSessionAffinityTtlError() {}, setMemberSavePending: (value: boolean) => pending.push(value),
     selected: new Set(members.map(item => item.id)), collection: { accountIds: [] },
     completeLocalAccessAccounts: members, localAccessAccountById: new Map(members.map(item => [item.id, item])),
-    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off', chatClientToolSearch: true,
+    sessionAffinityTtlSeconds: '600', sessionAffinity: false, sessionIdentityMappingEnabled: true, switchNoticeMode: 'off', chatClientToolSearch: true, chatSkipOldReasoning: true,
     customRoutingDraft: {}, customRoutingRuleByAccountId: new Map(), imageGenerationPolicies: {},
     filterCodexLocalAccessAccountIds, resolveCodexMemberImagePolicy,
     getCodexServiceMemberName: (account: CodexAccount) => account.email, maskAccountText: () => 'masked',

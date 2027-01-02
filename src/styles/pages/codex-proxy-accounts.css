@@ -145,7 +145,24 @@
 .codex-proxy-account-dialog .codex-proxy-field input:disabled { opacity: .6; cursor: not-allowed; }
 .codex-proxy-account-follow-failures { padding: 0; list-style: none; }
 .codex-proxy-account-follow-failures li { display: grid; gap: 5px; padding: 10px 0; font-size: 12px; overflow-wrap: anywhere; }
-.codex-proxy-account-follow-failures span { color: var(--danger); }
+.codex-proxy-account-follow-failures .codex-proxy-follow-error { color: var(--danger); }
+.codex-proxy-account-follow-failures .codex-proxy-follow-locate {
+  justify-content: space-between;
+  min-width: 0;
+  gap: 10px;
+  color: var(--primary);
+}
+.codex-proxy-follow-locate > svg { flex: none; }
+.codex-proxy-account-follow-failures .codex-proxy-follow-locate:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+.codex-proxy-account-follow-failures .codex-proxy-follow-locate:disabled { opacity: .55; cursor: not-allowed; }
+.codex-proxy-accounts-table tbody tr[tabindex="-1"]:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--bg-card));
+}
 .codex-proxy-follow-dialog .modal-body > p { margin-top: 0; font-size: 13px; line-height: 1.7; }
 
 /* Secondary policy controls span the picker grid without competing with the exit choice. */

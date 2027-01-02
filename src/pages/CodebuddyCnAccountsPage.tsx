@@ -323,6 +323,7 @@ export function CodebuddyCnAccountsPage() {
       )}
       {(probeOpen || probeAccountId) && (
         <WorkbuddyModelProbeModal
+          mask={page.maskAccountText}
           platform="codebuddy_cn"
           accounts={store.accounts}
           currentAccountId={store.currentAccountId}

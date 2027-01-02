@@ -722,6 +722,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     useRefreshSafeDraft(formatSeconds(collection?.sessionAffinityTtlMs ?? 60 * 60 * 1000));
   const [chatClientToolSearchDraft, setChatClientToolSearchDraft] =
     useRefreshSafeDraft(collection?.chatClientToolSearch ?? false);
+  const [chatSkipOldReasoningDraft, setChatSkipOldReasoningDraft] =
+    useRefreshSafeDraft(collection?.chatSkipOldReasoning ?? false);
   const [responsesWebsocketsEnabledDraft, setResponsesWebsocketsEnabledDraft] =
     useRefreshSafeDraft(collection?.responsesWebsocketsEnabled ?? false);
   const [switchNoticeModeDraft, setSwitchNoticeModeDraft] =
@@ -1943,6 +1945,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     sessionIdentityMappingEnabled?: boolean,
     switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode,
     chatClientToolSearch?: boolean,
+    chatSkipOldReasoning?: boolean,
   ) => {
     const next = await saveCodexApiServiceMembers(accountIds, accounts, collection, {
       backupAccountIds,
@@ -1951,7 +1954,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
       sessionAffinityTtlMs,
       imageGenerationAccountPolicies,
       officialAccountBindings,
-      sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+      sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
     }, t);
     setState(next);
     void fetchAccounts().catch((error) => {
@@ -2005,6 +2008,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     sessionIdentityMappingEnabled?: boolean,
     switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode,
     chatClientToolSearch?: boolean,
+    chatSkipOldReasoning?: boolean,
   ) => {
     setBusy(true);
     setError("");
@@ -2018,7 +2022,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
         officialAccountBindings,
         sessionAffinity,
         sessionAffinityTtlMs,
-        sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+        sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
       );
       if (!next.skippedAccounts?.length) {
         setNotice(t("codex.localAccess.saveSuccess", "API 服务集合已更新"));
@@ -3011,6 +3015,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
               sessionAffinity: sessionAffinityDraft,
               sessionAffinityTtlMs: sessionAffinityTtlSeconds * 1000,
               chatClientToolSearch: chatClientToolSearchDraft,
+              chatSkipOldReasoning: chatSkipOldReasoningDraft,
               responsesWebsocketsEnabled: responsesWebsocketsEnabledDraft,
               switchNoticeMode: switchNoticeModeDraft,
               maxRetryCredentials,
@@ -3844,6 +3849,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     resolveClientInstanceLabel,
     responsesWebsocketsEnabledDraft,
     chatClientToolSearchDraft, setChatClientToolSearchDraft,
+    chatSkipOldReasoningDraft, setChatSkipOldReasoningDraft,
     routingOptions,
     routingSaving,
     routingStrategy,

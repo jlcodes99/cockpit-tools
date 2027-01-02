@@ -2,6 +2,7 @@ import { useInterfaceLayout } from '../components/layout/InterfaceLayout';
 import { DialogFrame, DialogSurface } from '../components/DialogFrame';
 import { useDialogControls } from '../hooks/useDialogControls';
 import { AccountListError } from '../components/AccountListError';
+import { CodexAuthorizationQueue } from '../components/codex/CodexAuthorizationQueue';
 import { CodexSwitchThresholds } from '../components/codex/CodexSwitchThresholds';
 import { AccountGuide, EmptyGuide } from '../components/account-guide/AccountGuide';
 import { CodexAcpPoolQuota } from "../components/codex/CodexAcpPoolQuota";
@@ -11,7 +12,8 @@ import { SelectionCompare } from '../components/workspace/features/SelectionComp
 import { AccountOverviewToolbar } from '../components/AccountOverviewToolbar';
 import { QuickActions } from '../components/quick-actions/QuickActions';
 import { ResponsiveDisclosure } from '../components/ResponsiveDisclosure';
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { codexPoolDisplayIds } from "../utils/chatgptPlanOverview";
 import { CodexResetHistory } from '../components/codex/CodexResetHistory';
 import { CodexResetCreditPicker, CodexResetCreditTarget } from '../components/codex/CodexResetCreditPicker';
 import { createPortal } from "react-dom";
@@ -310,7 +312,7 @@ export function CodexAccountsOverviewPanel(
     setMessage,
     setPendingWebSessionImport,
     setSearchQuery,
-    setShowAddToCodexGroupModal,
+    setGroupAssignmentIds,
     setShowCodexGroupModal,
     setShowCustomSortModal,
     setShowLocalAccessHealthModal,
@@ -321,7 +323,7 @@ export function CodexAccountsOverviewPanel(
     setShowTagModal,
     setSortDirection,
     setTagDeleteConfirm,
-    showAddToCodexGroupModal,
+    groupAssignmentIds,
     showCodexGroupModal,
     showCustomSortModal,
     showExportModal, exportBatch,
@@ -387,6 +389,14 @@ export function CodexAccountsOverviewPanel(
       </div>
     );
   };
+  const assignmentAccountIds = useMemo(() => groupAssignmentIds
+    ? new Set(overviewAccounts.map(account => account.id)) : undefined, [groupAssignmentIds, overviewAccounts]);
+  const groupPickerPoolIds = useMemo(
+    () => local && groupQuickAddGroupId
+      ? codexPoolDisplayIds(localAccessCollection?.accountIds ?? [], accounts, planOverview.displaySourceIds)
+      : new Set<string>(),
+    [accounts, groupQuickAddGroupId, local, localAccessCollection?.accountIds, planOverview.displaySourceIds],
+  );
   const noteOpen = Boolean(activeAccountNoteMode && !(props.accountNotePausedForReauth && props.showAddModal));
   const noteDialog = useDialogControls(noteOpen, closeAccountNoteModal, !activeAccountNoteSaving);
   const noteMfaInputRef = useRef<HTMLInputElement>(null);
@@ -788,6 +798,7 @@ export function CodexAccountsOverviewPanel(
               <div className="account-selection-toolbar-middle">
                 <PlatformGroupTabs
                   groups={codexGroups}
+                  showUngrouped
                   activeGroupId={activeGroupId}
                   accounts={overviewAccounts}
                   onSelectGroup={(groupId) => {
@@ -808,16 +819,15 @@ export function CodexAccountsOverviewPanel(
               <div className="codex-overview-selection-actions">
                 {classic && secondaryActions}
                 {classic && cleanErrors}
+                {local && <CodexAuthorizationQueue accounts={accounts} selected={selected}
+                  refresh={store.fetchAccounts} mask={maskAccountText} />}
                 {selected.size > 0 && (
                   <>
                     <button
                       className="btn btn-secondary icon-only"
-                      onClick={() => setShowAddToCodexGroupModal(true)}
-                      title={
-                        activeGroupId
-                          ? `${t("accounts.groups.moveToGroup")} (${selected.size})`
-                          : `${t("codex.groups.addToGroup", "添加至分组")} (${selected.size})`
-                      }
+                      onClick={() => setGroupAssignmentIds(Array.from(selected))}
+                      title={t("accounts.groups.assignment") + " (" + selected.size + ")"}
+                      aria-label={t("accounts.groups.assignment") + " (" + selected.size + ")"}
                     >
                       <FolderPlus size={14} />
                     </button>
@@ -2948,10 +2958,12 @@ export function CodexAccountsOverviewPanel(
             targetGroup={groupQuickAddGroup}
             accounts={overviewAccounts}
             accountGroups={codexGroups}
+            resolvePresentation={resolvePresentation}
+            poolIds={groupPickerPoolIds}
             maskAccountText={maskAccountText}
             onClose={() => setGroupQuickAddGroupId(null)}
-            onConfirm={({ accountIds }) =>
-              handleQuickAddAccountsToGroup(groupQuickAddGroupId!, accountIds)
+            onConfirm={({ accountIds, originalIds, mode }) =>
+              handleQuickAddAccountsToGroup(groupQuickAddGroupId!, originalIds, accountIds, mode)
             }
           />
 
@@ -3008,7 +3020,7 @@ export function CodexAccountsOverviewPanel(
               accountIds,
               backupAccountIds,
               preferredAccountIds,
-              sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+              sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
               sessionAffinity,
               sessionAffinityTtlMs,
               imageGenerationAccountPolicies,
@@ -3017,7 +3029,7 @@ export function CodexAccountsOverviewPanel(
               handleSaveLocalAccessAccounts(accountIds, {
                 backupAccountIds,
                 preferredAccountIds,
-                sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+                sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
                 sessionAffinity,
                 sessionAffinityTtlMs,
                 imageGenerationAccountPolicies,
@@ -3097,11 +3109,13 @@ export function CodexAccountsOverviewPanel(
 
           {/* Codex 添加到分组弹窗 */}
           <AddToGroupModal
-            isOpen={showAddToCodexGroupModal}
-            onClose={() => setShowAddToCodexGroupModal(false)}
+            isOpen={groupAssignmentIds != null}
+            onClose={() => setGroupAssignmentIds(null)}
             platform="codex"
-            accountIds={Array.from(selected)}
-            sourceGroupId={activeGroupId ?? undefined}
+            maskGroupName={maskAccountText}
+            validAccountIds={assignmentAccountIds}
+            accountIds={groupAssignmentIds ?? []}
+            sourceGroupId={activeGroup?.id}
             onAdded={reloadCodexGroups}
           />
 

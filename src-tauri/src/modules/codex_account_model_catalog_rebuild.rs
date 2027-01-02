@@ -240,6 +240,7 @@ fn rebuild_managed_catalog_from_existing(catalog_path: &Path) -> Result<(), Stri
             Ok(text) => {
                 let doc = crate::modules::codex_config_format::read_codex_config_doc_from_str(&text)
                     .map_err(|error| error.to_string())?;
+                inherit_catalog_default_levels(&mut rebuilt, &parsed, &configured);
                 crate::modules::codex_local_access::apply_attached_catalog_route_capabilities(
                     &doc, &mut rebuilt, experimental_model_policy_enabled(profile).then_some(configured.as_slice()),
                 )?;

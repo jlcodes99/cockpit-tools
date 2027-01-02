@@ -10,6 +10,7 @@ const copyButton = () => null;
 function loadDialog() {
   const noop = () => {};
   return loadHookModule(new URL('./CodexAddAccountDialog.tsx', import.meta.url), {
+    '../components/codex/CodexImportProxyPicker': { CodexImportProxyPicker: () => null },
     './CodexAccountApiKeyForm': {},
     '../hooks/useModalFocusTrap': { useModalFocusTrap: noop },
     '../components/authorization/OAuthCopyButton': { OAuthCopyButton: copyButton },
@@ -37,7 +38,7 @@ test('both Codex sign-in tabs keep the active reauthorization context', t => {
       showAddModal: true,
       addStatus: 'idle',
       addTab: tab,
-      apiBaseUrlInput: '',
+      importProxy: null, apiBaseUrlInput: '',
       apiKeyInput: '',
       oauthUrl: '',
       oauthSelectedBrowser: {},
@@ -101,7 +102,7 @@ test('dismissing a copied browser OAuth link lets it finish and resume with the 
     addStatus: status,
     addMessage: status === 'success' ? 'OAuth complete' : '',
     addTab: 'oauth',
-    apiBaseUrlInput: '',
+    importProxy: null, apiBaseUrlInput: '',
     apiKeyInput: '',
     isOauthTimeoutState: expired,
     oauthMethod: 'browser',

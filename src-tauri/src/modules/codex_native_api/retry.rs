@@ -333,6 +333,9 @@ async fn send_inner(
                 super::multi_agent_transport::prepare(prepared, &mut body)?;
             }
             if chat {
+                if policy.chat_skip_old_reasoning && !compact && !super::anthropic_compact::triggered(&body) {
+                    super::chat_upstream::project_previous_reasoning(&mut body)?;
+                }
                 if compact || super::anthropic_compact::triggered(&body) { super::anthropic_compact::prepare(&mut body)?; }
                 if super::chatgpt_plan_tools::has_client_declaration(&body) { super::chatgpt_plan_tools::prepare(&mut body)?; }
                 super::chat_upstream::responses_to_chat(&body)?

@@ -925,7 +925,14 @@
   gap: 8px;
   align-items: center;
 }
-.pelican-account-filters > * { min-width: 0; }
+.pelican-account-filters > *, .pelican-model-options > * { min-width: 0; }
+.pelican-model-options {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pelican-model-options .single-select-dropdown { flex: 1 1 120px; }
 .pelican-account-list .pelican-account-identity { min-width: 0; }
 .pelican-account-identity > :is(span, small) {
   min-width: 0;

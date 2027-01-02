@@ -3,8 +3,21 @@ use std::process::Command;
 
 use serde::Serialize;
 
-use crate::modules::codebuddy_cli::{self, AccountRef, Instance, InstanceDraft, LaunchTarget};
+use crate::modules::codebuddy_cli::{self, Instance, InstanceDraft, LaunchAccount, LaunchTarget};
 use crate::modules::codebuddy_terminal_follow as terminal_follow;
+use crate::modules::codebuddy_cli_sessions as sessions;
+
+#[tauri::command]
+pub(crate) async fn list_codebuddy_cli_sessions(
+    account_id: String, search: String, page: u32, unavailable: Option<bool>,
+) -> Result<sessions::Page, String> {
+    sessions::list(account_id, search, page, unavailable.unwrap_or(false)).await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_codebuddy_cli_sessions(account_id: String, manual: bool) -> Result<(), String> {
+    sessions::sync(account_id, manual).await
+}
 
 #[tauri::command]
 pub(crate) async fn codebuddy_cli_available() -> Result<bool, String> {
@@ -15,7 +28,7 @@ pub(crate) async fn codebuddy_cli_available() -> Result<bool, String> {
 
 #[tauri::command]
 pub(crate) async fn codebuddy_cli_working_dir(
-    account: AccountRef,
+    account: LaunchAccount,
 ) -> Result<Option<PathBuf>, String> {
     tauri::async_runtime::spawn_blocking(move || codebuddy_cli::working_dir(&account))
         .await
@@ -53,8 +66,8 @@ pub(crate) async fn codebuddy_cli_launch(
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let remember_working_dir = target.remembers_working_dir();
-        codebuddy_cli::find_cli().ok_or("cliMissing")?;
-        let request = codebuddy_cli::prepare_launch(target, custom_command)?;
+        let mut request = codebuddy_cli::prepare_launch(target, custom_command)?;
+        request.prepare_recovery()?;
         let command = request_terminal_command(&request)?;
         if remember_working_dir {
             request.remember_working_dir()?;
@@ -71,7 +84,6 @@ pub(crate) async fn codebuddy_cli_launch_command(
     custom_command: Option<String>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        codebuddy_cli::find_cli().ok_or("cliMissing")?;
         let remember_working_dir = target.remembers_working_dir();
         let request = codebuddy_cli::prepare_launch(target, custom_command)?;
         let command = request_terminal_command(&request)?;

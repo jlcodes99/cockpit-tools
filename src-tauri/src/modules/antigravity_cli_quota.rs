@@ -156,6 +156,12 @@ pub(crate) fn parse_cli_version(bytes: &[u8]) -> Option<(String, (u32, u32, u32)
     Some((format!("{major}.{minor}.{patch}"), (major, minor, patch)))
 }
 
+// agy 1.6 also emits a plain-text login prompt even with usage --json.
+pub(super) fn is_usage_sign_in_prompt(lowercase: &str) -> bool {
+    lowercase.contains("please sign in to view account usage")
+        || lowercase.contains("launch the cli without arguments to sign in")
+}
+
 fn command_data<T: DeserializeOwned>(
     bytes: &[u8],
     stderr: &[u8],
@@ -166,6 +172,8 @@ fn command_data<T: DeserializeOwned>(
     let payload = match payload {
         Ok(payload) if success && payload.status == "SUCCESS" => payload,
         other => {
+            let plain_login_prompt = !success && other.is_err()
+                && is_usage_sign_in_prompt(&String::from_utf8_lossy(bytes).to_ascii_lowercase());
             let error = other
                 .ok()
                 .and_then(|payload| payload.error)
@@ -197,6 +205,8 @@ fn command_data<T: DeserializeOwned>(
                 } else if message.contains("authentication required")
                     || message.contains("not authenticated")
                     || message.contains("you are not logged into antigravity")
+                    || is_usage_sign_in_prompt(&message)
+                    || plain_login_prompt
                 {
                     QuotaError::AuthRequired
                 } else if !success
@@ -1037,6 +1047,23 @@ echo 1.5.29
             normalize_usage(b"", b"authentication required", false),
             Err(QuotaError::AuthRequired)
         ));
+    }
+
+    #[test]
+    fn usage_login_prompt_requires_reauthorization_on_either_cli_stream() {
+        const SIGN_IN: &[u8] = b"Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n";
+        for (stdout, stderr) in [
+            (SIGN_IN, &b""[..]),
+            (&b""[..], SIGN_IN),
+            (&b""[..], &b"Launch the CLI without arguments to sign in."[..]),
+            (&br#"{"status":"ERROR","error":"Please sign in to view account usage."}"#[..], &b""[..]),
+        ] {
+            assert_eq!(normalize_usage(stdout, stderr, false).unwrap_err(), QuotaError::AuthRequired);
+        }
+        assert_ne!(
+            normalize_usage(b"", b"Error: connection timed out", false).unwrap_err(),
+            QuotaError::AuthRequired
+        );
     }
 
     #[test]

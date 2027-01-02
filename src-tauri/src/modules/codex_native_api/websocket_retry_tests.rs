@@ -30,6 +30,7 @@ enum Behavior {
     Continuation { error: Value, delayed: bool, business: Option<Value>, always: bool },
     RoutingHintToolContinuation { allow_initial_previous: bool },
     QuotaGate { metadata: bool, business: Option<Value>, reused: bool, wait_interrupt: bool },
+    LateInterrupt,
     WaitForInterrupt,
     HeartbeatsAfterInterrupt,
     Success,
@@ -87,6 +88,13 @@ async fn endpoint(state: Arc<Upstream>, headers: HeaderMap, ws: WebSocketUpgrade
         let Some(Ok(Message::Text(request))) = socket.recv().await else { return; };
         let body: Value = serde_json::from_str(request.as_str()).unwrap();
         state.requests.lock().unwrap().push((headers.clone(), body.clone()));
+        if matches!(state.behavior, Behavior::LateInterrupt) {
+            quota_gate_tests::serve_late_interrupt(&mut socket).await;
+            return;
+        }
+        if matches!(state.behavior, Behavior::DelayedResult) {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
         if matches!(state.behavior, Behavior::Continuation { .. }) {
             continuation_tests::serve(&state, &headers, &mut socket, body).await;
             return;

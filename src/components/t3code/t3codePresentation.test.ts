@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TFunction } from 'i18next';
 import type { T3CodeProviderInstanceView, T3CodeProviderRuntimeView } from '../../types/t3code';
-import { resolveProviderRowStatus } from './t3codePresentation';
+import { needsT3codeCliLogin, resolveProviderRowStatus } from './t3codePresentation';
 
 const t = ((key: string) => key) as TFunction;
 const provider: T3CodeProviderInstanceView = {
@@ -133,4 +133,14 @@ test('compact Antigravity quotas group by model ID and period without inventing 
   for (const period of ['daily', '5h']) {
     assert.match(render(period), />22%<.*>94%<.*>0%</);
   }
+});
+
+test('a retired desktop binding shows CLI sign-in even when T3 retained only the display name', () => {
+  const old = { ...provider, driver: 'workbuddy' as const, boundAccountId: undefined };
+  assert.equal(needsT3codeCliLogin(old), true);
+  assert.equal(needsT3codeCliLogin({ ...old, boundAccountEmail: undefined }), false);
+  assert.equal(needsT3codeCliLogin(provider), false);
+  const bound = { ...old, boundAccountId: 'verified' };
+  assert.equal(needsT3codeCliLogin(bound, { authExpired: true }), true);
+  assert.equal(needsT3codeCliLogin(bound, { authExpired: false }), false);
 });

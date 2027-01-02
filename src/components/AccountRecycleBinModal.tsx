@@ -124,7 +124,7 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
     setConfirmation(next);
   };
   const confirm = (exportFirst = false) => {
-    if (!confirmation) return;
+    if (!confirmation || platform === 'codebuddy_cli') return;
     const snapshot = confirmation;
     const ids = snapshot.kind === 'empty' ? snapshot.ids : [snapshot.account.id];
     void execute(async () => {
@@ -132,9 +132,10 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
       await service.deleteRecycledAccounts(platform, ids, snapshot.kind === 'empty');
     }, ids);
   };
-  const canExport = platform !== 'gemini_desktop';
+  const canDelete = platform !== 'codebuddy_cli';
+  const canExport = canDelete && platform !== 'gemini_desktop';
   const displayName = (account: service.RecycledAccount) => (
-    platform === 'antigravity' || platform === 'gemini_desktop' ? account.email
+    platform !== 'codex' ? account.email
     : resolveCodexAccountDisplayName({ ...account, id: account.account_id }, t('common.apiKeyAccount'))
   );
   const name = (account: service.RecycledAccount) => maskAccountText(displayName(account));
@@ -162,7 +163,7 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
           <button type="button" className="btn btn-secondary icon-only" onClick={onClose} aria-label={t('common.close')}><X size={18} /></button>
         </div>
         <div className="modal-body">
-          <p className="account-recycle-bin-description">{t(platform === 'antigravity' ? 'accounts.recycleBinDescription' : 'common.recycleBin.description')}</p>
+          <p className="account-recycle-bin-description">{t(platform === 'codebuddy_cli' ? 'codebuddyCliLogin.recycleHelp' : platform === 'antigravity' ? 'accounts.recycleBinDescription' : 'common.recycleBin.description')}</p>
           <ModalErrorMessage message={error.message} scrollKey={error.scrollKey} />
           {exported && <p className="account-recycle-bin-notice" role="status"><CheckCircle2 size={15} />{t('common.recycleBin.exported')}</p>}
           {confirmation ? (
@@ -229,7 +230,7 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
                         {canExport && (
                           <button type="button" className="btn btn-secondary" disabled={busy || loading} onClick={() => void execute(() => save([account.id]), [])}><Download size={14} />{t('common.recycleBin.export')}</button>
                         )}
-                        <button type="button" className="btn btn-danger" disabled={busy || loading} onClick={() => requestConfirmation({ kind: 'delete', account })}><Trash2 size={14} />{t('common.recycleBin.deletePermanently')}</button>
+                        {canDelete && <button type="button" className="btn btn-danger" disabled={busy || loading} onClick={() => requestConfirmation({ kind: 'delete', account })}><Trash2 size={14} />{t('common.recycleBin.deletePermanently')}</button>}
                       </div>
                     </li>
                   ))}
@@ -252,7 +253,7 @@ export function AccountRecycleBinModal({ platform = 'codex', onClose, onRestored
             )}
           </> : <>
             <button type="button" className="btn btn-secondary" disabled={busy || loading} onClick={() => void reload()}><RefreshCw size={14} className={loading ? 'spin' : undefined} />{loading ? t('common.loading') : t('common.refresh')}</button>
-            <button type="button" className="btn btn-danger" disabled={busy || loading || accounts.length === 0} onClick={() => requestConfirmation({ kind: 'empty', ids: accounts.map((account) => account.id) })}><Trash2 size={14} />{t('common.recycleBin.emptyBin')}</button>
+            {canDelete && <button type="button" className="btn btn-danger" disabled={busy || loading || accounts.length === 0} onClick={() => requestConfirmation({ kind: 'empty', ids: accounts.map((account) => account.id) })}><Trash2 size={14} />{t('common.recycleBin.emptyBin')}</button>}
           </>}
           {!confirmation && <button type="button" className="btn btn-secondary" onClick={onClose}>{t('common.close')}</button>}
         </div>

@@ -30,6 +30,28 @@ test('A single account keeps a regular card slot across platforms', () => {
   });
 });
 
+test('the session index only reserves horizontal space when nested in the Codex action row', () => {
+  const css = load('features/management.css');
+  const index = declarations(css, '.workspace-session-index');
+  assert.equal(index.flex, 'none');
+  assert.equal(index['flex-wrap'], 'wrap');
+  assert.equal(index.width, '100%');
+  const row = declarations(css, '.workspace-shell .codex-session-manager__actions > .workspace-session-index');
+  assert.equal(row.flex, '1 1 auto');
+  assert.equal(row.width, 'min(100%, 412px)');
+});
+
+test('both provider layouts give the shortcut strip one horizontal row beside the instance picker', () => {
+  const styles = load('features/management.css');
+  const footer = '[data-workspace-ui] .codex-provider-card .codex-card-bottom';
+  assert.equal(declarations(styles, footer).display, 'flex');
+  assert.equal(declarations(styles, '.workspace-provider-commands').display, 'contents');
+  const actions = declarations(styles, footer + ' .card-actions');
+  assert.equal(actions['min-width'], '0');
+  assert.equal(actions['flex-wrap'], 'nowrap');
+  assert.equal(declarations(styles, '[data-workspace-ui] .codex-provider-reading-head').display, 'flex');
+});
+
 test('Skills and MCP keep wheel scrolling inside the matrix without shrinking the vault', () => {
   const tools = load('workspaceTools.css');
   const page = load('../../pages/ClientExtensionsPage.css');

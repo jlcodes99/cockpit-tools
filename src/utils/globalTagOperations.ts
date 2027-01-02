@@ -6,6 +6,7 @@ import { useWindsurfAccountStore } from '../stores/useWindsurfAccountStore';
 import { useKiroAccountStore } from '../stores/useKiroAccountStore';
 import { useCursorAccountStore } from '../stores/useCursorAccountStore';
 import { useCodebuddyAccountStore } from '../stores/useCodebuddyAccountStore';
+import { useCodebuddyCliLoginStore } from '../stores/useCodebuddyCliLoginStore';
 import { useCodebuddyCnAccountStore } from '../stores/useCodebuddyCnAccountStore';
 import { useQoderAccountStore } from '../stores/useQoderAccountStore';
 import { useZcodeAccountStore } from '../stores/useZcodeAccountStore';
@@ -24,6 +25,7 @@ const ALL_STORES = [
   useCursorAccountStore,
   useCodebuddyAccountStore,
   useCodebuddyCnAccountStore,
+  useCodebuddyCliLoginStore,
   useQoderAccountStore,
   useZcodeAccountStore,
   useT3codeAccountStore,

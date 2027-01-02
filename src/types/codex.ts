@@ -146,6 +146,7 @@ export interface CodexAccount {
   organization_id?: string;
   agent_identity?: CodexAgentIdentity;
   account_name?: string;
+  account_alias?: string | null;
   account_structure?: string;
   account_note?: string;
   auto_switch_thresholds?: [number, number];

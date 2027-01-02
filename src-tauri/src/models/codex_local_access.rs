@@ -1143,6 +1143,8 @@ pub struct CodexLocalAccessCollection {
     /// Opt in to the native Chat adapter's local tool discovery bridge.
     #[serde(default)]
     pub chat_client_tool_search: bool,
+    #[serde(default)]
+    pub chat_skip_old_reasoning: bool,
     /// Zero (including older configurations without this field) uses the eligible pool.
     #[serde(default)]
     pub max_retry_credentials: u16,
@@ -1714,6 +1716,8 @@ pub struct CodexSessionAffinity {
 #[serde(rename_all = "camelCase")]
 pub struct CodexLocalAccessRequestAttempt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_failover: Option<crate::modules::codex_native_api::diagnostics::QuotaFailover>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_outcome: Option<crate::modules::codex_native_api::diagnostics::ClientOutcome>,
     /// Derived for the local detail dialog only, never part of request storage.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -2008,8 +2012,19 @@ pub struct WorkbuddyCliMemberStatus {
     pub credits: WorkbuddyCliCredits,
 }
 
-/// Only numeric billing facts, observation time and a public error category
-/// leave the Rust process. The desktop OAuth account is a separate source.
+/// Only the recognized credit categories and their numeric billing facts
+/// cross the UI boundary. Never forward provider package names or raw rows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyCliCreditGroup {
+    pub kind: &'static str,
+    pub remaining: f64,
+    pub total: Option<f64>,
+    pub reset_at_ms: Option<i64>,
+    pub expires_at_ms: Option<i64>,
+}
+
+/// The desktop OAuth account is a separate source.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkbuddyCliCredits {
@@ -2020,7 +2035,11 @@ pub struct WorkbuddyCliCredits {
     /// a billing-only permission denial does not.
     #[serde(skip)]
     pub login_unavailable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_type: Option<String>,
     pub remaining: Option<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<WorkbuddyCliCreditGroup>,
     pub expiring_24h: Option<f64>,
     pub next_expiry_at: Option<i64>,
     pub updated_at: Option<i64>,

@@ -245,6 +245,7 @@ export interface CodexLocalAccessCollection {
   sessionAffinityDefaultEnabledMigrated?: boolean;
   responsesWebsocketsEnabled: boolean;
   chatClientToolSearch?: boolean;
+  chatSkipOldReasoning?: boolean;
   maxRetryCredentials: number;
   maxRetryIntervalMs: number;
   timeouts: CodexLocalAccessTimeouts;
@@ -523,6 +524,8 @@ export interface CodexLocalAccessRequestAttempt {
     instructionsBytes: number;
   } | null;
   overloadRetry?: { retry: number; waitMs: number; recoveryMs: number } | null;
+  quotaFailover?: 'switched' | 'selectedAccount' | 'historyUnavailable' | 'noCandidate'
+    | 'retryLimit' | 'notReplayable' | 'selectionFailed' | null;
   responsesHistoryRejection?: CodexResponsesHistoryRejection | null;
   serviceTierAdaptation?: CodexServiceTierAdaptation | null;
   authorizationRoute?: 'official' | 'local_gateway' | null;
@@ -713,7 +716,17 @@ export interface CodexServiceMemberAccess {
   paused: boolean;
 }
 
+export interface WorkbuddyCliCreditGroup {
+  kind: 'planBase' | 'planBonus' | 'benefit' | 'addon';
+  remaining: number;
+  total: number | null;
+  resetAtMs: number | null;
+  expiresAtMs: number | null;
+}
+
 export interface WorkbuddyCliCredits {
+  groups?: WorkbuddyCliCreditGroup[];
+  planType?: string | null;
   /** Changes on queue, identity and freshness transitions, not only successful billing requests. */
   revision?: number;
   queued?: boolean;

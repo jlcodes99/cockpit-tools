@@ -1,3 +1,4 @@
+import { CodexGroupAssignmentMode, type AssignmentMode } from './CodexGroupAssignmentMode';
 import { ModalErrorMessage } from "./ModalErrorMessage";
 import { useDialogSession } from "../hooks/useDialogSession";
 /**
@@ -30,6 +31,7 @@ import { getGeminiAccountIdentity } from '../presentation/geminiAccountPresentat
 import '../pages/GeminiDesktopPage.css';
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import {
+  assignAccountsToCodexGroup,
   moveAccountsBetweenCodexGroups,
   setCodexGroupQuotaAutoRefreshMinutes,
   resolveCodexGroupQuotaAutoRefreshMinutes,
@@ -908,6 +910,8 @@ export function UniversalGroupAccountPickerModal({
 // ─── 添加到分组弹窗 ──────────────────────────────────────────
 
 interface AddToGroupModalProps {
+  maskGroupName?: (name: string) => string;
+  validAccountIds?: ReadonlySet<string>;
   isOpen: boolean;
   onClose: () => void;
   accountIds: string[];
@@ -916,7 +920,7 @@ interface AddToGroupModalProps {
   platform?: string;
 }
 
-export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, onAdded, platform }: AddToGroupModalProps) => {
+export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, onAdded, platform, maskGroupName, validAccountIds }: AddToGroupModalProps) => {
   const { t } = useTranslation();
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(modalRef, isOpen);
@@ -933,6 +937,11 @@ export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, on
   const errorRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const loadGeneration = useRef(0);
+  const [mode, setMode] = useState<AssignmentMode>('join');
+  useEffect(() => {
+    if (isOpen) setMode(sourceGroupId ? 'source' : 'join');
+  }, [isOpen, sourceGroupId, platformKey]);
+  const heading = t(platformKey === 'codex' ? 'accounts.groups.assignment' : sourceGroupId ? 'accounts.groups.moveToGroup' : 'accounts.groups.addToGroup');
   // If assignment fails after creation, retry the same group instead of creating another.
   const createdGroupRef = useRef<AccountGroup | null>(null);
 
@@ -983,9 +992,11 @@ export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, on
     clearErrors();
     try {
       const groupId = await operation();
-      const updated = platformKey === 'codex' && sourceGroupId
-        ? await moveAccountsBetweenCodexGroups(sourceGroupId, groupId, accountIds)
-        : await assignAccountsToPlatformGroup(platformKey, groupId, accountIds);
+      const updated = platformKey !== 'codex'
+        ? await assignAccountsToPlatformGroup(platformKey, groupId, accountIds)
+        : mode === 'source' && sourceGroupId
+          ? await moveAccountsBetweenCodexGroups(sourceGroupId, groupId, accountIds)
+          : await assignAccountsToCodexGroup(groupId, accountIds, mode === 'exclusive' ? mode : 'join');
       if (!updated) throw new Error(t('accounts.groups.error.notFound'));
       await onAdded();
       onClose();
@@ -1024,11 +1035,11 @@ export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, on
   return (
     <div className="modal-overlay">
       <div ref={modalRef} className="modal add-to-group-modal" tabIndex={-1}
-        role="dialog" aria-modal="true" aria-label={t(sourceGroupId ? 'accounts.groups.moveToGroup' : 'accounts.groups.addToGroup')}>
+        role="dialog" aria-modal="true" aria-label={heading}>
         <div className="modal-header">
           <h2>
             <FolderPlus size={18} />
-            {sourceGroupId ? t('accounts.groups.moveToGroup') : t('accounts.groups.addToGroup')}
+            {heading}
           </h2>
           <button aria-label={t('common.close')} className="modal-close" onClick={onClose}>
             <X size={18} />
@@ -1036,6 +1047,8 @@ export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, on
         </div>
 
         <div className="modal-body">
+          {platformKey === 'codex' && <CodexGroupAssignmentMode t={t} mode={mode} disabled={busy}
+            fromGroup={!!sourceGroupId} change={next => { setMode(next); clearErrors(); }} />}
           <div className="group-create-row">
             <input
               type="text"
@@ -1074,7 +1087,7 @@ export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, on
 
           {groups.length > 0 && (
             <div className="add-to-group-list">
-              {groups.filter((g) => g.id !== sourceGroupId).map((group) => (
+              {groups.filter((g) => mode === 'exclusive' || g.id !== sourceGroupId).map((group) => (
                 <button
                   type="button"
                   disabled={busy || loading || loadFailed}
@@ -1083,9 +1096,9 @@ export const AddToGroupModal = ({ isOpen, onClose, accountIds, sourceGroupId, on
                   onClick={() => handleSelect(group.id)}
                 >
                   <FolderOpen size={16} className="group-icon" />
-                  <span className="group-name">{group.name}</span>
+                  <span className="group-name">{maskGroupName ? maskGroupName(group.name) : group.name}</span>
                   <span className="group-count">
-                    {group.accountIds.length}
+                    {validAccountIds ? new Set(group.accountIds.filter(id => validAccountIds.has(id))).size : group.accountIds.length}
                   </span>
                 </button>
               ))}

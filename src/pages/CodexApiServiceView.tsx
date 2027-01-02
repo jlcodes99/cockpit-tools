@@ -38,7 +38,7 @@ import { CodexOverloadHistory, useCodexOverloadCounts } from "./CodexOverloadHis
 import { isCodexAgentIdentityAccount, isCodexApiKeyAccount, isCodexChatgptPlanAccount, isCodexWebSessionAccount } from "../types/codex";
 import { formatCodexGatewayModeError } from "../utils/codexGatewayError";
 import { CodexSessionIdentityMappingControl } from "../components/codex/CodexSessionIdentityMappingControl";
-import { CodexChatToolSearchControl } from "../components/codex/CodexChatToolSearchControl";
+import { CodexChatHistoryControl, CodexChatToolSearchControl } from "../components/codex/CodexChatToolSearchControl";
 import { CodexSpeedControl } from "../components/codex/CodexSpeedControl";
 import { Activity, BadgeDollarSign, ChevronDown, Check, CircleAlert, Copy, FolderPlus, Pin, PinOff, Play, Plus, Power, RefreshCw, Route, ShieldCheck, SlidersHorizontal, Trash2, Undo2, Wrench, X } from "lucide-react";
 import { CodexIcon } from "../components/icons/CodexIcon";
@@ -227,6 +227,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
     resetPricingDraft,
     responsesWebsocketsEnabledDraft,
     chatClientToolSearchDraft, setChatClientToolSearchDraft,
+    chatSkipOldReasoningDraft, setChatSkipOldReasoningDraft,
     routingOptions,
     routingSaving,
     routingStrategy,
@@ -516,7 +517,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
         </section>
 
         {props.active && !memberModalOpen && collection && acpRuntimeMembers(
-          collection.accountIds, collection.pausedAccountIds, state?.workbuddyCli,
+          collection.accountIds, collection.pausedAccountIds,
         ).map(platform => <AcpRuntimeHelp key={platform} platform={platform} />)}
         {(error || notice || inspectionNoticeKey || state?.lastError || state?.statsSnapshotPending || state?.recovering || pricingRepriceActive) && (
           <div className="codex-api-service-message-stack">
@@ -1819,11 +1820,18 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                   />
                 </label>
                 {collection?.gatewayMode === "native" && (
+                  <>
+                  <CodexChatHistoryControl
+                    checked={chatSkipOldReasoningDraft}
+                    onChange={setChatSkipOldReasoningDraft}
+                    disabled={busy || routingSaving}
+                  />
                   <CodexChatToolSearchControl
                     checked={chatClientToolSearchDraft}
                     onChange={setChatClientToolSearchDraft}
                     disabled={busy || routingSaving}
                   />
+                  </>
                 )}
                 <label>
                   <span>
@@ -3195,12 +3203,12 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
         onSaveAccounts={async ({
           accountIds, backupAccountIds, preferredAccountIds,
           sessionAffinity, sessionAffinityTtlMs, imageGenerationAccountPolicies,
-          officialAccountBindings, sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+          officialAccountBindings, sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
         }) => {
           return handleSaveMembersFromModal(
             accountIds, backupAccountIds, preferredAccountIds,
             imageGenerationAccountPolicies, officialAccountBindings,
-            sessionAffinity, sessionAffinityTtlMs, sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+            sessionAffinity, sessionAffinityTtlMs, sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
           );
         }}
         onClearStats={() =>

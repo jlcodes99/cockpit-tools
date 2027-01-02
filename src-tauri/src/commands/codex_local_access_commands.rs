@@ -154,6 +154,7 @@ pub async fn codex_local_access_save_accounts(
         HashMap<String, CodexLocalAccessImageGenerationPolicy>,
     >,
     chat_client_tool_search: Option<bool>,
+    chat_skip_old_reasoning: Option<bool>,
     session_identity_mapping_enabled: Option<bool>,
     switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
 ) -> Result<codex_local_access::MemberSaveResult, String> {
@@ -166,6 +167,7 @@ pub async fn codex_local_access_save_accounts(
         image_generation_account_policies,
         Some(HashMap::new()),
         chat_client_tool_search,
+        chat_skip_old_reasoning,
         session_identity_mapping_enabled,
         switch_notice_mode,
     )
@@ -449,6 +451,7 @@ pub async fn codex_local_access_update_routing_options(
     max_account_concurrency: u16,
     account_concurrency_wait_ms: u64,
     chat_client_tool_search: Option<bool>,
+    chat_skip_old_reasoning: Option<bool>,
     session_identity_mapping_enabled: Option<bool>,
     switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
 ) -> Result<CodexLocalAccessState, String> {
@@ -464,6 +467,7 @@ pub async fn codex_local_access_update_routing_options(
         max_account_concurrency,
         account_concurrency_wait_ms,
         chat_client_tool_search,
+        chat_skip_old_reasoning,
         session_identity_mapping_enabled,
         switch_notice_mode,
     )

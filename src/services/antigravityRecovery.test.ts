@@ -6,6 +6,7 @@ import { AntigravityRecoveryCancelled, recoveryKind, useAntigravityRecovery, wit
 test('only actionable login errors offer Google authorization', () => {
   for (const error of ['ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED', 'ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE',
     'WAKEUP_ACP_AUTH_REQUIRED', 'Account error: ANTIGRAVITY_QUOTA_AUTH_REQUIRED',
+    'ANTIGRAVITY_QUOTA_AUTH_REQUIRED\nError: Please sign in to view account usage.',
     'error_code=invalid_grant: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE\nGrant revoked.']) {
     assert.equal(recoveryKind(new Error(error)), 'login');
   }

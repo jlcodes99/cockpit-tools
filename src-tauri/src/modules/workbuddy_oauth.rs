@@ -621,6 +621,7 @@ pub(super) fn billing_headers(
 pub(super) async fn read_cli_credits(
     access_token: &str,
     uid: &str,
+    usage: bool,
 ) -> Result<Value, String> {
     let client = crate::utils::http::account_proxy_builder()
         .user_agent(WORKBUDDY_HTTP_USER_AGENT)
@@ -633,6 +634,13 @@ pub(super) async fn read_cli_credits(
     let mut headers = billing_headers(access_token, Some(uid), None, None, "zh")?;
     if let Some(auth) = headers.get_mut(reqwest::header::AUTHORIZATION) {
         auth.set_sensitive(true);
+    }
+    if usage {
+        let rows = crate::modules::buddy_resource_api::fetch_recent_credit_usage(
+            &client, WORKBUDDY_API_ENDPOINT, headers,
+        )
+        .await?;
+        return Ok(Value::Array(rows));
     }
     crate::modules::buddy_resource_api::fetch(&client, WORKBUDDY_API_ENDPOINT, headers).await
 }

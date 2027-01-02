@@ -10,7 +10,7 @@ use tokio::time::timeout;
 use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use cockpit_core::modules::automation_protocol::{
-    CLIENT_ACTIONS_FEATURE, CODEX_ACCOUNT_ORGANIZATION_FEATURE, CODEX_ACCOUNT_PIN_FEATURE,
+    CLIENT_ACTIONS_FEATURE, CODEX_ACCOUNT_ALIAS_FEATURE, CODEX_ACCOUNT_ORGANIZATION_FEATURE, CODEX_ACCOUNT_PIN_FEATURE,
     PELICAN_FINGERPRINT_FEATURE,
     PELICAN_TESTS_FEATURE, REQUEST_TYPE, RESPONSE_TYPE, VERSION,
 };
@@ -296,6 +296,7 @@ async fn serves_all_tools_and_routes_read_write_and_refresh_to_the_desktop() {
             "switch_account",
             "switch_t3code_provider_account",
             "unpin_codex_accounts",
+            "update_codex_account_alias",
             "update_codex_account_tags"
         ]
     );
@@ -845,7 +846,8 @@ async fn codex_organization_tools_route_to_the_desktop() {
                 CLIENT_ACTIONS_FEATURE,
                 PELICAN_TESTS_FEATURE,
                 CODEX_ACCOUNT_ORGANIZATION_FEATURE,
-                CODEX_ACCOUNT_PIN_FEATURE
+                CODEX_ACCOUNT_PIN_FEATURE,
+                CODEX_ACCOUNT_ALIAS_FEATURE
             ]
         })
         .to_string(),
@@ -955,6 +957,11 @@ async fn codex_organization_tools_route_to_the_desktop() {
             json!({"accounts": [{"id": "account-1", "email": "one@example.com", "pinned": false}]}),
         )
         .await;
+        serve_operation(
+            &listener,
+            &json!({"operation":"codex_account_alias_update","accountId":"account-1","alias":"Office"}),
+            json!({"id":"account-1","alias":"Office"}),
+        ).await;
     });
 
     let mut mcp = Session::start(data.path()).await;
@@ -1008,6 +1015,8 @@ async fn codex_organization_tools_route_to_the_desktop() {
         unpinned["structuredContent"]["accounts"][0]["pinned"],
         false
     );
+    let alias = mcp.call("update_codex_account_alias", json!({"accountId":"account-1","alias":"Office"})).await;
+    assert_eq!(alias["structuredContent"]["alias"], "Office");
     desktop.await.unwrap();
     mcp.close().await;
 }
@@ -1025,7 +1034,8 @@ async fn cli_codex_organization_commands_send_expected_operations() {
             "automation_features": [
                 CLIENT_ACTIONS_FEATURE,
                 PELICAN_TESTS_FEATURE,
-                CODEX_ACCOUNT_ORGANIZATION_FEATURE
+                CODEX_ACCOUNT_ORGANIZATION_FEATURE,
+                CODEX_ACCOUNT_ALIAS_FEATURE
             ]
         })
         .to_string(),
@@ -1087,6 +1097,11 @@ async fn cli_codex_organization_commands_send_expected_operations() {
             json!({"groups": [{"id": "g1", "name": "正常", "accountIds": ["account-1"]}], "revision": 4}),
         )
         .await;
+        serve_operation(
+            &listener,
+            &json!({"operation":"codex_account_alias_update","accountId":"account-1","alias":""}),
+            json!({"id":"account-1","alias":""}),
+        ).await;
     });
 
     let run = |args: &'static [&'static str]| {
@@ -1138,6 +1153,8 @@ async fn cli_codex_organization_commands_send_expected_operations() {
     ])
     .await;
     assert_eq!(moved["revision"], 4);
+    let clear = run(&["account", "alias", "account-1", "", "--json"]).await;
+    assert_eq!(clear["alias"], "");
     desktop.await.unwrap();
 }
 
@@ -1159,6 +1176,7 @@ async fn old_desktop_rejects_codex_organization_commands_before_sending_any_requ
         &["account", "groups", "--json"][..],
         &["account", "list", "codex", "--pinned", "--json"],
         &["account", "pin", "account-1", "--json"],
+        &["account", "alias", "account-1", "test","--json"],
     ] {
         let output = Command::new(CLI)
             .args(args)

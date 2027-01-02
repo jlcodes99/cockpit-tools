@@ -79,6 +79,9 @@ const workspacePins: SettingSpec = {
 
 const settings = {
   [CUSTOM_BROWSERS_KEY]: { valid: jsonArrayOrNull, portable: false },
+  'agtools.codex.authorization_queue.v1': { valid: jsonObject, portable: false },
+  'agtools.codex.pelican.benchmark_model.v1': { valid: jsonObject, portable: false },
+  'agtools.codex.pelican.fingerprint_model.v1': { valid: jsonObject, portable: false },
   [CODEX_PELICAN_PINNED_PROMPT_KEY]: {
     valid: value => value === '' || (value.length <= CODEX_PELICAN_MAX_PROMPT_LENGTH && value.trim().length > 0),
     portable: false,

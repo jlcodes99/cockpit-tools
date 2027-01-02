@@ -38,6 +38,7 @@ const CLEANUP_STARTUP_DELAY: Duration = Duration::from_secs(8);
 /// 当前进程内的临时登录会话。
 struct SessionRuntime {
     profile_dir: PathBuf,
+    queue_target: Option<String>,
     cancel: Arc<AtomicBool>,
     finished: bool,
 }
@@ -191,6 +192,7 @@ fn emit_progress(
     account: Option<&CodexAccount>,
     error: Option<&str>,
 ) {
+    let queued = lock_sessions().get(session_id).is_some_and(|item| item.queue_target.is_some());
     let payload = serde_json::json!({
         "sessionId": session_id,
         "phase": phase,
@@ -201,7 +203,9 @@ fn emit_progress(
         "account": account,
         "error": error,
     });
-    if let Err(err) = app.emit(PROGRESS_EVENT, payload) {
+    // The single-account dialog must never apply a queue result to its group or API pool.
+    let event = if queued { "codex:queued-login-progress" } else { PROGRESS_EVENT };
+    if let Err(err) = app.emit(event, payload) {
         logger::log_warn(&format!(
             "[Codex临时登录] 进度事件发送失败: session_id={}, phase={}, error={}",
             session_id, phase, err
@@ -210,7 +214,10 @@ fn emit_progress(
 }
 
 /// 开始一次官方登录：创建空白临时 profile 并打开官方客户端。
-pub fn start(app: AppHandle) -> Result<CodexTempLoginSession, String> {
+pub fn start(app: AppHandle, queue_target: Option<String>) -> Result<CodexTempLoginSession, String> {
+    if let Some(id) = queue_target.as_deref() {
+        codex_account::check_queued_login_target(id)?;
+    }
     if has_unfinished_session() {
         return Err("已有一个官方登录正在进行中，请先完成或取消本次登录。".to_string());
     }
@@ -219,7 +226,7 @@ pub fn start(app: AppHandle) -> Result<CodexTempLoginSession, String> {
     let session_id = uuid::Uuid::new_v4().to_string();
     let profile_dir = root.join(&session_id);
     prepare_blank_profile_dir(&profile_dir)?;
-    write_session_marker(&profile_dir, &session_id)?;
+    write_session_marker(&profile_dir, &session_id, queue_target.as_deref())?;
 
     let mut sessions = lock_sessions();
     if sessions.values().any(|session| !session.finished) {
@@ -229,6 +236,7 @@ pub fn start(app: AppHandle) -> Result<CodexTempLoginSession, String> {
         session_id.clone(),
         SessionRuntime {
             profile_dir: profile_dir.clone(),
+            queue_target,
             cancel: Arc::new(AtomicBool::new(false)),
             finished: false,
         },
@@ -300,8 +308,9 @@ pub fn retry_import(app: AppHandle, session_id: &str) -> Result<CodexTempLoginSe
     {
         return Err("CODEX_TEMP_LOGIN_RECOVERY_NOT_FOUND".to_string());
     }
-    if !profile_dir.join(SESSION_MARKER_FILE_NAME).is_file() {
-        return Err("CODEX_TEMP_LOGIN_RECOVERY_NOT_FOUND".to_string());
+    let queue_target = read_queue_target(&profile_dir, &id)?;
+    if let Some(target) = queue_target.as_deref() {
+        codex_account::check_queued_login_target(target)?;
     }
     let mut sessions = lock_sessions();
     if sessions.values().any(|session| !session.finished) {
@@ -311,6 +320,7 @@ pub fn retry_import(app: AppHandle, session_id: &str) -> Result<CodexTempLoginSe
         id.clone(),
         SessionRuntime {
             profile_dir: profile_dir.clone(),
+            queue_target,
             cancel: Arc::new(AtomicBool::new(false)),
             finished: false,
         },
@@ -350,8 +360,14 @@ async fn run_session(app: AppHandle, session_id: String, recover: bool) {
             ))
         } else {
             emit_progress(&app, &session_id, "importing", 76, None, None);
-            match import_final_credentials(&profile_dir).await {
+            let target = lock_sessions().get(&session_id).and_then(|item| item.queue_target.clone());
+            match import_final_credentials(&profile_dir, target.as_deref()).await {
                 Ok(account) => {
+                    if target.is_some() {
+                        if let Err(error) = codex_account::sync_bound_oauth_consumers_after_reauth(&account.id).await {
+                            logger::log_warn(&format!("[Codex临时登录] 同步已授权账号失败: {error}"));
+                        }
+                    }
                     crate::commands::codex::reactivate_imported_current_if_needed(
                         std::slice::from_ref(&account),
                     )
@@ -421,6 +437,8 @@ async fn run_session(app: AppHandle, session_id: String, recover: bool) {
         unregister_pending_cleanup(&session_id);
     }
 
+    // Finalization and cleanup have settled before a listener can start the next login.
+    mark_session_finished(&session_id);
     match outcome {
         SessionOutcome::Imported(account) => {
             let cleanup_warning = close_error.or_else(|| cleanup_errors.first().cloned());
@@ -469,25 +487,32 @@ async fn run_session(app: AppHandle, session_id: String, recover: bool) {
         }
     }
 
-    mark_session_finished(&session_id);
     forget_session(&session_id);
 }
 
 /// Final import happens after the official runtime has stopped, off the async worker.
-async fn import_final_credentials(profile_dir: &Path) -> Result<CodexAccount, String> {
+async fn import_final_credentials(profile_dir: &Path, target: Option<&str>) -> Result<CodexAccount, String> {
     let mut last_error = String::new();
     for _ in 0..5 {
         let dir = profile_dir.to_path_buf();
+        let target = target.map(str::to_owned);
         let result = tauri::async_runtime::spawn_blocking(move || {
-            if !official_login_credentials_ready(&dir) {
-                return Err("CODEX_TEMP_LOGIN_INCOMPLETE".to_string());
-            }
-            let account = codex_account::import_from_local_at(&dir)?;
-            // Persist success before cleanup so an interrupted cleanup can safely resume.
             let marker_path = dir.join(SESSION_MARKER_FILE_NAME);
             let mut marker: serde_json::Value =
                 serde_json::from_slice(&fs::read(&marker_path).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
+            if marker.get("queueTarget").and_then(|item| item.as_str()) != target.as_deref() {
+                return Err("CODEX_QUEUE_TARGET_CHANGED".to_string());
+            }
+            let tokens = ready_credentials(&dir).ok_or("CODEX_TEMP_LOGIN_INCOMPLETE")?;
+            let account = if let Some(id) = target {
+                // Verify the final, closed-client token snapshot before any account write.
+                codex_account::check_queued_login_target(&id)?;
+                codex_account::upsert_account_for_reauth(tokens, &id)?
+            } else {
+                codex_account::import_from_local_at(&dir)?
+            };
+            // Persist success before cleanup so an interrupted cleanup can safely resume.
             marker["credentialsImported"] = serde_json::Value::Bool(true);
             fs::write(
                 marker_path,
@@ -500,6 +525,8 @@ async fn import_final_credentials(profile_dir: &Path) -> Result<CodexAccount, St
         .map_err(|e| e.to_string())?;
         match result {
             Ok(account) => return Ok(account),
+            Err(error) if error.starts_with("CODEX_OAUTH_RESTART_REQUIRED")
+                || error.starts_with("CODEX_QUEUE_") => return Err(error),
             Err(error) => last_error = error,
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -596,9 +623,26 @@ fn prepare_blank_profile_dir(profile_dir: &Path) -> Result<(), String> {
     })
 }
 
-fn write_session_marker(profile_dir: &Path, session_id: &str) -> Result<(), String> {
+fn read_queue_target(profile_dir: &Path, session_id: &str) -> Result<Option<String>, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Marker {
+        session_id: String,
+        queue_target: Option<String>,
+    }
+    let raw = fs::read(profile_dir.join(SESSION_MARKER_FILE_NAME))
+        .map_err(|_| "CODEX_TEMP_LOGIN_RECOVERY_NOT_FOUND")?;
+    let marker: Marker = serde_json::from_slice(&raw).map_err(|_| "CODEX_TEMP_LOGIN_RECOVERY_NOT_FOUND")?;
+    if marker.session_id != session_id {
+        return Err("CODEX_TEMP_LOGIN_RECOVERY_NOT_FOUND".into());
+    }
+    Ok(marker.queue_target)
+}
+
+fn write_session_marker(profile_dir: &Path, session_id: &str, target: Option<&str>) -> Result<(), String> {
     let marker = serde_json::json!({
         "sessionId": session_id,
+        "queueTarget": target,
         "createdAt": chrono::Utc::now().timestamp_millis(),
     });
     fs::write(
@@ -621,7 +665,11 @@ fn official_credentials_present(profile_dir: &Path) -> bool {
 }
 
 fn official_login_credentials_ready(profile_dir: &Path) -> bool {
-    codex_account::read_official_oauth_tokens(profile_dir).is_some_and(|tokens| {
+    ready_credentials(profile_dir).is_some()
+}
+
+fn ready_credentials(profile_dir: &Path) -> Option<crate::models::codex::CodexTokens> {
+    codex_account::read_official_oauth_tokens(profile_dir).filter(|tokens| {
         !tokens.id_token.trim().is_empty()
             && !tokens.access_token.trim().is_empty()
             && tokens
@@ -966,4 +1014,17 @@ pub fn ensure_cleanup_loop_started() {
             tokio::time::sleep(CLEANUP_SWEEP_INTERVAL).await;
         }
     });
+}
+
+#[test]
+fn queued_login_recovery_keeps_the_original_target_and_session() {
+    let dir = tempfile::tempdir().unwrap();
+    write_session_marker(dir.path(), "one", Some("draft")).unwrap();
+    assert_eq!(read_queue_target(dir.path(), "one").unwrap().as_deref(), Some("draft"));
+    assert!(read_queue_target(dir.path(), "another").is_err());
+    let marker = dir.path().join(SESSION_MARKER_FILE_NAME);
+    std::fs::write(&marker, r#"{"sessionId":"one","queueTarget":42}"#).unwrap();
+    assert!(read_queue_target(dir.path(), "one").is_err());
+    std::fs::write(&marker, r#"{"sessionId":"one"}"#).unwrap();
+    assert_eq!(read_queue_target(dir.path(), "one").unwrap(), None);
 }

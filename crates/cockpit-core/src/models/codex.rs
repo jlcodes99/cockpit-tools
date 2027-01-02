@@ -91,6 +91,9 @@ pub struct CodexAccount {
     pub agent_identity: Option<CodexAgentIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_name: Option<String>,
+    /// User label. An explicit empty string suppresses legacy tag fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_alias: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_structure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -334,6 +337,7 @@ impl CodexAccount {
             organization_id: None,
             agent_identity: None,
             account_name: None,
+            account_alias: None,
             account_structure: None,
             account_note: None,
             auto_switch_thresholds: None,

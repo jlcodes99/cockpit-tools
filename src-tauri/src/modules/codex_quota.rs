@@ -1553,15 +1553,7 @@ where
         .unwrap_or_default()
         .trim();
     let result = refresh(source_id.to_string()).await;
-    // The WorkBuddy refresh can commit cached-data error state before returning.
-    // Notify both pages on success and failure without inventing a Codex quota.
-    if let Some(app) = crate::get_app_handle() {
-        use tauri::Emitter;
-        let _ = app.emit(
-            "accounts:changed",
-            json!({"platformId": "workbuddy", "accountId": source_id, "reason": "refresh"}),
-        );
-    }
+    // CLI credits are published by the independent login store.
     result?;
     Ok(workbuddy_quota_unavailable())
 }
@@ -2395,12 +2387,7 @@ async fn refresh_account_quota_once(
     };
     if codex_account::is_workbuddy_upstream_provider(&account) {
         return refresh_workbuddy_credits_with(&account, |source_id| async move {
-            let source =
-                crate::modules::workbuddy_account::refresh_account_token(&source_id).await?;
-            if let Some(error) = source.quota_query_last_error {
-                return Err(error);
-            }
-            Ok(())
+            crate::modules::codex_native_api::workbuddy_cli::credits::refresh_account(&source_id).await
         })
         .await;
     }

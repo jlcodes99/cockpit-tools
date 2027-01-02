@@ -40,6 +40,9 @@ export const previewPelican = (batchId: string, itemId: string) =>
   invoke<void>('codex_pelican_preview', { batchId, itemId });
 export const deletePelican = (batchId: string) => invoke<void>('codex_pelican_delete', { batchId });
 
+export const framePelican = (batchId: string, itemId: string) =>
+  invoke<string>('codex_pelican_frame', { batchId, itemId });
+
 export const browserPelican = (batchId: string, itemId: string) =>
   invoke<string>('codex_pelican_browser', { batchId, itemId });
 

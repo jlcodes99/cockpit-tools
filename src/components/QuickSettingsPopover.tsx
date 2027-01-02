@@ -7,6 +7,7 @@ import { LaunchPathSettingsButton } from './LaunchPathSettingsButton';
 import { CodexSwitchRules, type CodexSwitchOrder } from './codex/CodexSwitchRules';
 import { CodexConfigMaintenance } from './codex/CodexConfigMaintenance';
 import { AntigravityAutoSwitchFamilySettings } from './AntigravityAutoSwitchFamilySettings';
+import { CodebuddyCliSettings } from './codebuddy/CodebuddyCliSettings';
 import { GeminiDesktopSettingsPanel } from './gemini/GeminiDesktopSettingsPanel';
 import { isPlatformAvailable } from '../types/platform';
 import { QoderLaunchPathFields } from './QoderCnLaunchDialog';
@@ -284,7 +285,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   zed_quota_alert_threshold: number;
 }
 
-export type QuickSettingsType = StandardQuickSettingsType | 'gemini_desktop';
+export type QuickSettingsType = StandardQuickSettingsType | 'gemini_desktop' | 'codebuddy_cli';
 
 type StandardQuickSettingsType =
   | 'antigravity'
@@ -442,18 +443,20 @@ function QuickSwitchRow({ children, style, top, ...control }: QuickSwitchProps) 
 }
 
 export function QuickSettingsPopover(props: QuickSettingsPopoverProps) {
-  if (props.type === 'gemini_desktop') return isPlatformAvailable('gemini_desktop') ? <GeminiQuickSettings /> : null;
+  if (props.type === 'gemini_desktop' || props.type === 'codebuddy_cli') {
+    return isPlatformAvailable(props.type) ? <StandaloneQuickSettings platform={props.type} /> : null;
+  }
   return <StandardQuickSettingsPopover {...props} type={props.type} />;
 }
 
-function GeminiQuickSettings() {
+function StandaloneQuickSettings({ platform }: { platform: 'gemini_desktop' | 'codebuddy_cli' }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const close = useCallback(() => setIsOpen(false), []);
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(modalRef, isOpen);
   useEscCloseTopmost(isOpen, close, modalRef);
-  const title = `${t('nav.gemini')} ${t('nav.settings')}`;
+  const title = [t(platform === 'gemini_desktop' ? 'nav.gemini' : 'nav.codebuddyCli'), t('nav.settings')].join(' ');
   return (
     <div className="quick-settings-wrapper">
       <button className="btn btn-secondary icon-only" type="button" onClick={() => setIsOpen(true)}
@@ -462,16 +465,16 @@ function GeminiQuickSettings() {
       </button>
       {isOpen && createPortal(
         <div className="modal-overlay qs-overlay">
-          <div className="modal qs-modal qs-modal--gemini_desktop" tabIndex={-1} ref={modalRef} role="dialog" aria-modal="true" aria-label={title}>
+          <div className={'modal qs-modal qs-modal--' + platform} tabIndex={-1} ref={modalRef} role="dialog" aria-modal="true" aria-label={title}>
             <div className="qs-header">
-              <span className="qs-title">{renderPlatformIcon('gemini_desktop', 23)}{title}</span>
-              <PlatformSettingsFind platform="gemini_desktop" />
+              <span className="qs-title">{renderPlatformIcon(platform, 23)}{title}</span>
+              <PlatformSettingsFind platform={platform} />
               <button className="workspace-icon-btn qs-close" type="button" onClick={close} aria-label={t('common.close')}>
                 <X size={16} />
               </button>
             </div>
             <div className="modal-body qs-body">
-              <GeminiDesktopSettingsPanel variant="quick" />
+              {platform === 'gemini_desktop' ? <GeminiDesktopSettingsPanel variant="quick" /> : <CodebuddyCliSettings quick />}
             </div>
           </div>
         </div>, document.body)}

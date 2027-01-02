@@ -13,27 +13,6 @@ use super::{
     lifecycle::{stopping_error, StopSignal},
 };
 
-pub(super) async fn connect_websocket(
-    route: &Route,
-    url: &str,
-    headers: HeaderMap,
-    max_message_bytes: usize,
-    timeout: std::time::Duration,
-    stop: StopSignal,
-) -> Result<(super::websocket_io::UpstreamSocket, HeaderMap), ServiceError> {
-    connect_websocket_tracked(
-        route,
-        url,
-        headers,
-        max_message_bytes,
-        super::contract::ExecutionPolicy::default().websocket_fragment_timeout,
-        timeout,
-        stop,
-        |_| {},
-    )
-    .await
-}
-
 /// Call the tracker only after local validation and when the network future is
 /// actually polled. The caller can discard a proven unsent connect failure.
 pub(super) async fn connect_websocket_tracked(

@@ -425,6 +425,7 @@ fn read_general_config(app: tauri::AppHandle) -> Result<GeneralConfig, String> {
         claude_auto_refresh_minutes: user_config.claude_auto_refresh_minutes,
         codebuddy_auto_refresh_minutes: user_config.codebuddy_auto_refresh_minutes,
         codebuddy_cn_auto_refresh_minutes: user_config.codebuddy_cn_auto_refresh_minutes,
+        codebuddy_cli_auto_refresh_minutes: user_config.codebuddy_cli_auto_refresh_minutes,
         workbuddy_auto_refresh_minutes: user_config.workbuddy_auto_refresh_minutes,
         workbuddy_ai_auto_refresh_minutes: user_config.workbuddy_ai_auto_refresh_minutes,
         minimax_code_auto_refresh_minutes: user_config.minimax_code_auto_refresh_minutes,

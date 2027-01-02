@@ -29,6 +29,8 @@ export function getPlatformLabel(platformId: PlatformId, _t: TFunction): string 
       return 'Grok CLI';
     case 'codebuddy':
       return 'CodeBuddy';
+    case 'codebuddy_cli':
+      return _t('nav.codebuddyCli');
     case 'codebuddy_cn':
       return _t('nav.codebuddyCn', 'WorkBuddy Code CN');
     case 'qoder_cn':

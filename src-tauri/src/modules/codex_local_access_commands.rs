@@ -55,6 +55,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         session_affinity_default_enabled_migrated: true,
         responses_websockets_enabled: false,
         chat_client_tool_search: false,
+        chat_skip_old_reasoning: false,
         switch_notice_mode: Default::default(),
         max_retry_credentials: 0,
         max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,
@@ -687,6 +688,7 @@ pub async fn update_local_access_routing_options(
     max_account_concurrency: u16,
     account_concurrency_wait_ms: u64,
     chat_client_tool_search: Option<bool>,
+    chat_skip_old_reasoning: Option<bool>,
     session_identity_mapping_enabled: Option<bool>,
     switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
 ) -> Result<CodexLocalAccessState, String> {
@@ -702,6 +704,7 @@ pub async fn update_local_access_routing_options(
     };
 
     let search_changed = chat_client_tool_search.is_some_and(|enabled| enabled != collection.chat_client_tool_search);
+    if let Some(enabled) = chat_skip_old_reasoning { collection.chat_skip_old_reasoning = enabled; }
     if let Some(enabled) = chat_client_tool_search {
         collection.chat_client_tool_search = enabled;
     }

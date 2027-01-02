@@ -97,6 +97,7 @@ export async function saveCodexLocalAccessAccounts(
   sessionIdentityMappingEnabled?: boolean,
   switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode,
   chatClientToolSearch?: boolean,
+  chatSkipOldReasoning?: boolean,
 ): Promise<CodexLocalAccessMemberSaveResult> {
   return await invoke("codex_local_access_save_accounts", {
     accountIds,
@@ -109,6 +110,7 @@ export async function saveCodexLocalAccessAccounts(
     sessionIdentityMappingEnabled: sessionIdentityMappingEnabled ?? null,
     switchNoticeMode: switchNoticeMode ?? null,
     chatClientToolSearch: chatClientToolSearch ?? null,
+    chatSkipOldReasoning: chatSkipOldReasoning ?? null,
   });
 }
 
@@ -365,6 +367,7 @@ export async function updateCodexLocalAccessRoutingOptions(payload: {
   sessionAffinityTtlMs: number;
   responsesWebsocketsEnabled: boolean;
   chatClientToolSearch: boolean;
+  chatSkipOldReasoning: boolean;
   switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode;
   maxRetryCredentials: number;
   maxRetryIntervalMs: number;

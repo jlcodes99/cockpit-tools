@@ -20,6 +20,7 @@ export type Page =
   | 'grok'
   | 'codebuddy'
   | 'codebuddy-cn'
+  | 'codebuddy-cli'
   | 'qoder'
   | 'qoder-cn'
   | 'zcode'
@@ -64,6 +65,7 @@ export const MAIN_WINDOW_NAVIGABLE_PAGES: readonly Page[] = [
   'grok',
   'codebuddy',
   'codebuddy-cn',
+  'codebuddy-cli',
   'qoder',
   'qoder-cn',
   'zcode',

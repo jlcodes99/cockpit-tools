@@ -115,7 +115,7 @@ Choose a platform for instructions. Sign-in, quotas and multi-instance support v
 | Category | Platforms and tools |
 | --- | --- |
 | Coding assistants | [Codex](docs/guide.en.md#codex) · [Antigravity / Antigravity IDE / agy](docs/guide.en.md#antigravity) · [Claude Code / Claude Desktop](docs/guide.en.md#claude) · [GitHub Copilot](docs/guide.en.md#copilot) |
-| Editors and terminals | [Devin (Windsurf)](docs/guide.en.md#devin) · [Grok Build (Cursor)](docs/guide.en.md#grok-build) · [Grok CLI](docs/guide.en.md#grok) · [Kiro](docs/guide.en.md#kiro) · [Zed](docs/guide.en.md#zed) · [ZCode](docs/guide.en.md#zcode) |
+| Editors and terminals | [Devin (Windsurf)](docs/guide.en.md#devin) · [Grok Build (Cursor)](docs/guide.en.md#grok-build) · [Grok CLI](docs/guide.en.md#grok) · [CodeBuddy CLI](docs/guide.en.md#codebuddy-cli) · [Kiro](docs/guide.en.md#kiro) · [Zed](docs/guide.en.md#zed) · [ZCode](docs/guide.en.md#zcode) |
 | CodeBuddy / Qoder | [CodeBuddy](docs/guide.en.md#codebuddy) · [WorkBuddy Code CN (CodeBuddy CN)](docs/guide.en.md#workbuddy-code-cn) · [Qoder](docs/guide.en.md#qoder) · [Qoder CN](docs/guide.en.md#qoder-cn) |
 | Trae family | [Trae](docs/guide.en.md#trae) · [TraeWork](docs/guide.en.md#trae) · [Trae CN](docs/guide.en.md#trae) · [TraeWork CN](docs/guide.en.md#trae) |
 | Desktop apps | [Gemini Desktop](docs/guide.en.md#gemini) (macOS only) · [WorkBuddy](docs/guide.en.md#workbuddy) · [WorkBuddy AI](docs/guide.en.md#workbuddy-ai) (macOS and Windows) · [MiniMax Code](docs/guide.en.md#minimax) |

@@ -28,7 +28,8 @@ pub(crate) fn version(raw: &str) -> &str {
 }
 
 fn reason(error: &str) -> &'static str {
-    match error.split(':').next().unwrap_or("") {
+    match error.split([':', '\n']).next().unwrap_or("") {
+        "ANTIGRAVITY_QUOTA_AUTH_REQUIRED" | "error_code=invalid_token" => "login_required",
         "ANTIGRAVITY_SWITCH_BUSY" => "busy_or_conflict",
         "ANTIGRAVITY_SWITCH_STATE_SAVE_FAILED" => "state_save",
         "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE" | "ANTIGRAVITY_UNIFIED_LOGIN_REQUIRED" => "unified_login",

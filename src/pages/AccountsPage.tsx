@@ -68,6 +68,9 @@ import { useModalErrorState } from '../components/ModalErrorMessage'
 import { useMfaCountdown } from '../hooks/useMfaCountdown'
 import { useEnterConfirm } from '../hooks/useEnterConfirm'
 import { AntigravityGcpTosBadge } from '../components/AntigravityGcpTosBadge'
+import { localUsageSummary, useAntigravityAccountWindows } from '../hooks/useAntigravityAccountWindows'
+import { CodexCardPopover } from '../components/codex/CodexCardPopover'
+import '../components/codex/CodexOverviewCard.css'
 import { AntigravityQuotaSection } from '../components/AntigravityQuotaSection'
 import { AntigravityCompactQuotas } from '../components/antigravity/AntigravityCompactQuotas'
 import { brieflyShowQuotaMessage, classifyQuotaFailure, quotaIssue, quotaRefreshFeedback } from '../utils/antigravityQuotaIssue'
@@ -1133,6 +1136,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
     storageKey: buildPaginationPageSizeStorageKey('accounts'),
   })
   const paginatedAccounts = pagination.pageItems
+  const localWindowUsage = useAntigravityAccountWindows(paginatedAccounts, countdownNowMs)
   const paginatedIds = useMemo(
     () => paginatedAccounts.map((account) => account.id),
     [paginatedAccounts]
@@ -2468,9 +2472,46 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
   const resolveGroupLabel = (groupKey: string) =>
     groupKey === untaggedKey ? t('accounts.untagged', '未分组') : groupKey
 
+  const renderCredits = (account: Account, compact = false) => {
+    const credits = formatAntigravityAvailableCredits(account)
+    const usage = localWindowUsage?.get(account.id)
+    const local = usage && !account.quota?.is_forbidden ? localUsageSummary(usage, t) : null
+    if (credits === '' && !local) return null
+    const label = t('common.shared.credits.availableAiCredits')
+    return (
+      <div className={`ag-quota-totals ${compact ? styles.antigravityCredits : 'quota-credits-field'}`}>
+        {credits !== '' && (
+          <span className={compact ? undefined : 'quota-credits-label'} title={`${label}: ${credits}`}>
+            <span>{label}:</span> {credits}
+          </span>
+        )}
+        {local && (
+          <span className="ag-quota-local-usage" onClick={event => event.stopPropagation()}>
+            <CodexCardPopover
+              className="ag-quota-usage-trigger"
+              label={local.title}
+              heading={local.heading}
+              trigger={<><span>{local.label}:</span><bdi>{local.value}</bdi></>}
+            >
+              <dl className="codex-card-stat-list ag-quota-usage-details">
+                {local.rows.map(row => (
+                  <div key={row.id}>
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </CodexCardPopover>
+          </span>
+        )}
+      </div>
+    )
+  }
+
   const renderCustomQuotaSection = (account: Account, isList: boolean = false) => (
     <AntigravityQuotaSection
       items={getQuotaDisplayItems(account)}
+      localWindows={localWindowUsage?.get(account.id)}
       modelItems={isList ? getAntigravityModelQuotaDisplayItems(account, countdownNowMs) : undefined}
       isList={isList}
       isNeedsReauth={antigravityAuthAction(account, verificationStatusMap) === 'verify'}
@@ -2572,7 +2613,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const isCurrent = effectiveCurrentAccountId === account.id
       const tierBadge = getAntigravityTierBadge(account.quota)
       const accountTags = renderAccountTags(account)
-      const availableCreditsDisplay = formatAntigravityAvailableCredits(account)
       const isDisabled = account.disabled
       const isForbidden = Boolean(account.quota?.is_forbidden)
       const isSelected = selected.has(account.id)
@@ -2690,11 +2730,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                 <span>{t('accounts.status.forbidden_msg')}</span>
               </div>
             ) : renderCustomQuotaSection(account, false)}
-            {availableCreditsDisplay !== '' && <div className="quota-credits-field">
-              <span className="quota-credits-label">
-                {t('common.shared.credits.availableAiCredits', 'Available AI Credits')}: {availableCreditsDisplay}
-              </span>
-            </div>}
+            {renderCredits(account)}
           </div>
 
           {accountTags}
@@ -2853,8 +2889,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       items.map((account) => {
         const isCurrent = effectiveCurrentAccountId === account.id
         const tierBadge = getAntigravityTierBadge(account.quota)
-        const credits = formatAntigravityAvailableCredits(account)
-        const creditsText = credits === '' ? '' : `${t('common.shared.credits.availableAiCredits')}: ${credits}`
         const isSelected = selected.has(account.id)
         const isDisabled = account.disabled
         const isForbidden = Boolean(account.quota?.is_forbidden)
@@ -2912,6 +2946,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             <AntigravityCompactQuotas
               groups={visibleGroups}
               items={compactQuotas.byAccount.get(account.id)}
+              localWindows={localWindowUsage?.get(account.id)}
               quotaUnsupported={isAntigravityQuotaUnsupported(account)}
               t={t}
             />
@@ -2960,7 +2995,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
             </div>
             <div className={styles.antigravityAccountMeta}>
               {renderQueryNotice(account)}
-              {creditsText && <span className={styles.antigravityCredits} title={creditsText}>{creditsText}</span>}
+              {renderCredits(account, true)}
               <AccountLastUsed accountId={account.id} lastSwitchedAt={account.last_switched_at} refreshAt={account.quota?.last_updated} createdAt={account.created_at} formatDate={formatDate} />
             </div>
           </div>
@@ -3063,7 +3098,6 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
       const tierBadge = getAntigravityTierBadge(account.quota)
       const accountTags = renderAccountTags(account)
       const accountNote = maskAccountText(account.notes?.trim() || '')
-      const availableCreditsDisplay = formatAntigravityAvailableCredits(account)
       const isForbidden = Boolean(account.quota?.is_forbidden)
       const hasValidModels = Boolean(account.quota?.models && account.quota.models.length > 0)
       const issue = quotaIssue(account)
@@ -3167,11 +3201,7 @@ export function useAccountsPageController({ onNavigate }: AccountsPageProps) {
                   <span>{t('accounts.status.forbidden_msg')}</span>
                 </div>
               ) : renderCustomQuotaSection(account, true)}
-              {availableCreditsDisplay !== '' && <div className="quota-credits-field">
-                <span className="quota-credits-label">
-                  {t('common.shared.credits.availableAiCredits', 'Available AI Credits')}: {availableCreditsDisplay}
-                </span>
-              </div>}
+              {renderCredits(account)}
             </div>
           </td>
           <td>

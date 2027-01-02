@@ -1,3 +1,4 @@
+import { CodexGroupAssignmentMode } from './CodexGroupAssignmentMode'
 import { DialogSurface } from './DialogFrame';
 import { ModalErrorMessage } from "./ModalErrorMessage";
 import { useDialogSession } from "../hooks/useDialogSession";
@@ -5,8 +6,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { FolderPlus, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { CodexAccount } from '../types/codex'
-import type { CodexAccountGroup } from '../services/codexAccountGroupService'
-import { buildCodexAccountPresentation } from '../presentation/platformAccountPresentation'
+import type { CodexAccountGroup, CodexGroupAssignment } from '../services/codexAccountGroupService'
+import type { UnifiedAccountPresentation } from '../presentation/platformAccountPresentation'
+import { isCodexApiKeyAccount } from '../types/codex'
+import { getServiceAccountDetails } from './codex/CodexServiceAccountDetails'
 import './GroupAccountPickerModal.css'
 
 interface CodexGroupAccountPickerModalProps {
@@ -14,9 +17,11 @@ interface CodexGroupAccountPickerModalProps {
   targetGroup: CodexAccountGroup | null
   accounts: CodexAccount[]
   accountGroups: CodexAccountGroup[]
+  resolvePresentation: (account: CodexAccount) => UnifiedAccountPresentation
+  poolIds: ReadonlySet<string>
   maskAccountText: (value?: string | null) => string
   onClose: () => void
-  onConfirm: (payload: { accountIds: string[] }) => Promise<void> | void
+  onConfirm: (payload: { accountIds: string[]; originalIds: string[]; mode: CodexGroupAssignment }) => Promise<void> | void
 }
 
 export function CodexGroupAccountPickerModal({
@@ -25,11 +30,15 @@ export function CodexGroupAccountPickerModal({
   accounts,
   accountGroups,
   maskAccountText,
+  resolvePresentation,
+  poolIds,
   onClose,
   onConfirm,
 }: CodexGroupAccountPickerModalProps) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
+  const initial = useRef<string[]>([])
+  const [mode, setMode] = useState<CodexGroupAssignment>('join')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -37,7 +46,9 @@ export function CodexGroupAccountPickerModal({
 
   useDialogSession(isOpen && targetGroup ? targetGroup.id : null, () => {
     setQuery('')
-    setSelected(new Set(targetGroup?.accountIds ?? []))
+    initial.current = [...(targetGroup?.accountIds ?? [])]
+    setMode('join')
+    setSelected(new Set(initial.current))
     setError('')
   })
 
@@ -53,29 +64,30 @@ export function CodexGroupAccountPickerModal({
     return result
   }, [accountGroups])
 
+  const rows = useMemo(() => {
+    if (!isOpen || !targetGroup) return []
+    return accounts.map(account => {
+      const presentation = resolvePresentation(account)
+      const { note, tags, windows } = getServiceAccountDetails(account, maskAccountText, t)
+      const email = !isCodexApiKeyAccount(account) && account.email !== presentation.displayName
+        ? maskAccountText(account.email) : ''
+      const name = maskAccountText(presentation.displayName)
+      const groups = (groupsByAccountId.get(account.id) ?? []).map(group => maskAccountText(group.name))
+      const groupLabel = groups.length ? groups.join(' · ') : t('accounts.groups.ungrouped')
+      const quota = windows.map(window => `${window.label} ${window.value}`).join(' · ')
+      const tagLabel = tags?.map(tag => `#${tag}`).join(' ')
+      const detail = [groupLabel, tagLabel, note?.trim()].filter(Boolean).join(' · ')
+      return {
+        id: account.id, presentation, name, email, quota, detail,
+        search: [name, email, detail].join(' ').toLowerCase(),
+      }
+    }).sort((a, b) => a.name.localeCompare(b.name))
+  }, [accounts, groupsByAccountId, isOpen, maskAccountText, resolvePresentation, t, targetGroup])
+
   const visibleAccounts = useMemo(() => {
-    if (!targetGroup) return []
-
-    const queryText = query.trim().toLowerCase()
-    let next = [...accounts].sort((a, b) => {
-      const aName = buildCodexAccountPresentation(a, t).displayName.toLowerCase()
-      const bName = buildCodexAccountPresentation(b, t).displayName.toLowerCase()
-      return aName.localeCompare(bName)
-    })
-
-    if (!queryText) return next
-
-    return next.filter((account) => {
-      const presentation = buildCodexAccountPresentation(account, t)
-      const groupNames = (groupsByAccountId.get(account.id) || [])
-        .map((g) => g.name.toLowerCase())
-        .join(' ')
-      return (
-        presentation.displayName.toLowerCase().includes(queryText)
-        || groupNames.includes(queryText)
-      )
-    })
-  }, [accounts, groupsByAccountId, query, t, targetGroup])
+    const term = query.trim().toLowerCase()
+    return term ? rows.filter(row => row.search.includes(term)) : rows
+  }, [query, rows])
 
   const selectedVisibleCount = useMemo(
     () =>
@@ -98,6 +110,7 @@ export function CodexGroupAccountPickerModal({
   const toggleSelectAllVisible = () => {
     if (saving || visibleAccounts.length === 0) return
 
+    setError('')
     setSelected((prev) => {
       const next = new Set(prev)
       if (allVisibleSelected) {
@@ -116,6 +129,7 @@ export function CodexGroupAccountPickerModal({
   const toggleSelect = (accountId: string) => {
     if (saving) return
 
+    setError('')
     setSelected((prev) => {
       const next = new Set(prev)
       if (next.has(accountId)) {
@@ -134,7 +148,7 @@ export function CodexGroupAccountPickerModal({
     setError('')
     try {
       await onConfirm({
-        accountIds: Array.from(selected),
+        accountIds: Array.from(selected), originalIds: initial.current, mode,
       })
       onClose()
     } catch (err) {
@@ -148,12 +162,12 @@ export function CodexGroupAccountPickerModal({
 
   return (
     <div className="modal-overlay">
-      <DialogSurface onDismiss={onClose} aria-labelledby="codex-add-account-group-title" className="modal group-account-picker-modal" onClick={(event) => event.stopPropagation()}>
+      <DialogSurface onDismiss={onClose} aria-labelledby="codex-add-account-group-title" className="modal group-account-picker-modal codex-group-picker" onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <h2 id="codex-add-account-group-title" className="group-account-picker-title">
             <FolderPlus size={18} />
             <span>{t('accounts.groups.addAccounts')}</span>
-            <span className="group-account-picker-target">{targetGroup.name}</span>
+            <span className="group-account-picker-target" title={maskAccountText(targetGroup.name)}>{maskAccountText(targetGroup.name)}</span>
           </h2>
           <button
             className="modal-close"
@@ -165,6 +179,8 @@ export function CodexGroupAccountPickerModal({
         </div>
 
         <div className="modal-body group-account-picker-body">
+          <CodexGroupAssignmentMode t={t} mode={mode} disabled={saving} additionsOnly
+            change={choice => { if (choice !== 'source') { setMode(choice); setError('') } }} />
           <div className="group-account-toolbar">
             <div className="group-account-search">
               <Search size={16} className="group-account-search-icon" />
@@ -172,7 +188,8 @@ export function CodexGroupAccountPickerModal({
                 type="text"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={t('accounts.search')}
+                placeholder={t('accounts.groups.searchMembers')}
+                aria-label={t('accounts.groups.searchMembers')}
               />
             </div>
           </div>
@@ -180,6 +197,7 @@ export function CodexGroupAccountPickerModal({
           <div className="group-account-item group-account-item-header">
             <input
               ref={selectAllCheckboxRef}
+              aria-label={t('common.selectAll')}
               type="checkbox"
               checked={allVisibleSelected}
               onChange={toggleSelectAllVisible}
@@ -196,50 +214,35 @@ export function CodexGroupAccountPickerModal({
             {visibleAccounts.length === 0 ? (
               <div className="group-account-empty">{t('accounts.groups.accountPickerEmpty')}</div>
             ) : (
-              visibleAccounts.map((account) => {
-                const currentGroups = groupsByAccountId.get(account.id) || []
-                const presentation = buildCodexAccountPresentation(account, t)
-                const isChecked = selected.has(account.id)
-                const isUngrouped = currentGroups.length === 0
-
+              visibleAccounts.map(({ id, name, email, presentation, quota, detail }) => {
+                const checked = selected.has(id)
                 return (
-                  <label
-                    key={account.id}
-                    className={`group-account-item${isChecked ? ' is-current' : ''}`}
-                  >
+                  <label key={id} className={`group-account-item${checked ? ' is-current' : ''}`}>
                     <input
                       type="checkbox"
-                      checked={isChecked}
+                      checked={checked}
                       disabled={saving}
-                      onChange={() => toggleSelect(account.id)}
+                      onChange={() => toggleSelect(id)}
                     />
-                    <div className="group-account-main">
-                      <span
-                        className="group-account-email"
-                        title={maskAccountText(presentation.displayName)}
-                      >
-                        {maskAccountText(presentation.displayName)}
-                      </span>
-                      <div className="group-account-meta">
-                        <span className={`tier-badge ${presentation.planClass} group-account-tier-badge`}>
-                          {presentation.planLabel}
-                        </span>
-                        {isUngrouped ? (
-                          <span className="group-account-badge is-ungrouped">
-                            {t('accounts.groups.ungrouped')}
+                    <span className="codex-group-picker-info">
+                      <span className="codex-group-picker-line">
+                        <strong title={name}>{name}</strong>
+                        {email && <span title={email}>{email}</span>}
+                        <span
+                          className={`tier-badge codex-account-plan-badge ${presentation.planClass}`}
+                          title={presentation.planTitle || presentation.planLabel}
+                        >{presentation.planLabel}</span>
+                        {poolIds.has(id) && (
+                          <span className="codex-group-picker-member" title={t('codex.card.joined')}>
+                            {t('codex.card.joined')}
                           </span>
-                        ) : (
-                          currentGroups.map((g) => (
-                            <span
-                              key={g.id}
-                              className={`group-account-badge${g.id === targetGroup.id ? ' is-current-target' : ''}`}
-                            >
-                              {g.name}
-                            </span>
-                          ))
                         )}
-                      </div>
-                    </div>
+                      </span>
+                      <span className="codex-group-picker-line">
+                        {quota && <span className="codex-group-picker-quota" title={quota}>{quota}</span>}
+                        <span title={detail}>{detail}</span>
+                      </span>
+                    </span>
                   </label>
                 )
               })

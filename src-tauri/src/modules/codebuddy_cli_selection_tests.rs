@@ -6,6 +6,40 @@ fn account(region: Region) -> AccountRef {
 }
 
 #[test]
+fn codebuddy_cli_personal_terminal_request_preserves_the_id_and_an_independent_working_directory() {
+    use super::{LaunchAccount, LaunchRequest, LaunchTarget};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dir = root.join("test dir with spaces");
+    let target: LaunchTarget = serde_json::from_value(serde_json::json!({
+        "kind": "account", "account": {"cliLoginId": "same-id"},
+        "workingDir": dir, "rememberWorkingDir":true
+    })).unwrap();
+    assert!(target.remembers_working_dir());
+    let LaunchTarget::Account { account, working_dir, .. } = target else { panic!() };
+    let request = LaunchRequest {
+        account,
+        data_dir: root.into(),
+        working_dir: working_dir.unwrap(),
+        instance_id: None,
+        resume: None,
+        recover: false,
+        custom_command: None,
+        language: "en".into(),
+    };
+    let decoded = LaunchRequest::decode(&request.encode().unwrap()).unwrap();
+    let payload = serde_json::to_value(&decoded).unwrap();
+    assert_eq!(payload["account"], serde_json::json!({"cliLoginId":"same-id"}));
+    assert_eq!(decoded.cli_command().unwrap_err(), "workingDirInvalid");
+    std::fs::create_dir(&dir).unwrap();
+    decoded.remember_working_dir().unwrap();
+    assert_eq!(super::read_working_dir(root, &decoded.account).unwrap(), Some(dir));
+    let editor = LaunchAccount::Editor(AccountRef { account_id: "same-id".into(), region: Region::China });
+    assert_eq!(super::read_working_dir(root, &editor).unwrap(), None);
+    assert_eq!(super::read_working_dir(root, &LaunchAccount::Personal { id: "another".into() }).unwrap(), None);
+}
+
+#[test]
 fn codebuddy_selection_blocks_old_refresh_even_when_pointer_publication_fails() {
     let gate = DefaultCliSelection::default();
     let result = gate.select(account(Region::China), || Err("fixture publication failure".into()), || panic!("auth must not change after publication failure"));

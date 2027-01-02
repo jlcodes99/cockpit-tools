@@ -837,6 +837,12 @@ impl RequestTracker {
         Ok(())
     }
 
+    pub(super) fn quota_failover(&mut self, decision: super::diagnostics::QuotaFailover) {
+        if let Some(attempt) = self.diagnostics.as_mut().and_then(|context| context.attempts.last_mut()) {
+            attempt.quota_failover = Some(decision);
+        }
+    }
+
     pub(super) fn request_quota_refresh(&self) {
         if let Some((account, _)) = self.quota_candidate() { self.host.request_quota_refresh(account); }
     }

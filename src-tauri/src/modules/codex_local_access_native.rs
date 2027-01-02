@@ -1347,6 +1347,7 @@ impl native_contract::Host for NativeHostBridge {
                 compaction_model: collection.compaction_model.clone(),
                 // Rebuilding is native protocol behavior, not a persisted user setting.
                 account_switch_rebuild: true,
+                chat_skip_old_reasoning: collection.chat_skip_old_reasoning,
                 open_timeout,
                 idle_timeout: Duration::from_millis(
                     limits.sidecar_stream_idle_timeout_ms.max(1000),

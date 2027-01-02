@@ -85,7 +85,7 @@ test('stale ACP quota explains the availability gap without offering recovery or
     isOpen: true, accountIds: cliIds, accounts: cli.healthAccounts, unconfirmedCount: 0,
     accountHealth: [], accountPoolHealth: [], actionBusy: false, maskAccountText: () => '***',
   })));
-  assert.match(cliMarkup, /WorkBuddy CLI · 需要重新登录/);
+  assert.match(cliMarkup, /CodeBuddy CLI · 需要重新登录/);
   assert.match(cliMarkup, /未绑定独立 CLI 账号/);
   assert.doesNotMatch(cliMarkup, /OAuth 授权可能已失效|@example\.invalid|workbuddy-oauth:/);
 });

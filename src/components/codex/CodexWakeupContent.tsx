@@ -680,7 +680,8 @@ export function CodexWakeupContent({
     accounts.forEach((account) => {
       const presentation = buildCodexAccountPresentation(account, t);
       map.set(account.id, {
-        email: isCodexApiKeyAccount(account) ? presentation.displayName : (account.email || account.id).trim() || account.id,
+        email: isCodexApiKeyAccount(account) ? presentation.displayName
+          : [...new Set([account.account_alias?.trim(), (account.email || account.id).trim() || account.id].filter(Boolean))].join(' · '),
         contextText: resolveAccountContextText(account, t),
         planLabel: presentation.planLabel,
         planClass: presentation.planClass || 'unknown',

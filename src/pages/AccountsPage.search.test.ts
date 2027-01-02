@@ -21,6 +21,7 @@ function renderOverview(rememberFilters = true) {
   const history = { records: [], refresh: noop };
   const filterAccountsByGroup = (items: Account[]) => items.filter((account) => account.id !== '4');
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
+    '../hooks/useAntigravityAccountWindows': { useAntigravityAccountWindows: () => undefined },
     '../components/platform/AccountAppearance': { useModernAccounts: () => true, AccountCard: 'div' },
     './AccountsOverviewView': {},
     '../components/AccountLastUsed': {},

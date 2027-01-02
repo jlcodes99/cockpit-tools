@@ -2126,7 +2126,7 @@ fn sanitize_collection_with_accounts(
     if let Some(bound_id) = collection.bound_oauth_account_id.as_deref() {
         if !keep_reference(bound_id, &valid_bound_oauth_account_ids) {
             collection.bound_oauth_account_id = None;
-            changed |= normalize_bound_oauth_quota_reserve(&mut collection.bound_oauth_quota_reserve, false);
+            normalize_bound_oauth_quota_reserve(&mut collection.bound_oauth_quota_reserve, false);
             changed = true;
         }
     }
@@ -2330,6 +2330,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 session_affinity_default_enabled_migrated: true,
                 responses_websockets_enabled: false,
                 chat_client_tool_search: false,
+                chat_skip_old_reasoning: false,
                 switch_notice_mode: Default::default(),
                 max_retry_credentials: 0,
                 max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,

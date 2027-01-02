@@ -6,7 +6,7 @@ use base64::{engine::general_purpose, Engine as _};
 use rand::RngCore;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 pub(crate) const KEY_FILE: &str = "secure-account-storage.key";

@@ -307,7 +307,7 @@ interface AccountRegistry {
   byId: Record<PlatformId, Map<string, TransferAccountRecord>>;
 }
 
-const ACCOUNT_LOADERS: Record<PlatformId, AccountLoader> = {
+const ACCOUNT_LOADERS: Record<PlatformId, AccountLoader | null> = {
   antigravity: async () => (await accountService.listAccounts()) as unknown as TransferAccountRecord[],
   antigravity_ide: async () =>
     (await accountService.listAccounts()) as unknown as TransferAccountRecord[],
@@ -323,6 +323,7 @@ const ACCOUNT_LOADERS: Record<PlatformId, AccountLoader> = {
   cursor: async () => (await cursorService.listCursorAccounts()) as unknown as TransferAccountRecord[],
   grok: async () => (await grokService.listGrokAccounts()) as unknown as TransferAccountRecord[],
   codebuddy: async () => (await codebuddyService.listCodebuddyAccounts()) as unknown as TransferAccountRecord[],
+  codebuddy_cli: null, // Independent CLI homes are not part of desktop account transfers.
   codebuddy_cn: async () =>
     (await codebuddyCnService.listCodebuddyCnAccounts()) as unknown as TransferAccountRecord[],
   qoder: async () => (await qoderService.listQoderAccounts()) as unknown as TransferAccountRecord[],
@@ -442,7 +443,9 @@ function buildAccountRegistry(
 async function loadAccountRegistry(): Promise<AccountRegistry> {
   const entries: Array<readonly [PlatformId, TransferAccountRecord[]]> = [];
   for (const platform of ALL_PLATFORM_IDS) {
-    const accounts = await ACCOUNT_LOADERS[platform]();
+    const load = ACCOUNT_LOADERS[platform];
+    if (!load) continue;
+    const accounts = await load();
     entries.push([platform, accounts] as const);
   }
 
@@ -1117,7 +1120,7 @@ async function exportConfigBundle(registry: AccountRegistry): Promise<DataTransf
     (async () => {
       const entries: Array<[string, ExportedAccountGroup[]]> = [];
       for (const platform of ALL_PLATFORM_IDS) {
-        if (platform === 'antigravity' || platform === 'antigravity_ide' || platform === 'codex' || !isAccountPlatform(platform)) {
+        if (platform === 'antigravity' || platform === 'antigravity_ide' || platform === 'codex' || !isAccountPlatform(platform) || !ACCOUNT_LOADERS[platform]) {
           continue;
         }
         const groups = await getPlatformGroups(platform);

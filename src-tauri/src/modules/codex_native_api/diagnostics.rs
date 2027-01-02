@@ -249,9 +249,24 @@ pub struct ClientOutcome {
     pub local_rejection: bool,
 }
 
+/// Only the decision is persisted. No input, credentials or upstream text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuotaFailover {
+    Switched,
+    SelectedAccount,
+    HistoryUnavailable,
+    NoCandidate,
+    RetryLimit,
+    NotReplayable,
+    SelectionFailed,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticAttempt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_failover: Option<QuotaFailover>,
     /// Only when the gateway ends the request differently after this attempt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_outcome: Option<ClientOutcome>,

@@ -6,26 +6,6 @@ use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(super) const MAX_REPLACEMENTS: usize = 4;
-pub(super) const IDS: &[&str] = &[
-    "function",
-    "custom",
-    "namespace",
-    "tool_search_client",
-    "tool_search",
-    "web_search",
-    "image_generation",
-    "file_search",
-    "code_interpreter",
-    "computer_use",
-    "mcp",
-    "programmatic_tool_calling",
-    "image_input",
-    "file_input",
-    "audio_input",
-    "video_input",
-    "compact",
-];
-
 fn tool_id(tool: &Value) -> &str {
     match tool["type"].as_str().unwrap_or("") {
         "function" | "function_call" | "function_call_output" => "function",
