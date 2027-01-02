@@ -485,6 +485,7 @@ function builtinTimeoutPresetValue(id: BuiltinTimeoutPresetId = "long_wait"): Co
     sidecarStreamOpenMaxAttempts: shortWait ? 2 : 1,
     sidecarStreamKeepaliveSeconds: 15,
     websocketConnectTimeoutMs: 30000,
+    websocketConnectBudgetMs: 60000,
     websocketInitialMessageTimeoutMs: 30000,
     websocketFragmentTimeoutMs: 60000,
     websocketIdleTimeoutMs: 300000,
@@ -530,6 +531,7 @@ function timeoutDraftsFromValue(
     websocketConnectTimeoutMs: formatSeconds(
       timeouts.websocketConnectTimeoutMs,
     ),
+    websocketConnectBudgetMs: formatSeconds(timeouts.websocketConnectBudgetMs ?? 60000),
     websocketInitialMessageTimeoutMs: formatSeconds(
       timeouts.websocketInitialMessageTimeoutMs,
     ),
@@ -3055,6 +3057,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
       "sidecarImageStreamOpenTimeoutMs",
       "sidecarImageStreamIdleTimeoutMs",
       "websocketConnectTimeoutMs",
+      "websocketConnectBudgetMs",
       "websocketInitialMessageTimeoutMs",
       "websocketIdleTimeoutMs",
       "websocketHeartbeatIntervalMs",
@@ -3221,6 +3224,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
       sidecarStreamKeepaliveSeconds: keepalive,
       websocketConnectTimeoutMs:
         (parsedSeconds.get("websocketConnectTimeoutMs") ?? 30) * 1000,
+      websocketConnectBudgetMs:
+        (parsedSeconds.get("websocketConnectBudgetMs") ?? 60) * 1000,
       websocketInitialMessageTimeoutMs:
         (parsedSeconds.get("websocketInitialMessageTimeoutMs") ?? 30) * 1000,
       websocketIdleTimeoutMs:

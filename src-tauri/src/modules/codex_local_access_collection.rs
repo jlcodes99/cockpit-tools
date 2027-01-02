@@ -1665,6 +1665,11 @@ fn normalize_timeouts(timeouts: &mut CodexLocalAccessTimeouts) -> bool {
         defaults.websocket_connect_timeout_ms,
         LOCAL_ACCESS_TIMEOUT_MAX_MS,
     );
+    timeouts.websocket_connect_budget_ms = clamp_timeout_ms(
+        timeouts.websocket_connect_budget_ms,
+        defaults.websocket_connect_budget_ms,
+        LOCAL_ACCESS_TIMEOUT_MAX_MS,
+    );
     timeouts.websocket_initial_message_timeout_ms = clamp_timeout_ms(
         timeouts.websocket_initial_message_timeout_ms,
         defaults.websocket_initial_message_timeout_ms,

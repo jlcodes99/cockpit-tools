@@ -162,6 +162,7 @@ export interface CodexLocalAccessTimeouts {
   sidecarStreamOpenMaxAttempts: number;
   sidecarStreamKeepaliveSeconds: number;
   websocketConnectTimeoutMs: number;
+  websocketConnectBudgetMs: number;
   websocketInitialMessageTimeoutMs: number;
   websocketFragmentTimeoutMs: number;
   websocketIdleTimeoutMs: number;

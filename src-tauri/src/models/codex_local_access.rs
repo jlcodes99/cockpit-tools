@@ -423,6 +423,10 @@ fn default_websocket_connect_timeout_ms() -> u64 {
     30 * 1000
 }
 
+fn default_websocket_connect_budget_ms() -> u64 {
+    60 * 1000
+}
+
 fn default_websocket_initial_message_timeout_ms() -> u64 {
     30 * 1000
 }
@@ -496,6 +500,8 @@ pub struct CodexLocalAccessTimeouts {
     pub sidecar_stream_keepalive_seconds: u16,
     #[serde(default = "default_websocket_connect_timeout_ms")]
     pub websocket_connect_timeout_ms: u64,
+    #[serde(default = "default_websocket_connect_budget_ms")]
+    pub websocket_connect_budget_ms: u64,
     #[serde(default = "default_websocket_initial_message_timeout_ms")]
     pub websocket_initial_message_timeout_ms: u64,
     #[serde(default = "default_websocket_fragment_timeout_ms")]
@@ -534,6 +540,7 @@ impl Default for CodexLocalAccessTimeouts {
             sidecar_stream_open_max_attempts: default_sidecar_stream_open_max_attempts(),
             sidecar_stream_keepalive_seconds: default_sidecar_stream_keepalive_seconds(),
             websocket_connect_timeout_ms: default_websocket_connect_timeout_ms(),
+            websocket_connect_budget_ms: default_websocket_connect_budget_ms(),
             websocket_initial_message_timeout_ms: default_websocket_initial_message_timeout_ms(),
             websocket_fragment_timeout_ms: default_websocket_fragment_timeout_ms(),
             websocket_idle_timeout_ms: default_websocket_idle_timeout_ms(),

@@ -25,6 +25,8 @@ use super::{
 
 #[path = "websocket_antigravity.rs"]
 mod antigravity;
+#[path = "websocket_dial.rs"]
+mod dial;
 #[path = "websocket_history.rs"]
 mod history;
 #[path = "websocket_protocol.rs"]
@@ -1602,8 +1604,7 @@ pub(super) fn websocket_transport_changed(
     next: &super::contract::Route,
 ) -> bool {
     let stable_assertion = previous
-        .transport_identity
-        .as_deref()
+        .transport_pool()
         .is_some_and(|identity| !identity.is_empty())
         && previous.transport_identity == next.transport_identity;
     let endpoint_changed = match (&previous.websocket_endpoint, &next.websocket_endpoint) {
@@ -1812,27 +1813,35 @@ async fn open_response(
             }
             return Err(retries.last_upstream_failure.clone().unwrap_or(error));
         }
+        let connect_timeout = retries.dial.begin(policy)?;
         let connected = super::transport::connect_websocket_tracked(
             &prepared.route,
             &url,
             headers,
             state.options.max_event_bytes,
             policy.websocket_fragment_timeout,
-            policy.websocket_connect_timeout.min(
+            connect_timeout.min(
                 deadline.cap(opening.prepare_deadline())
                     .saturating_duration_since(tokio::time::Instant::now()),
             ),
             state.stop.clone(),
             |headers| {
                 tracker.begin_attempt("websocket");
+                if retries.dial.switched { tracker.dial_activity(true); }
                 tracker.capability_fallback(prepared.capability_fallback.clone());
                 tracker.upstream_headers(headers);
             },
         )
         .await;
         let (mut upstream, response_headers) = match connected {
-            Ok(value) => value,
+            Ok(value) => {
+                retries.dial.finish(tracker);
+                value
+            }
             Err(error) => {
+                if !dial::is_dial(&error) {
+                    retries.dial.finish(tracker);
+                }
                 if error.upstream_not_sent {
                     tracker.discard_unsent_attempt();
                 } else {
@@ -2109,6 +2118,7 @@ async fn open_response(
 
 #[derive(Default)]
 struct OpeningRetries {
+    dial: dial::Budget,
     refreshed: bool,
     credentials: usize,
     send: u8,
@@ -2270,6 +2280,9 @@ async fn retry_opening_failure(
             }
             Err(_) => {}
         }
+    }
+    if matches!(kind, OpeningFailure::Send) && dial::is_dial(error) {
+        return Box::pin(dial::recover(state, prepared, tracker, policy, deadline, retries, error)).await;
     }
     let backoff = match kind {
         OpeningFailure::Send if !error.upstream_not_sent && retries.send < policy.send_retries => {

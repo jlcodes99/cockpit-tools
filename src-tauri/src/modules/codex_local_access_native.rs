@@ -1380,6 +1380,7 @@ impl native_contract::Host for NativeHostBridge {
                 bootstrap_retries: limits.sidecar_streaming_bootstrap_retries,
                 keepalive: Duration::from_secs(limits.sidecar_stream_keepalive_seconds.into()),
                 immediate_sse: collection.immediate_sse_response,
+                websocket_connect_budget: Duration::from_millis(limits.websocket_connect_budget_ms.max(1000)),
                 websocket_connect_timeout: Duration::from_millis(
                     limits.websocket_connect_timeout_ms.max(1000),
                 ),

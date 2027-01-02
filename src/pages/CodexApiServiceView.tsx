@@ -2571,6 +2571,18 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                       }
                     />
                   </label>
+                  <label title={t("codex.apiService.timeouts.websocketBudgetHelp")}>
+                    <span>{t("codex.apiService.timeouts.websocketBudget")}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={600}
+                      value={timeoutDrafts.websocketConnectBudgetMs}
+                      onChange={(event) =>
+                        updateTimeoutDraft("websocketConnectBudgetMs", event.target.value)
+                      }
+                    />
+                  </label>
                   <label>
                     <span>
                       {t(

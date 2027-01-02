@@ -1214,6 +1214,31 @@ async fn composer_predictions_skip_denied_origin_and_target_without_upstream_or_
 }
 
 #[tokio::test]
+async fn websocket_shared_proxy_skip_does_not_remove_a_peer_from_quota_retries() {
+    use crate::modules::codex_native_api::{mapping, server::AppState};
+    let fixture = Fixture::start(policy(), false, |_, _| success()).await;
+    let (state, _stop) = AppState::test_state(
+        fixture.host.clone(), fixture._temp.path().join("routes.sqlite"),
+    ).await;
+    let caller = fixture.host.authorize("fixture-only").await.unwrap();
+    let mut prepared = mapping::prepare(
+        &state, &caller, &HeaderMap::new(),
+        json!({"model":"model", "input":[{"role":"user","content":"hi"}]}), None,
+    ).await.unwrap();
+    assert_eq!(prepared.route.account_id, "0");
+    // Peer 1 shares the failed path, but only for this dial failure.
+    assert!(mapping::retry_different_transport(&state, &mut prepared, |route| {
+        route.account_id != "1"
+    }).await.unwrap());
+    assert_eq!(prepared.route.account_id, "2");
+    mapping::retry_other_account(&state, &mut prepared).await.unwrap();
+    assert_eq!(prepared.route.account_id, "1");
+    drop(prepared);
+    drop(state);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn compaction_model_applies_to_standalone_compact() {
     let fixture = Fixture::start_capturing(
         ExecutionPolicy { compaction_model: Some("gpt-6-luna".into()), ..policy() },
