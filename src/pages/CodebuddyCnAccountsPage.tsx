@@ -208,6 +208,7 @@ export function CodebuddyCnAccountsPage() {
       addWithToken: codebuddyCnService.addCodebuddyCnAccountWithToken,
       exportAccounts: codebuddyCnService.exportCodebuddyCnAccounts,
       injectToVSCode: codebuddyCnService.injectCodebuddyCnToVSCode,
+      openWebview: codebuddyCnService.openCodebuddyCnWebview,
     },
     getDisplayEmail: (account) => getCodebuddyAccountDisplayEmail(account),
     isAccountAuthExpired: (accountId) => useCodebuddyCnAccountStore.getState().accounts.some(

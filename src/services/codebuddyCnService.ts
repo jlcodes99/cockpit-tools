@@ -71,6 +71,19 @@ export async function cancelCodebuddyCnOAuthLogin(loginId?: string): Promise<voi
   return await invoke('codebuddy_cn_oauth_login_cancel', { loginId: loginId ?? null });
 }
 
+export interface CodebuddyCnWebviewSessionInfo {
+  id: string;
+  accountId: string;
+  email: string;
+  webviewLabel: string;
+  consoleUrl: string;
+  startedAt: number;
+}
+
+export async function openCodebuddyCnWebview(accountId: string): Promise<CodebuddyCnWebviewSessionInfo> {
+  return await invoke('open_codebuddy_cn_webview', { accountId });
+}
+
 // 微信开发者工具（WXIDE）匿名号作为 CodeBuddy CN 的第二授权渠道。
 // 扫码完成后后端直接把账号写入 CodeBuddy CN 账号池。
 export async function startCodebuddyCnWxideOAuthLogin(): Promise<CodebuddyCnOAuthLoginStartResponse> {
