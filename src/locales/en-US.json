@@ -7986,7 +7986,7 @@
       "responseModelDiffers": "The reported model differs from the model sent.",
       "topPDrift": {
         "title": "top_p drift warning",
-        "badge": "top_p {{value}}",
+        "badge": "top_p drift {{value}}",
         "detail": "Client omitted top_p, but upstream echoed {{value}}. Possible parameter drift—consider running a Pelican fingerprint recheck (warning only; account was not disabled).",
         "observed": "Observed top_p",
         "clientSent": "Client sent top_p",

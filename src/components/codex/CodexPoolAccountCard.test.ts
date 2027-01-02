@@ -164,7 +164,7 @@ test('pool card shows compact amber top_p drift warning without marking the acco
   });
   const html = c.html();
   assert.ok(html.includes('codex-pool-card-top-p-warning'));
-  assert.match(html, /top_p 0\.98/);
+  assert.match(html, /top_p 偏移 0\.98/);
   assert.match(html, /data-tone="available"/);
 
   c.page.healthByAccountId.set(id, {

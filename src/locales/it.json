@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "Il modello dichiarato è diverso da quello inviato.",
       "topPDrift": {
         "title": "Avviso di deriva top_p",
-        "badge": "top_p {{value}}",
+        "badge": "Deriva top_p {{value}}",
         "detail": "Il client ha omesso top_p, ma l'upstream ha restituito {{value}}. Possibile deriva dei parametri: esegui un ricontrollo impronta Pelican (solo avviso; l'account non è stato disattivato).",
         "observed": "top_p osservato",
         "clientSent": "top_p inviato dal client",

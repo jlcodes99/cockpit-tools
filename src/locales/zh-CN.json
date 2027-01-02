@@ -7986,7 +7986,7 @@
       "responseModelDiffers": "上游回报的模型与发送的模型不同。",
       "topPDrift": {
         "title": "top_p 参数偏移预警",
-        "badge": "top_p {{value}}",
+        "badge": "top_p 偏移 {{value}}",
         "detail": "未传 top_p 但上游回显 {{value}}，疑似参数偏移，建议运行 Pelican 指纹复检（仅预警，未自动停号）。",
         "observed": "上游回报 top_p",
         "clientSent": "客户端已传 top_p",

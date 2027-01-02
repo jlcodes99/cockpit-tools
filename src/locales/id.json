@@ -7780,7 +7780,7 @@
       "responseModelDiffers": "Model yang dilaporkan berbeda dari model yang dikirim.",
       "topPDrift": {
         "title": "Peringatan penyimpangan top_p",
-        "badge": "top_p {{value}}",
+        "badge": "Penyimpangan top_p {{value}}",
         "detail": "Klien tidak mengirim top_p, tetapi upstream mengembalikan {{value}}. Kemungkinan penyimpangan parameter — pertimbangkan menjalankan pemeriksaan ulang sidik jari Pelican (hanya peringatan; akun tidak dinonaktifkan).",
         "observed": "top_p teramati",
         "clientSent": "Klien mengirim top_p",

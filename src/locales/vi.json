@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "Mô hình trong phản hồi khác với mô hình đã gửi.",
       "topPDrift": {
         "title": "Cảnh báo lệch tham số top_p",
-        "badge": "top_p {{value}}",
+        "badge": "Lệch top_p {{value}}",
         "detail": "Client không gửi top_p nhưng upstream phản hồi {{value}}. Nghi ngờ lệch tham số — nên chạy kiểm tra lại dấu vân tay Pelican (chỉ cảnh báo, không tự động vô hiệu hóa tài khoản).",
         "observed": "top_p quan sát được",
         "clientSent": "Client đã gửi top_p",

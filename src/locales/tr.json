@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "Bildirilen model gönderilen modelden farklı.",
       "topPDrift": {
         "title": "top_p sapma uyarısı",
-        "badge": "top_p {{value}}",
+        "badge": "top_p sapma {{value}}",
         "detail": "İstemci top_p göndermedi ancak üst akış {{value}} döndürdü. Olası parametre sapması — Pelican parmak izi yeniden kontrolü çalıştırmanız önerilir (yalnızca uyarı; hesap devre dışı bırakılmadı).",
         "observed": "Gözlemlenen top_p",
         "clientSent": "İstemci top_p gönderdi",

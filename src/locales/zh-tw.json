@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "上游回報的模型與送出的模型不同。",
       "topPDrift": {
         "title": "top_p 參數偏移預警",
-        "badge": "top_p {{value}}",
+        "badge": "top_p 偏移 {{value}}",
         "detail": "未傳 top_p 但上游回顯 {{value}}，疑似參數偏移，建議執行 Pelican 指紋複檢（僅預警，未自動停號）。",
         "observed": "上游回報 top_p",
         "clientSent": "用戶端已傳 top_p",

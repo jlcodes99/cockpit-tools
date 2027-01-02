@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "Das gemeldete Modell weicht vom gesendeten Modell ab.",
       "topPDrift": {
         "title": "top_p-Abweichungswarnung",
-        "badge": "top_p {{value}}",
+        "badge": "top_p-Abweichung {{value}}",
         "detail": "Der Client hat kein top_p gesendet, aber der Upstream meldete {{value}}. Mögliche Parameterabweichung – bitte eine Pelican-Fingerabdruck-Nachprüfung ausführen (nur Warnung; Konto wurde nicht deaktiviert).",
         "observed": "Beobachtetes top_p",
         "clientSent": "Client hat top_p gesendet",

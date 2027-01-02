@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "応答のモデルは送信したモデルと異なります。",
       "topPDrift": {
         "title": "top_p パラメータずれ警告",
-        "badge": "top_p {{value}}",
+        "badge": "top_p ずれ {{value}}",
         "detail": "クライアントは top_p を指定していませんが、上流が {{value}} を返しました。パラメータのずれが疑われます。Pelican フィンガープリント再確認をおすすめします（警告のみ、アカウントは自動停止されません）。",
         "observed": "観測された top_p",
         "clientSent": "クライアントが top_p を送信",

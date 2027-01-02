@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "응답 모델이 전송한 모델과 다릅니다.",
       "topPDrift": {
         "title": "top_p 파라미터 편차 경고",
-        "badge": "top_p {{value}}",
+        "badge": "top_p 편차 {{value}}",
         "detail": "클라이언트가 top_p를 보내지 않았지만 업스트림이 {{value}}를 반환했습니다. 파라미터 편차가 의심되니 Pelican 지문 재검사를 권장합니다(경고 전용, 계정 자동 비활성화 안 함).",
         "observed": "관측된 top_p",
         "clientSent": "클라이언트가 top_p 전송",

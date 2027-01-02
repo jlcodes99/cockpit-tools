@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "Le modèle indiqué diffère du modèle envoyé.",
       "topPDrift": {
         "title": "Avertissement de dérive top_p",
-        "badge": "top_p {{value}}",
+        "badge": "Dérive top_p {{value}}",
         "detail": "Le client n'a pas envoyé top_p, mais l'amont a renvoyé {{value}}. Dérive de paramètre possible : lancez une vérification d'empreinte Pelican (avertissement uniquement ; le compte n'a pas été désactivé).",
         "observed": "top_p observé",
         "clientSent": "top_p envoyé par le client",

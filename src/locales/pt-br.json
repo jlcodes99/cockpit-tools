@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "O modelo informado difere do modelo enviado.",
       "topPDrift": {
         "title": "Aviso de desvio de top_p",
-        "badge": "top_p {{value}}",
+        "badge": "Desvio top_p {{value}}",
         "detail": "O cliente omitiu top_p, mas o upstream retornou {{value}}. Possível desvio de parâmetro — considere executar uma reverificação de impressão digital Pelican (apenas aviso; a conta não foi desativada).",
         "observed": "top_p observado",
         "clientSent": "Cliente enviou top_p",

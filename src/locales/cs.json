@@ -7732,7 +7732,7 @@
       "responseModelDiffers": "Hlášený model se liší od odeslaného.",
       "topPDrift": {
         "title": "Upozornění na odchylku top_p",
-        "badge": "top_p {{value}}",
+        "badge": "Odchylka top_p {{value}}",
         "detail": "Klient neposlal top_p, ale upstream vrátil {{value}}. Možná odchylka parametru — zvažte opětovnou kontrolu otisku Pelican (pouze upozornění; účet nebyl zakázán).",
         "observed": "Zjištěné top_p",
         "clientSent": "Klient poslal top_p",
