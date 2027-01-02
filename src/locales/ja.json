@@ -3594,6 +3594,7 @@
     "downloading": "ダウンロード中...",
     "restarting": "再起動中...",
     "installSuccess": "更新をインストールしました。再起動中...",
+    "installPathUnavailable": "現在のインストール先を確認できません。更新を手動でダウンロードし、インストール時に元のフォルダーを選択してください。",
     "autoUpdateFailed": "自動更新に失敗しました。手動でダウンロードできます。",
     "versionJumpTitle": "🎉 更新が完了しました！",
     "versionJumpMessage": "v{{previous}} から v{{current}} に更新されました",

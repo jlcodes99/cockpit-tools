@@ -3594,6 +3594,7 @@
     "downloading": "İndiriliyor...",
     "restarting": "Yeniden başlatılıyor...",
     "installSuccess": "Güncelleme yüklendi! Yeniden başlatılıyor...",
+    "installPathUnavailable": "Geçerli kurulum klasörü doğrulanamadı. Güncellemeyi indirin ve kurulum sırasında ilk kurulum klasörünü seçin.",
     "autoUpdateFailed": "Otomatik güncelleme başarısız oldu. Elle indirebilirsiniz.",
     "versionJumpTitle": "🎉 Güncelleme başarıyla tamamlandı!",
     "versionJumpMessage": "v{{previous}} sürümünden v{{current}} sürümüne güncellendi",

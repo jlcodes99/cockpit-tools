@@ -3594,6 +3594,7 @@
     "downloading": "Pobieranie...",
     "restarting": "Ponowne uruchamianie...",
     "installSuccess": "Zainstalowano aktualizację! Ponowne uruchamianie...",
+    "installPathUnavailable": "Nie udało się zweryfikować folderu instalacji. Pobierz aktualizację i podczas instalacji wybierz pierwotny folder.",
     "autoUpdateFailed": "Automatyczna aktualizacja nie powiodła się. Możesz pobrać ręcznie.",
     "versionJumpTitle": "🎉 Aktualizacja zakończona!",
     "versionJumpMessage": "Zaktualizowano z v{{previous}} do v{{current}}",

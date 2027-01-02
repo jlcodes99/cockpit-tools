@@ -3848,6 +3848,7 @@
     "downloading": "Downloading...",
     "restarting": "Restarting...",
     "installSuccess": "Update installed! Restarting...",
+    "installPathUnavailable": "The current installation folder could not be verified. Download the update and select the original folder during installation.",
     "autoUpdateFailed": "Auto-update failed. You can download manually.",
     "versionJumpTitle": "🎉 Successfully Updated!",
     "versionJumpMessage": "Updated from v{{previous}} to v{{current}}",

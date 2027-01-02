@@ -3594,6 +3594,7 @@
     "downloading": "Đang tải xuống...",
     "restarting": "Đang khởi động lại...",
     "installSuccess": "Đã cài đặt bản cập nhật! Đang khởi động lại...",
+    "installPathUnavailable": "Không thể xác minh thư mục cài đặt hiện tại. Hãy tải bản cập nhật và chọn thư mục ban đầu khi cài đặt.",
     "autoUpdateFailed": "Cập nhật tự động thất bại. Bạn có thể tải xuống thủ công.",
     "versionJumpTitle": "🎉 Cập nhật thành công!",
     "versionJumpMessage": "Đã cập nhật từ v{{previous}} lên v{{current}}",

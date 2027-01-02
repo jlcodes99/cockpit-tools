@@ -3594,6 +3594,7 @@
     "downloading": "Stahování...",
     "restarting": "Restartování...",
     "installSuccess": "Aktualizace nainstalována! Restartuji...",
+    "installPathUnavailable": "Aktuální instalační složku se nepodařilo ověřit. Stáhněte aktualizaci a při instalaci zvolte původní složku.",
     "autoUpdateFailed": "Automatická aktualizace selhala. Můžete stáhnout ručně.",
     "versionJumpTitle": "🎉 Úspěšně aktualizováno!",
     "versionJumpMessage": "Aktualizováno z v{{previous}} na v{{current}}",

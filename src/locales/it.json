@@ -3594,6 +3594,7 @@
     "downloading": "Download in corso...",
     "restarting": "Riavvio in corso...",
     "installSuccess": "Aggiornamento installato! Riavvio...",
+    "installPathUnavailable": "Impossibile verificare la cartella di installazione. Scarica l’aggiornamento e seleziona la cartella originale durante l’installazione.",
     "autoUpdateFailed": "L'aggiornamento automatico non è riuscito. Puoi scaricare manualmente.",
     "versionJumpTitle": "🎉 Aggiornamento completato!",
     "versionJumpMessage": "Aggiornato da v{{previous}} a v{{current}}",

@@ -3594,6 +3594,7 @@
     "downloading": "Téléchargement...",
     "restarting": "Redémarrage...",
     "installSuccess": "Mise à jour installée ! Redémarrage...",
+    "installPathUnavailable": "Impossible de vérifier le dossier d’installation actuel. Téléchargez la mise à jour et sélectionnez le dossier d’origine lors de l’installation.",
     "autoUpdateFailed": "La mise à jour automatique a échoué. Vous pouvez télécharger manuellement.",
     "versionJumpTitle": "🎉 Mise à jour réussie !",
     "versionJumpMessage": "Mis à jour de v{{previous}} vers v{{current}}",
