@@ -94,6 +94,20 @@ test("OpenCode Go preset exposes DeepSeek models and its chat-completions transp
   }).wireApi, "chat_completions");
 });
 
+test("Infron resolves to direct Responses with vendor-prefixed model IDs", () => {
+  const preset = findCodexApiProviderPresetById("infron");
+  assert.ok(preset);
+  assert.equal(findCodexApiProviderPresetByBaseUrl("https://llm.onerouter.pro/v1/")?.id, preset.id);
+  assert.equal(preset.modelCatalog?.[0], "openai/gpt-5.1-codex");
+  assert.deepEqual(codexApiProviderPresetVisionSupport(preset), {
+    "openai/gpt-5.5-pro": true,
+  });
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
+  assert.equal(profile.wireApi, "responses");
+  assert.equal(profile.supportsDirect, true);
+  assert.equal(profile.requiresGateway, false);
+});
+
 test("Requesty preset uses its native Responses endpoint directly", () => {
   const preset = findCodexApiProviderPresetByBaseUrl("https://router.requesty.ai/v1/");
   assert.equal(preset?.id, "requesty");
