@@ -24,6 +24,9 @@ test('standalone CLI login gives each member a private environment and does not 
     assert.equal(second.env.CODEBUDDY_AUTH_TOKEN, undefined);
     assert.equal(second.env.NODE_OPTIONS, undefined);
     assert.equal(second.env.CODEBUDDY_DISABLE_COMPILE_CACHE, '1');
+    if (process.platform === 'darwin') {
+      assert.ok(second.env.PATH.split(path.delimiter).includes('/usr/bin'));
+    }
     assert.ok(!second.args.includes('--acp'));
     assert.deepEqual(fs.readdirSync(profiles[0].profileHome), []);
     assert.deepEqual(fs.readdirSync(profiles[2].profileHome), []);

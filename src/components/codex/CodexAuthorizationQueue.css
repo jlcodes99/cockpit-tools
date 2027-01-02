@@ -1,0 +1,83 @@
+.codex-login-queue-overlay {
+  overflow-y: auto;
+  align-items: safe center;
+}
+.modal.codex-login-queue {
+  width: min(660px, calc(100vw - 36px));
+  max-height: min(85vh, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.codex-login-queue > :is(.modal-header, .modal-footer) {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.codex-login-queue > .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.codex-login-queue-toolbar, .codex-login-queue-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.codex-login-queue-pages { justify-content: flex-end; padding-top: 12px; }
+.codex-login-queue-hint {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 12px 0;
+}
+.codex-login-queue-row, .codex-login-queue-current {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34%);
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  padding: 10px 4px;
+}
+.codex-login-queue-current {
+  background: var(--bg-secondary);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  border: 0;
+}
+.codex-login-queue-current > :last-child { color: var(--primary); }
+.codex-login-queue-row > :last-child, .codex-login-queue-current > :last-child {
+  text-align: end;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.codex-login-queue-name {
+  display: grid;
+  grid-template-columns: minmax(0, auto) max-content;
+  justify-content: start;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.codex-login-queue-name > span:not(.tier-badge) {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.codex-login-queue-name > :not(.tier-badge) {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.codex-login-queue-error { color: var(--danger); }
+@media (max-width: 480px) {
+  .codex-login-queue-row, .codex-login-queue-current {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .codex-login-queue-row > :last-child, .codex-login-queue-current > :last-child { text-align: start; }
+}

@@ -3,8 +3,8 @@
 use super::{native_scoped_account_ids, CodexLocalAccessApiKey, CodexLocalAccessCollection};
 use crate::models::codex_local_access::SwitchNoticeMode as Mode;
 use crate::modules::{
-    account, automation::workbuddy_credits, codex_account, i18n,
-    t3code_provider_bindings as bindings, workbuddy_account,
+    account, codex_native_api::workbuddy_cli, codex_account, i18n,
+    t3code_provider_bindings as bindings,
 };
 use std::time::Duration;
 
@@ -173,34 +173,18 @@ fn read(id: &str, model: &str, lang: &str) -> Option<Details> {
         return None;
     }
     if let Some(id) = id.strip_prefix("workbuddy-oauth:") {
-        let source = workbuddy_account::load_account(id)?;
+        let source = workbuddy_cli::accounts::get(id)?;
+        let balance = source.balance();
         let mut info = Details {
-            plan: bindings::extensions::workbuddy_display_plan(&source),
-            email: source.email.clone(),
-            as_of: source.usage_updated_at,
+            plan: source.plan_type,
+            email: source.name,
+            as_of: source.credits.updated_at.map(|ms| ms / 1000),
             ..Default::default()
         };
-        if source.quota_query_last_error.is_none() {
-            let balance = workbuddy_credits::read(&source, super::now_ms());
-            if let Some(v) = balance
-                .remaining_credits
-                .filter(|n| n.is_finite() && *n >= 0.0)
-            {
-                let reset = balance
-                    .packages
-                    .iter()
-                    .find(|p| p.group == Some("planBase"))
-                    .and_then(|p| p.reset_at_ms)
-                    .map(|v| v / 1000);
-                info.quota.push((
-                    i18n::translate(
-                        lang,
-                        "switchNotice.credits",
-                        &[("count", &format!("{v:.2}"))],
-                    ),
-                    reset,
-                ));
-            }
+        if let Some(v) = balance {
+            info.quota.push((i18n::translate(
+                lang, "switchNotice.credits", &[("count", &format!("{v:.2}"))],
+            ), None));
         }
         return Some(info);
     }

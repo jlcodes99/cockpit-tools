@@ -3,6 +3,7 @@ import { containsWithScrollbar } from '../../utils/scrollbarContainment';
 import {
   ChevronDown,
   GripVertical,
+  LockKeyhole,
   Plus,
   RotateCcw,
   Star,
@@ -92,6 +93,10 @@ interface CodexExperimentalModelEditorProps {
   onModelRemoved?: (removedModelId: string) => void;
   onModelAdded?: (addedModelId: string, discoveredRouteId?: string) => void;
 }
+
+// The managed catalog always restores its root Reserve entry. A provider's
+// namespaced model with the same leaf name is still a regular editable row.
+const isFixedReserve = (id: string) => id.trim().toLowerCase() === "gpt-reserve";
 
 const INVALID_MODEL_ID_CHARACTER = /[^A-Za-z0-9._:/@+-]/;
 function isValidModelId(modelId: string): boolean {
@@ -663,7 +668,7 @@ export function CodexExperimentalModelEditor({
     const isAdded = existingModelIds.has(modelId.toLowerCase());
 
     if (isAdded) {
-      if (models.length <= 1) return;
+      if (models.length <= 1 || isFixedReserve(modelId)) return;
       onChange(
         models.filter(
           (m) => m.model_id.trim().toLowerCase() !== modelId.toLowerCase(),
@@ -707,12 +712,12 @@ export function CodexExperimentalModelEditor({
 
   const handleRemoveAllChannelModels = (namespace: string, channelModels: string[]) => {
     const targetIds = new Set(
-      channelModels.map((m) => channelModelId(namespace, m).toLowerCase()),
+      channelModels.map((m) => channelModelId(namespace, m).toLowerCase()).filter(id => !isFixedReserve(id)),
     );
     const remaining = models.filter(
       (m) => !targetIds.has(m.model_id.trim().toLowerCase()),
     );
-    if (remaining.length === 0) return;
+    if (remaining.length === 0 || remaining.length === models.length) return;
 
     for (const upstream of channelModels) {
       const fullId = channelModelId(namespace, upstream);
@@ -1083,6 +1088,7 @@ export function CodexExperimentalModelEditor({
                     (m) => !existingModelIds.has(channelModelId(channel.namespace, m).toLowerCase()),
                   );
                   const allAdded = unaddedModels.length === 0;
+                  const onlyFixed = allAdded && channelModels.every(id => isFixedReserve(channelModelId(channel.namespace, id)));
 
                   return (
                     <div className="codex-experimental-model-editor__channel-group" key={channel.id}>
@@ -1095,6 +1101,8 @@ export function CodexExperimentalModelEditor({
                           <button
                             type="button"
                             className="codex-experimental-model-editor__channel-add-all is-remove"
+                            disabled={onlyFixed}
+                            title={onlyFixed ? t("codex.experimentalModels.reserveFixed") : undefined}
                             onClick={() => handleRemoveAllChannelModels(channel.namespace, channelModels)}
                           >
                             {t("common.clearAll", "全部取消")}
@@ -1130,6 +1138,7 @@ export function CodexExperimentalModelEditor({
                       {filtered.map((upstreamModel) => {
                         const fullId = channelModelId(channel.namespace, upstreamModel);
                         const isAdded = existingModelIds.has(fullId.toLowerCase());
+                        const fixed = isAdded && isFixedReserve(fullId);
                         return (
                           <button
                             type="button"
@@ -1139,7 +1148,9 @@ export function CodexExperimentalModelEditor({
                             }`}
                             onClick={() => handleToggleChannelModel(channel.namespace, upstreamModel,
                               configured.has(upstreamModel.toLowerCase()) ? undefined : channel.id)}
-                            title={isAdded ? t("codex.experimentalModelCatalog.models.remove") : t("codex.experimentalModelCatalog.models.add")}
+                            disabled={fixed}
+                            title={fixed ? t("codex.experimentalModels.reserveFixed")
+                              : isAdded ? t("codex.experimentalModelCatalog.models.remove") : t("codex.experimentalModelCatalog.models.add")}
                           >
                             <span className="codex-experimental-model-editor__menu-item-left">
                               <span className="codex-experimental-model-editor__menu-checkbox">
@@ -1206,6 +1217,9 @@ export function CodexExperimentalModelEditor({
         </div>
         {models.map((model, index) => {
           const source = resolveModelSource?.(model.model_id);
+          const fixed = isFixedReserve(model.model_id);
+          const removalLabel = fixed ? t("codex.experimentalModels.reserveFixed")
+            : t("codex.experimentalModelCatalog.models.remove");
           const supportedEfforts = effectiveEfforts[model.model_id];
           const supportsUltra = supportedEfforts?.includes("ultra");
           return (
@@ -1567,8 +1581,9 @@ export function CodexExperimentalModelEditor({
                   </button>
                   <button
                     type="button"
-                    className="codex-experimental-model-editor__icon-btn is-danger"
+                    className={`codex-experimental-model-editor__icon-btn${fixed ? "" : " is-danger"}`}
                     onClick={() => {
+                      if (fixed) return;
                       const targetModelId = model.model_id;
                       onChange(
                         models.filter((_, itemIndex) => itemIndex !== index),
@@ -1577,17 +1592,11 @@ export function CodexExperimentalModelEditor({
                         onDefaultModelChange?.(null);
                       onModelRemoved?.(targetModelId);
                     }}
-                    disabled={disabled || models.length === 1}
-                    title={t(
-                      "codex.experimentalModelCatalog.models.remove",
-                      "删除模型",
-                    )}
-                    aria-label={t(
-                      "codex.experimentalModelCatalog.models.remove",
-                      "删除模型",
-                    )}
+                    disabled={disabled || models.length === 1 || fixed}
+                    title={removalLabel}
+                    aria-label={removalLabel}
                   >
-                    <Trash2 size={14} />
+                    {fixed ? <LockKeyhole size={14} /> : <Trash2 size={14} />}
                   </button>
                 </div>
               </div>

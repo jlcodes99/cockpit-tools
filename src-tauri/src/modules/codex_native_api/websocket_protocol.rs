@@ -173,3 +173,38 @@ pub(super) fn is_interrupt_rejection(event: &Value) -> bool {
         .filter_map(|field| error.get(field).and_then(Value::as_str))
         .any(|value| value.to_ascii_lowercase().contains("response.interrupt"))
 }
+
+/// Explicit interrupt failures are control receipts. A completed request can
+/// win the race against an interrupt already written to a reusable socket.
+/// A generic response_not_in_progress without a matching target is ambiguous.
+pub(super) fn stale_interrupt_receipt(
+    event: &Value,
+    current: Option<&str>,
+    pending: bool,
+    completed: &std::collections::VecDeque<String>,
+) -> bool {
+    let typed = event["type"] == "response.interrupt.failed";
+    if typed && !pending {
+        return true;
+    }
+    if !(typed || (event["type"] == "error" && (is_interrupt_rejection(event)
+        || event.pointer("/error/code").and_then(Value::as_str) == Some("response_not_in_progress")))) {
+        return false;
+    }
+    event.get("response_id").or_else(|| event.pointer("/error/response_id"))
+        .and_then(Value::as_str)
+        .is_some_and(|id| current != Some(id) && completed.iter().any(|done| done == id))
+}
+
+#[cfg(test)]
+#[test]
+fn late_control_receipts_do_not_consume_a_current_interrupt_or_generic_failure() {
+    let completed = std::collections::VecDeque::from(["old".to_string()]);
+    let stale = |event: Value, pending| stale_interrupt_receipt(&event, Some("new"), pending, &completed);
+    assert!(stale(serde_json::json!({"type":"response.interrupt.failed"}), false));
+    assert!(stale(serde_json::json!({"type":"response.interrupt.failed","response_id":"old"}), true));
+    assert!(!stale(serde_json::json!({"type":"response.interrupt.failed","response_id":"new"}), true));
+    assert!(!stale(serde_json::json!({"type":"error","error":{"code":"response_not_in_progress"}}), false));
+    assert!(!stale(serde_json::json!({"type":"error","response_id":"old","error":{"code":"usage_limit_exceeded"}}), false));
+    assert!(!stale(serde_json::json!({"type":"response.failed","response_id":"old","error":{"code":"response_not_in_progress"}}), false));
+}

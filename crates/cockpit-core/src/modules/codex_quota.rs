@@ -258,7 +258,10 @@ fn parse_quota_from_usage(usage: &UsageResponse, raw_body: &str) -> Result<Codex
     // 保存原始响应
     let raw_data: Option<serde_json::Value> = serde_json::from_str(raw_body).ok();
 
+    let sampled = chrono::Utc::now().timestamp_millis();
     Ok(CodexQuota {
+        hourly_sampled_at_ms: primary_window.as_ref().map(|_| sampled),
+        weekly_sampled_at_ms: secondary_window.as_ref().map(|_| sampled),
         hourly_percentage,
         hourly_reset_time,
         hourly_window_minutes,

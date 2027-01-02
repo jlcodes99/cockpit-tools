@@ -4,6 +4,7 @@ import { Children, isValidElement, type ReactNode } from 'react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { deferred, loadHookModule, settlePromises } from '../../tests/helpers/reactHookHarness';
 import * as accountService from '../services/accountService';
+import { localUsageSummary, type LocalWindows } from '../hooks/useAntigravityAccountWindows';
 import type { Account } from '../types/account';
 import type { useAccountsPageController } from './AccountsPage';
 
@@ -15,7 +16,7 @@ const accounts: Account[] = Array.from({ length: 22 }, (_, index) => ({
   token: { oauth_client_key: 'antigravity_unified', access_token: '', refresh_token: '', expires_in: 0, expiry_timestamp: 0, token_type: 'Bearer' },
 }));
 
-function renderOverview(refreshQuota?: (id: string, target: string) => Promise<void>) {
+function renderOverview(refreshQuota?: (id: string, target: string) => Promise<void>, usage?: Map<string, LocalWindows>) {
   const exportedIds: string[][] = [];
   const wakeups: string[] = [];
   const recycleMoves: string[][] = [];
@@ -34,6 +35,7 @@ function renderOverview(refreshQuota?: (id: string, target: string) => Promise<v
   const history = { records: [], refresh: noop };
   const filterAccountsByGroup = (items: Account[]) => items.filter((account) => account.id !== '21');
   const controllerModule = loadHookModule(new URL('./AccountsPage.tsx', import.meta.url), {
+    '../hooks/useAntigravityAccountWindows': { useAntigravityAccountWindows: () => usage, localUsageSummary },
     '../styles/CompactView.module.css': { default: {} },
     '../utils/antigravityQuotaIssue': loadHookModule(
       new URL('../utils/antigravityQuotaIssue.ts', import.meta.url), {}, { window },
@@ -826,5 +828,41 @@ test('valid accounts retain temporary failures and CLI setup cases but exclude e
       assert.notEqual(node.props.title, 'accounts.actions.viewError');
       nodes.push(...Children.toArray(node.props.children));
     }
+  }
+});
+
+test('token details sit beside zero credits in all views and clicks do not select the account', t => {
+  const original = accounts[0];
+  accounts[0] = { ...original, quota: { last_updated: 100, models: [],
+    credits: [{ credit_type: 'AI', credit_amount: '0' }] } };
+  t.after(() => { accounts[0] = original; });
+  const rows = ['gemini:5h', 'gemini:weekly'].map((windowKey, i) =>
+    [windowKey, { accountId: original.id, windowKey, startAt: 0, totalTokens: 123 + i, turns: 2 }] as const);
+  const fixture = renderOverview(undefined, new Map([[original.id, new Map(rows)]]));
+  t.after(fixture.unmount);
+  const view = fixture.overview;
+  for (const render of [view.renderGridView, view.renderListView, view.renderCompactView]) {
+    const nodes: ReactNode[] = [render()];
+    let found = 0;
+    for (const node of nodes) {
+      if (!isValidElement<{ children?: ReactNode; className?: string; title?: string }>(node)) continue;
+      nodes.push(...Children.toArray(node.props.children));
+      if (!node.props.className?.startsWith('ag-quota-totals ')) continue;
+      const [credits, usage] = Children.toArray(node.props.children);
+      assert.ok(isValidElement<{title: string}>(credits));
+      assert.equal(credits.props.title, 'common.shared.credits.availableAiCredits: 0');
+      assert.ok(isValidElement<{ children: ReactNode; onClick: (e: {stopPropagation(): void}) => void }>(usage));
+      let stopped = false;
+      usage.props.onClick({ stopPropagation() { stopped = true; } });
+      assert.ok(stopped);
+      const button = usage.props.children;
+      assert.ok(isValidElement<{ label: string; heading: string; children: ReactNode }>(button));
+      assert.match(button.props.heading, /124$/);
+      assert.match(button.props.label, /Gemini · 5h · 123/);
+      assert.ok(isValidElement<{ children: ReactNode }>(button.props.children));
+      assert.equal(Children.count(button.props.children.props.children), 2);
+      found++;
+    }
+    assert.equal(found, 1);
   }
 });

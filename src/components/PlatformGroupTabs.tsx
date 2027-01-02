@@ -119,6 +119,7 @@ export interface PlatformGroupTabsProps {
   /** 账号列表，用于计算各分组实际账号匹配数量 */
   accounts?: Array<{ id: string }>;
   totalCount?: number;
+  showUngrouped?: boolean;
 }
 
 export function PlatformGroupTabs({
@@ -128,6 +129,7 @@ export function PlatformGroupTabs({
   onOpenManage,
   onReorderGroups,
   accounts,
+  showUngrouped = false,
   totalCount,
 }: PlatformGroupTabsProps) {
   const { t } = useTranslation();
@@ -400,13 +402,21 @@ export function PlatformGroupTabs({
   const allCount = totalCount !== undefined ? totalCount : (accounts ? accounts.length : 0);
 
   const allLabel = t('accounts.filters.all', '全部');
-  const groupOptions = orderedGroups.map((group) => ({
-    value: group.id,
-    label: group.name,
-    count: accounts
-      ? accounts.filter((account) => group.accountIds.includes(account.id)).length
-      : group.accountIds.length,
-  }));
+  const { groupOptions, ungrouped } = useMemo(() => {
+    const live = accounts && new Set(accounts.map(account => account.id));
+    const remaining = showUngrouped && live ? new Set(live) : undefined;
+    const groupOptions = orderedGroups.map(group => {
+      const ids = new Set(group.accountIds);
+      let count = 0;
+      for (const id of ids) {
+        if (!live || live.has(id)) count++;
+        remaining?.delete(id);
+      }
+      return { value: group.id, label: group.name, count };
+    });
+    return { groupOptions, ungrouped: remaining?.size ?? 0 };
+  }, [accounts, orderedGroups, showUngrouped]);
+  const ungroupedActive = activeGroupId === '__ungrouped__';
 
   return (
     <div className="account-group-tabs-container">
@@ -421,6 +431,20 @@ export function PlatformGroupTabs({
           <span className="account-group-tab-name">{allLabel}</span>
           <span className="account-group-tab-badge">{allCount}</span>
         </button>
+
+        {showUngrouped && (ungroupedActive || (groupOptions.length > 0 && ungrouped > 0)) && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={ungroupedActive}
+            className={`account-group-tab ${ungroupedActive ? 'active' : ''}`}
+            onClick={() => onSelectGroup('__ungrouped__')}
+            title={t('accounts.groups.ungrouped')}
+          >
+            <span className="account-group-tab-name">{t('accounts.groups.ungrouped')}</span>
+            <span className="account-group-tab-badge">{ungrouped}</span>
+          </button>
+        )}
 
         {groupOptions.map(({ value, label, count }) => {
           const isActive = activeGroupId === value;

@@ -33,13 +33,21 @@ pub(crate) fn clear_workbuddy_codex_quota(original: &CodexAccount) -> Result<(),
 
 /// 从本地文件导入 Codex 账号（支持多种 JSON 格式）
 pub async fn import_from_files(file_paths: Vec<String>) -> Result<CodexFileImportResult, String> {
-    import_from_files_with_mode(file_paths, FileImportMode::Desktop).await
+    import_from_files_with_mode(file_paths, FileImportMode::Desktop { proxy: None }).await
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum FileImportMode<'a> {
-    Desktop,
+    Desktop { proxy: Option<&'a str> },
     Offline { proxy: Option<&'a str> },
+}
+
+impl<'a> FileImportMode<'a> {
+    fn selected_proxy(self) -> Option<&'a str> {
+        match self {
+            Self::Desktop { proxy } | Self::Offline { proxy } => proxy,
+        }
+    }
 }
 
 /// 离线导入的结构化失败码（由自动化层映射为小写公开错误码）。
@@ -384,10 +392,8 @@ pub(crate) async fn import_from_files_with_mode(
     if file_paths.is_empty() {
         return Err("未选择任何文件".to_string());
     }
-    let (offline, proxy) = match mode {
-        FileImportMode::Desktop => (false, None),
-        FileImportMode::Offline { proxy } => (true, proxy),
-    };
+    let offline = matches!(mode, FileImportMode::Offline { .. });
+    let proxy = mode.selected_proxy();
 
     logger::log_info(&format!(
         "Codex: 开始从 {} 个文件导入账号...",
@@ -537,7 +543,7 @@ pub(crate) async fn import_from_files_with_mode(
         progress_index += 1;
         emit_file_import_progress(progress_index, total, &label);
 
-        match upsert_account_with_hints(tokens, account_id_hint, None) {
+        match upsert_account_with_import_hints(tokens, account_id_hint, None, None, proxy) {
             Ok(mut account) => {
                 if apply_auth_file_plan_type(&mut account, auth_file_plan_type) {
                     save_account(&account)?;
@@ -573,7 +579,7 @@ pub(crate) async fn import_from_files_with_mode(
         progress_index += 1;
         emit_file_import_progress(progress_index, total, &label);
 
-        match import_from_json(&content).await {
+        match import_from_json_with_proxy(&content, proxy).await {
             Ok(accounts) => {
                 for mut account in accounts {
                     if apply_auth_file_plan_type(&mut account, auth_file_plan_type.clone()) {
@@ -628,6 +634,36 @@ pub fn update_account_tags(account_id: &str, tags: Vec<String>) -> Result<CodexA
     drop(guard);
 
     Ok(account)
+}
+
+fn normalize_account_alias(alias: &str) -> String {
+    alias.trim().chars().take(48).collect()
+}
+
+pub(crate) fn update_account_alias(
+    account_id: &str, value: &str, only_if_missing: bool,
+) -> Result<Option<String>, String> {
+    if account_id.is_empty() || matches!(account_id, "." | "..")
+        || account_id.contains(['/', '\\', ':']) || account_id.chars().any(char::is_control)
+    {
+        return Err("CODEX_INVALID_ACCOUNT_ID".into());
+    }
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK.lock()
+        .map_err(|_| "CODEX_ACCOUNT_LOCK_POISONED".to_string())?;
+    let Some(mut account) = load_account_with_unprojected_catalog(account_id, None)? else {
+        return Ok(None);
+    };
+    if account.id != account_id {
+        return Err("CODEX_STALE_ACCOUNT".into());
+    }
+    let alias = normalize_account_alias(value);
+    if !(only_if_missing && account.account_alias.is_some())
+        && account.account_alias.as_deref() != Some(&alias)
+    {
+        account.account_alias = Some(alias);
+        save_account_with_tombstone_guard(&account)?;
+    }
+    Ok(account.account_alias)
 }
 
 pub fn update_account_pinned(account_id: &str, pinned: bool) -> Result<CodexAccount, String> {

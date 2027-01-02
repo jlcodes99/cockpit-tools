@@ -207,6 +207,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
   | "setCustomSortOrder"
   | "setEditingApiKeyNameValue"
   | "setGroupQuickAddGroupId"
+  | "setGroupAssignmentIds"
    | "setImportApiServiceGuideCount"
    | "restoreLaunchPreviewInstanceId"
    | "setLocalAccessDetailsExpanded"
@@ -302,6 +303,8 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     localAccessStarting,
     localAccessState,
     maskAccountText,
+    codexGroups,
+    setGroupAssignmentIds,
     openAccountNoteModal,
     openApiKeyCredentialsModal,
     openCodexAddModal,
@@ -464,11 +467,32 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
     );
   };
 
+  const groupNamesByAccount = useMemo(() => {
+    const names = new Map<string, string[]>();
+    for (const group of codexGroups) {
+      const name = maskAccountText(group.name);
+      for (const id of new Set(group.accountIds)) {
+        const list = names.get(id) ?? [];
+        list.push(name);
+        names.set(id, list);
+      }
+    }
+    return names;
+  }, [codexGroups, maskAccountText]);
   const [pinPending, setPinPending] = useState<ReadonlySet<string>>(new Set());
-  const pinAction = (account: (typeof accounts)[number], className: string) => {
+  const accountMenuActions = (account: (typeof accounts)[number], className: string) => {
     const label = t(account.pinned ? "floatingCard.actions.unpin" : "floatingCard.actions.pin");
     const Icon = account.pinned ? PinOff : Pin;
+    const names = groupNamesByAccount.get(account.id) ?? [];
+    const groupLabel = t("accounts.groups.assignment") + " (" + names.length + ")";
+    const groupHint = [groupLabel, ...names].join(" · ");
     return (
+      <>
+      <button type="button" data-quick="group-assignment" data-quick-menu className={className}
+        title={groupHint} aria-label={groupHint} data-quick-label={groupLabel}
+        onClick={() => setGroupAssignmentIds([account.id])}>
+        <FolderPlus size={14} />
+      </button>
       <button type="button" data-quick="pin-account" data-quick-menu className={className}
         title={label} aria-label={label} disabled={pinPending.has(account.id)}
         onClick={async () => {
@@ -487,6 +511,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
         }}>
         <Icon size={14} />
       </button>
+      </>
     );
   };
 
@@ -570,7 +595,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       items.map((account) => {
         if (acpSource(account)) return (
           <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
-            account={account} view="compact" pinAction={pinAction(account, "codex-compact-note-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            account={account} view="compact" pinAction={accountMenuActions(account, "codex-compact-note-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
           />
@@ -684,7 +709,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                 onError={(text) => setMessage(text ? { text, tone: "error" } : null)} />
               <QuickActions variant="compact" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.compact`}
                 priority={["reauthorize", "provider", "api-pool", "note", "cli"]}>
-                {pinAction(account, "codex-compact-note-btn")}
+                {accountMenuActions(account, "codex-compact-note-btn")}
                 {freezeAction(account, "codex-compact-note-btn")}
                 {providerShortcut(account, "codex-compact-note-btn")}
                 {renderAddLocalAccessAccountButton(
@@ -805,7 +830,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       items.map((account) => {
         if (acpSource(account)) return (
           <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
-            account={account} view="grid" pinAction={pinAction(account, "card-action-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            account={account} view="grid" pinAction={accountMenuActions(account, "card-action-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
             drag={cardProps(account.id, items.map(item => item.id))}
@@ -1286,14 +1311,14 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                     {switchAction}
                     {refreshAction}
                     <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.classic`}>
-                      {pinAction(account, "card-action-btn")}
+                      {accountMenuActions(account, "card-action-btn")}
                       {freezeAction(account, "card-action-btn")}
                       {fileActions}
                     </QuickActions>
                   </> : <>
                     {switchAction}
                     <QuickActions variant="card" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.card`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
-                      {pinAction(account, "card-action-btn")}
+                      {accountMenuActions(account, "card-action-btn")}
                       {freezeAction(account, "card-action-btn")}
                       {cliAction}
                       {refreshAction}
@@ -1743,7 +1768,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
       items.map((account) => {
         if (acpSource(account)) return (
           <CodexPlatformAccount key={groupKey ? groupKey + '-' + account.id : account.id}
-            account={account} view="table" pinAction={pinAction(account, "action-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
+            account={account} view="table" pinAction={accountMenuActions(account, "action-btn")} current={overviewCurrentAccountId === account.id} selected={selected.has(account.id)}
             mask={maskAccountText} onToggle={() => handleToggleOverviewAccount(account.id)}
             onLaunch={() => void handleSwitch(account.id)} onDelete={() => handleDelete(account.id)}
           />
@@ -2138,7 +2163,7 @@ export function useCodexAccountsRenderers(context: Pick<ReturnType<typeof useCod
                   )}
                 </button>
                 <QuickActions variant="row" scope={`codex.${isApiKeyAccount ? "api" : "oauth"}.row`} priority={["provider", "cli", "refresh", "edit", "panel"]}>
-                  {pinAction(account, "action-btn")}
+                  {accountMenuActions(account, "action-btn")}
                   {freezeAction(account, "action-btn")}
                   <button data-quick="cli" data-quick-label={t("common.cliQuickLaunch")}
                     className="action-btn"

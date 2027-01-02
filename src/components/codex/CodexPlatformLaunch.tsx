@@ -18,10 +18,11 @@ interface Props {
   maskAccountText: (value: string) => string;
   badge?: ReactNode;
   onLaunchOriginal?: () => Promise<void>;
+  onOpenCliLogin?: () => void;
   onClose: () => void;
 }
 
-export function CodexPlatformLaunch({ platform, accountId, accountLabel, badge, onLaunchOriginal, onClose }: Props) {
+export function CodexPlatformLaunch({ platform, accountId, accountLabel, badge, onLaunchOriginal, onOpenCliLogin, onClose }: Props) {
   const { t } = useTranslation();
   const [codex, setCodex] = useState(!onLaunchOriginal);
   const [busy, setBusy] = useState(false);
@@ -60,7 +61,12 @@ export function CodexPlatformLaunch({ platform, accountId, accountLabel, badge, 
         <ModalErrorMessage message={error} />
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setCodex(true)}>{renderPlatformIcon('codex', 16)}{t('codex.launchPreview.title')}</button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
+          if (onOpenCliLogin) { onClose(); onOpenCliLogin(); }
+          else setCodex(true);
+        }}>
+          {renderPlatformIcon('codex', 16)}{onOpenCliLogin ? t('nav.codebuddyCli') : t('codex.launchPreview.title')}
+        </button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void launch()}><Play size={16} />{getPlatformLabel(platform, t)}</button>
       </div>
     </div>

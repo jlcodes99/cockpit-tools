@@ -201,17 +201,22 @@ pub async fn refresh_workbuddy_token(
 }
 
 #[tauri::command]
-pub async fn refresh_all_workbuddy_tokens(app: AppHandle) -> Result<i32, String> {
-    crate::modules::codex_native_api::workbuddy_cli::credits::schedule();
+pub async fn refresh_all_workbuddy_tokens(
+    app: AppHandle,
+    automatic: Option<bool>,
+    account_id: Option<String>,
+) -> Result<i32, String> {
+    let automatic = automatic.unwrap_or(false);
+    let current_only = account_id.is_some();
     let started_at = Instant::now();
-    logger::log_info("[WorkBuddy Command] 手动批量刷新开始");
+    logger::log_info(&format!("[WorkBuddy Command] refresh automatic={automatic} current_only={current_only}"));
 
-    let results = workbuddy_account::refresh_all_tokens().await?;
+    let results = workbuddy_account::refresh_all_tokens(automatic, account_id).await?;
     let success_count = results.iter().filter(|(_, item)| item.is_ok()).count();
     let failed_count = results.len().saturating_sub(success_count);
 
     logger::log_info(&format!(
-        "[WorkBuddy Command] 手动批量刷新完成：success={}, failed={}, elapsed={}ms",
+        "[WorkBuddy Command] refresh automatic={automatic} current_only={current_only} success={}, failed={}, elapsed={}ms",
         success_count,
         failed_count,
         started_at.elapsed().as_millis()

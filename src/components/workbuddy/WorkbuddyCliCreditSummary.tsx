@@ -1,5 +1,6 @@
 import { AlertCircle, Clock3, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { WorkbuddyCliCredits } from '../../types/codexLocalAccess';
 import './WorkbuddyCliCreditSummary.css';
 
@@ -15,6 +16,12 @@ const messages: Record<string, string> = {
   queue_timeout: 'creditQueueTimeout',
 };
 
+export function cliCreditWarning(credits: WorkbuddyCliCredits, t: TFunction) {
+  return credits.error
+    ? t('codex.apiService.workbuddyCli.' + (Object.prototype.hasOwnProperty.call(messages, credits.error) ? messages[credits.error] : 'creditFailed'))
+    : credits.stale && credits.updatedAt != null ? t('codex.apiService.workbuddyCli.creditStale') : null;
+}
+
 export function WorkbuddyCliCreditSummary({ credits, onRefresh, compact = false }: {
   credits: WorkbuddyCliCredits;
   onRefresh: () => void;
@@ -26,9 +33,7 @@ export function WorkbuddyCliCreditSummary({ credits, onRefresh, compact = false 
   const time = new Intl.DateTimeFormat(locale, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
   });
-  const warning = credits.error
-    ? t('codex.apiService.workbuddyCli.' + (Object.prototype.hasOwnProperty.call(messages, credits.error) ? messages[credits.error] : 'creditFailed'))
-    : credits.stale && credits.updatedAt != null ? t('codex.apiService.workbuddyCli.creditStale') : null;
+  const warning = cliCreditWarning(credits, t);
   const refresh = t('codex.apiService.workbuddyCli.creditRefresh');
   const busy = credits.queued || credits.refreshing;
   const status = credits.queued ? t('codex.apiService.workbuddyCli.creditQueued')

@@ -1,11 +1,7 @@
 import type { Account } from '../types/account';
-import type { WorkbuddyAccount } from '../types/workbuddy';
 import type { CodexLocalAccessCollection } from '../types/codexLocalAccess';
 import { isCodexApiServiceAcpMember } from '../utils/codexApiServiceAccountView';
 import { summarizeCodexQuotaPool } from '../utils/codexQuotaPool';
-import { getWorkbuddyCredits } from '../utils/workbuddyCredits';
-import { workbuddyNeedsReauthorization } from '../utils/workbuddyAuth';
-import { parseDateTimeToEpoch } from '../utils/codebuddy-suite/parser';
 import { currentWorkbuddyCliBalance, type WorkbuddyCliMembers } from '../utils/workbuddyCliQuota';
 import {
   formatAntigravityAvailableCredits,
@@ -18,8 +14,6 @@ export interface AcpQuotaPool {
   count: number;
   credits: number | null;
   reported: number;
-  /** In CLI mode the primary values above are CLI-only. Never add the two readings. */
-  desktop?: { credits: number | null; reported: number };
   windows: { key: string; label: string; percentage: number; aggregate: 'total' | 'average'; count: number }[];
 }
 
@@ -27,7 +21,6 @@ export function serviceQuotaPools(
   collection: Pick<CodexLocalAccessCollection, 'accountIds' | 'pausedAccountIds'> | null,
   context: NonNullable<Parameters<typeof summarizeCodexQuotaPool>[1]>,
   antigravity: readonly Account[],
-  workbuddy: readonly WorkbuddyAccount[],
   cli?: WorkbuddyCliMembers,
 ) {
   // ACP picker rows use the API-key shape, but their balances live on the platform accounts.
@@ -36,14 +29,13 @@ export function serviceQuotaPools(
   return {
     ...summarizeCodexQuotaPool(codexMembers, context),
     codexMembers,
-    platforms: acpQuotaPools(collection, antigravity, workbuddy, cli),
+    platforms: acpQuotaPools(collection, antigravity, cli),
   };
 }
 
 export function acpQuotaPools(
   collection: Pick<CodexLocalAccessCollection, 'accountIds' | 'pausedAccountIds'> | null,
   antigravity: readonly Account[],
-  workbuddy: readonly WorkbuddyAccount[],
   cli?: WorkbuddyCliMembers,
 ): AcpQuotaPool[] {
   const ids = new Set(collection?.accountIds);
@@ -55,34 +47,13 @@ export function acpQuotaPools(
     if (!count) continue;
     const credits: number[] = [];
     const windows = new Map<string, { label: string; sum: number; count: number }>();
-    let desktop: AcpQuotaPool['desktop'];
     if (platform === 'workbuddy') {
-      const accounts = new Map(workbuddy.map(account => [prefix + account.id, account]));
-      const desktopCredits: number[] = [];
       for (const id of ids) {
         if (!id.startsWith(prefix)) continue;
         const member = cli?.get(id);
-        if (member?.inPool) {
-          const left = currentWorkbuddyCliBalance(member);
-          if (left != null) credits.push(left);
-        }
-        const account = accounts.get(id);
-        if (!account || account.quota_query_last_error) continue;
-        if (cli) {
-          const expiry = parseDateTimeToEpoch(account.expires_at);
-          if (workbuddyNeedsReauthorization(account) || account.enterprise_id?.trim() ||
-              (!account.refresh_token && expiry != null && expiry <= Date.now())) continue;
-        }
-        const { left } = getWorkbuddyCredits(account);
-        if (left != null && Number.isFinite(left) && left >= 0) desktopCredits.push(left);
-      }
-      if (cli) {
-        desktop = {
-          credits: desktopCredits.length ? desktopCredits.reduce((sum, n) => sum + n, 0) : null,
-          reported: desktopCredits.length,
-        };
-      } else {
-        credits.push(...desktopCredits);
+        if (!member?.inPool) continue;
+        const left = currentWorkbuddyCliBalance(member);
+        if (left != null) credits.push(left);
       }
     } else {
       for (const account of antigravity) {
@@ -100,7 +71,7 @@ export function acpQuotaPools(
       }
     }
     results.push({
-      platform, count, reported: credits.length, ...(desktop && { desktop }),
+      platform, count, reported: credits.length,
       credits: credits.length ? credits.reduce((sum, n) => sum + n, 0) : null,
       windows: [...windows].map(([key, item]) => {
         const fiveHour = key.endsWith(':5h');

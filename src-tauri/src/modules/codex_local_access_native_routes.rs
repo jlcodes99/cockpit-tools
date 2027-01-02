@@ -1310,6 +1310,7 @@ async fn native_select_route_once<'a>(
         return Err(native_error(409, "thread_account_unavailable", &message)
             .with_upstream_not_sent(true));
     }
+    let remote_compaction = request.required_capabilities.iter().any(|id| id == "compact");
     let candidate_compatible = |account: &CodexAccount, requires_mapping: bool| {
         native_eligible(account)
             && (!requires_mapping || native_account_mapped_model(account, &plan.model).is_some())
@@ -1331,7 +1332,8 @@ async fn native_select_route_once<'a>(
                 request.image_input,
             )
             .is_some_and(|upstream| {
-                !native_excluded(&collection.excluded_models, &upstream)
+                (!remote_compaction || native_remote_compaction_allowed(account, &upstream))
+                    && !native_excluded(&collection.excluded_models, &upstream)
                     && !key.is_some_and(|key| native_excluded(&key.excluded_models, &upstream))
                     && !collection.account_model_rules.iter().any(|rule| {
                         rule.account_id == account.id

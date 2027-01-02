@@ -16,6 +16,7 @@ export type PlatformId =
   | 'grok'
   | 'codebuddy'
   | 'codebuddy_cn'
+  | 'codebuddy_cli'
   | 'qoder'
   | 'qoder_cn'
   | 'zcode'
@@ -49,6 +50,7 @@ const PLATFORM_IDS: PlatformId[] = [
   'grok',
   'codebuddy',
   'codebuddy_cn',
+  'codebuddy_cli',
   'qoder',
   'qoder_cn',
   'zcode',
@@ -72,7 +74,8 @@ export function isAccountPlatform(platformId: PlatformId): boolean {
 }
 
 export function isTrayPlatform(platformId: PlatformId): boolean {
-  return isPlatformAvailable(platformId);
+  // CLI sessions are bound per consumer. They have no system-wide current account.
+  return platformId !== 'codebuddy_cli' && isPlatformAvailable(platformId);
 }
 
 export const MENU_HIDDEN_PLATFORM_IDS: PlatformId[] = ['antigravity_ide'];
@@ -98,6 +101,7 @@ export const PLATFORM_PAGE_MAP: Record<PlatformId, Page> = {
   grok: 'grok',
   codebuddy: 'codebuddy',
   codebuddy_cn: 'codebuddy-cn',
+  codebuddy_cli: 'codebuddy-cli',
   qoder: 'qoder',
   qoder_cn: 'qoder-cn',
   zcode: 'zcode',

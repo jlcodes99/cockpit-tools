@@ -758,6 +758,12 @@ fn model_config_stage(
                 .collect::<Vec<_>>();
             let mut catalog = crate::modules::codex_protocol::build_codex_client_models_response_with_model_definitions_and_reasoning(&definitions);
             crate::modules::codex_model_catalog_capabilities::supplement(&mut catalog)?;
+            if let Some(previous) = files.iter().find(|file| file.name == CODEX_MANAGED_MODEL_CATALOG_FILE)
+                .and_then(|file| file.before.as_deref())
+                .and_then(|raw| serde_json::from_str(raw).ok())
+            {
+                inherit_catalog_default_levels(&mut catalog, &previous, &document.models);
+            }
             apply_model_context_config_to_catalog(&mut catalog, &document.models);
             apply_model_reasoning_config_to_catalog(&mut catalog, &document.models)?;
             apply_saved_model_order_to_catalog(&mut catalog, &document.models);

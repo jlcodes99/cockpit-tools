@@ -8,15 +8,14 @@ import { Clock, Play, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CodexAccount } from '../../types/codex';
 import { useAccountStore } from '../../stores/useAccountStore';
-import { useWorkbuddyAccountStore } from '../../stores/useWorkbuddyAccountStore';
-import { getWorkbuddyAccountDisplayName, getAccountQuotaUpdatedAtMs, type WorkbuddyAccount } from '../../types/workbuddy';
+import { useWorkbuddyCliCredits } from '../../hooks/useWorkbuddyCliCredits';
+import { WorkbuddyCliCreditSummary } from '../workbuddy/WorkbuddyCliCreditSummary';
+import { useCodebuddyCliLoginStore, cliMemberId, type CodebuddyCliLogin } from '../../stores/useCodebuddyCliLoginStore';
 import type { Account } from '../../types/account';
-import { getCodebuddySuitePlanBadge, getCodebuddySuiteSnapshotPlanBadge } from '../../presentation/codebuddyPlanBadge';
+import { getCodebuddySuiteSnapshotPlanBadge } from '../../presentation/codebuddyPlanBadge';
 import { getAntigravityTierBadge } from '../../utils/account';
 import { getAntigravityQuotaDisplayItems, formatAntigravityAvailableCredits, antigravityAuthAction } from '../../presentation/platformAccountPresentation';
-import { getWorkbuddyCredits } from '../../utils/workbuddyCredits';
 import { getPlatformLabel, renderPlatformIcon } from '../../utils/platformMeta';
-import { WorkbuddyCreditsSummary } from '../codebuddy-suite/WorkbuddyCredits';
 import { AntigravityQuotaSection } from '../AntigravityQuotaSection';
 import { acpSource, type AcpSource } from '../../services/acpCodexService';
 import './AcpCodexLaunch.css';
@@ -26,14 +25,16 @@ export function usePlatformAccountData(accounts: readonly CodexAccount[]) {
   const workbuddy = accounts.some(a => acpSource(a)?.platform === 'workbuddy');
   const antigravity = accounts.some(a => acpSource(a)?.platform === 'antigravity');
   useEffect(() => {
-    if (workbuddy) void useWorkbuddyAccountStore.getState().fetchAccounts();
+    if (workbuddy) {
+      void useCodebuddyCliLoginStore.getState().load();
+    }
     if (antigravity) void useAccountStore.getState().fetchAccounts({ background: true });
   }, [workbuddy, antigravity]);
 }
 
-function platformPlan(source: AcpSource, wb?: WorkbuddyAccount, ag?: Account, savedPlan?: string | null) {
+function platformPlan(source: AcpSource, wb?: CodebuddyCliLogin, ag?: Account, savedPlan?: string | null) {
   if (source.platform === 'workbuddy') {
-    const badge = wb ? getCodebuddySuitePlanBadge('workbuddy', wb) : getCodebuddySuiteSnapshotPlanBadge('workbuddy', savedPlan);
+    const badge = getCodebuddySuiteSnapshotPlanBadge('codebuddy_cli', wb?.planType ?? savedPlan);
     return { label: badge.label, title: badge.label, className: 'account-picker-plan ' + badge.className };
   }
   const tier = getAntigravityTierBadge(ag?.quota ?? { subscription_tier: savedPlan || undefined });
@@ -43,11 +44,15 @@ function platformPlan(source: AcpSource, wb?: WorkbuddyAccount, ag?: Account, sa
 // The instance picker and its search index use the same live plan as the platform card.
 export function useCodexInstanceAccountPlans(accounts: CodexAccount[]) {
   usePlatformAccountData(accounts);
-  const workbuddy = useWorkbuddyAccountStore(s => s.accounts);
+  const workbuddy = useCodebuddyCliLoginStore(s => s.accounts);
   const antigravity = useAccountStore(s => s.accounts);
+  const { lookup } = useWorkbuddyCliCredits(undefined, workbuddy.length > 0);
   return useMemo(() => {
     if (!accounts.some(account => acpSource(account))) return accounts;
-    const wb = new Map(workbuddy.map(account => [account.id, account]));
+    const wb = new Map(workbuddy.map(account => {
+      const credits = lookup(cliMemberId(account.id), account.credits) ?? account.credits;
+      return [account.id, { ...account, planType: credits?.planType ?? account.planType }];
+    }));
     const ag = new Map(antigravity.map(account => [account.id, account]));
     return accounts.map(account => {
       const source = acpSource(account);
@@ -55,25 +60,41 @@ export function useCodexInstanceAccountPlans(accounts: CodexAccount[]) {
       const { label, className } = platformPlan(source, wb.get(source.sourceId), ag.get(source.sourceId), account.plan_type);
       return { ...account, service_source_plan_badge: { label, className } };
     });
-  }, [accounts, workbuddy, antigravity]);
+  }, [accounts, workbuddy, antigravity, lookup]);
 }
 
 export function usePlatformSummary(source?: AcpSource, savedPlan?: string | null) {
   const { t, i18n } = useTranslation();
-  const wb = useWorkbuddyAccountStore(s => source?.platform === 'workbuddy' ? s.accounts.find(a => a.id === source.sourceId) : undefined);
   const ag = useAccountStore(s => source?.platform === 'antigravity' ? s.accounts.find(a => a.id === source.sourceId) : undefined);
+  const cli = useCodebuddyCliLoginStore(s => source?.platform === 'workbuddy' ? s.accounts.find(a => a.id === source.sourceId) : undefined);
+  const cliCredits = useWorkbuddyCliCredits(undefined, !!cli);
   if (!source) return;
-  const plan = platformPlan(source, wb, ag, savedPlan);
+  const shown = cli && (cliCredits.lookup(cliMemberId(cli.id), cli.credits) ?? cli.credits);
+  const plan = platformPlan(source, cli && { ...cli, planType: shown?.planType ?? cli.planType }, ag, savedPlan);
   const badge = <span className={'tier-badge ' + plan.className} title={plan.title}>{plan.label}</span>;
-  const credits = wb && getWorkbuddyCredits(wb);
+  if (source.platform === 'workbuddy') {
+    const id = cliMemberId(source.sourceId);
+    const needsLogin = !cli || cli.needsLogin ||
+      ['identity_mismatch', 'auth_required', 'identity_unverified'].includes(shown?.error ?? '');
+    const refresh = async () => {
+      if (!shown || needsLogin) return useCodebuddyCliLoginStore.getState().load();
+      await cliCredits.refresh(id, shown);
+    };
+    return {
+      label: cli?.name, icon: renderPlatformIcon('codebuddy_cli', 18), name: 'CodeBuddy CLI',
+      badge, needsLogin,
+      quota: shown && !needsLogin
+        ? <WorkbuddyCliCreditSummary credits={shown} onRefresh={() => void refresh()} />
+        : <div className="quota-empty">{t('common.shared.oauth.reauthorizationRequired')} · {t('nav.codebuddyCli')}</div>,
+      updated: !needsLogin && shown?.updatedAt ? new Date(shown.updatedAt).toLocaleString(i18n.language) : '',
+      refresh,
+    };
+  }
   const agCredits = ag && formatAntigravityAvailableCredits(ag);
   const agCreditsText = agCredits ? `${t('common.shared.credits.availableAiCredits')} · ${agCredits}` : '';
-  const time = wb ? getAccountQuotaUpdatedAtMs(wb) : ag?.quota?.last_updated;
+  const time = ag?.quota?.last_updated;
   const updated = time && time > 0 ? new Date(time < 1e12 ? time * 1000 : time).toLocaleString(i18n.language) : '';
   const quota = <div className="codex-platform-quota">
-    {wb && credits && (credits.left != null || credits.groups.length > 0
-      ? <WorkbuddyCreditsSummary account={wb} credits={credits} />
-      : <div className="quota-empty">{t('overview.noQuotaData')}</div>)}
     {ag && <>
       {ag.quota?.is_forbidden ? <div className="quota-forbidden">{t('accounts.status.forbidden_msg')}</div>
         : <AntigravityQuotaSection
@@ -86,13 +107,11 @@ export function usePlatformSummary(source?: AcpSource, savedPlan?: string | null
         <span className="quota-credits-label" title={agCreditsText}>{agCreditsText}</span>
       </div>}
     </>}
-    {!wb && !ag && <div className="quota-empty">{t('overview.noQuotaData')}</div>}
+    {!ag && <div className="quota-empty">{t('overview.noQuotaData')}</div>}
   </div>;
-  const refresh = () => source.platform === 'workbuddy'
-    ? useWorkbuddyAccountStore.getState().refreshToken(source.sourceId)
-    : useAccountStore.getState().refreshQuota(source.sourceId);
+  const refresh = () => useAccountStore.getState().refreshQuota(source.sourceId);
   return {
-    label: wb ? getWorkbuddyAccountDisplayName(wb) : ag?.email,
+    label: ag?.email,
     icon: renderPlatformIcon(source.platform, 18), name: getPlatformLabel(source.platform, t),
     badge, quota, updated, refresh,
   };

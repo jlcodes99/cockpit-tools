@@ -185,6 +185,32 @@ fn codex_freeze_survives_delayed_background_saves_and_filters_ids() {
 }
 
 #[test]
+fn codex_alias_backfill_preserves_edits_explicit_clears_and_deletions() {
+    let Some(_) = isolated_data(concat!(
+        module_path!(), "::codex_alias_backfill_preserves_edits_explicit_clears_and_deletions"
+    )) else { return };
+    let id = "alias-sample";
+    let mut initial = CodexAccount::new(
+        id.into(), "alias@example.invalid".into(),
+        CodexTokens { id_token: String::new(), access_token: "fixture".into(), refresh_token: None },
+    );
+    initial.account_name = Some("Official".into());
+    codex_account::save_account(&initial).unwrap();
+    let write = |alias: &str, migration| codex_account::update_account_alias(id, alias, migration).unwrap();
+    assert_eq!(write("  Local  ", true).as_deref(), Some("Local"));
+    assert_eq!(write("New", false).as_deref(), Some("New"));
+    assert_eq!(write("Stale", true).as_deref(), Some("New"));
+    let merged = codex_account::save_account_preserving_egress_proxy(&initial).unwrap();
+    assert_eq!(merged.account_name.as_deref(), Some("Official"));
+    assert_eq!(merged.account_alias.as_deref(), Some("New"));
+    assert_eq!(write(" ", false).as_deref(), Some(""));
+    assert_eq!(write("Stale", true).as_deref(), Some(""));
+    codex_account::remove_account(id).unwrap();
+    assert!(write("Lost", true).is_none());
+    assert!(codex_account::load_account_checked(id).unwrap().is_none());
+}
+
+#[test]
 fn codex_freeze_blocks_auto_switch_source_and_target_and_restores_on_unfreeze() {
     let Some(_) = isolated_data(concat!(
         module_path!(), "::codex_freeze_blocks_auto_switch_source_and_target_and_restores_on_unfreeze"
@@ -544,4 +570,38 @@ fn thousand_member_deletion_commits_once() {
     assert!(ids
         .iter()
         .all(|id| !dir.join(format!("{id}.json")).exists()));
+}
+
+#[tokio::test]
+async fn import_proxy_precedes_first_oauth_save_and_excludes_web_sessions() {
+    let Some(root) = isolated_data(concat!(
+        module_path!(), "::import_proxy_precedes_first_oauth_save_and_excludes_web_sessions"
+    )) else { return };
+    let first = "http://127.0.0.1:3477/";
+    let second = "http://127.0.0.1:3478/";
+    let saved = codex_account::import_access_token_account(
+        "fixture".into(), "at-opaque-fixture".into(), Some(first),
+    ).unwrap();
+    let read = |id: &str| codex_account::load_account(id).unwrap().egress_proxy_url;
+    assert_eq!(read(&saved.id).as_deref(), Some(first));
+    let imported = codex_account::import_from_json_with_proxy(
+        r#"[{"access_token":"at-opaque-fixture"},{"accessToken":"at-web-fixture","user":{"email":"web@example.invalid"}}]"#,
+        Some(second),
+    ).await.unwrap();
+    assert_eq!(imported.len(), 2);
+    assert_eq!(imported[0].id, saved.id);
+    assert_eq!(read(&saved.id).as_deref(), Some(second));
+    assert!(imported[1].is_web_session_auth());
+    assert!(read(&imported[1].id).is_none());
+
+    // Importing without a new choice must not reset a pre-existing binding.
+    codex_account::import_from_json("at-opaque-fixture").await.unwrap();
+    assert_eq!(read(&saved.id).as_deref(), Some(second));
+
+    let home = root.join("local-profile");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("auth.json"), r#"{"personal_access_token":"at-from-disk"}"#).unwrap();
+    let local = codex_account::import_from_local_with_proxy(&home, Some(first)).unwrap();
+    assert_ne!(local.id, saved.id);
+    assert_eq!(read(&local.id).as_deref(), Some(first));
 }

@@ -1000,6 +1000,7 @@ pub(crate) fn save_account_preserving_egress_proxy(
     merged.pinned = current.pinned;
     // A background refresh or token sync may have started before the user froze or unfroze this account.
     merged.frozen = current.frozen;
+    merged.account_alias = current.account_alias;
     merged.egress_proxy_url = current.egress_proxy_url;
     merged.egress_proxy_disabled = current.egress_proxy_disabled;
     merged.egress_proxy_client_defaults = current.egress_proxy_client_defaults;

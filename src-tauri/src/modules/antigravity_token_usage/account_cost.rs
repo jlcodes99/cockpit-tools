@@ -160,6 +160,52 @@ pub(crate) struct AccountWindowCost {
     window_key: String,
     start_at: i64,
     estimated_cost_usd: f64,
+    total_tokens: u64,
+    turns: usize,
+}
+
+#[derive(Clone, Copy, Default)]
+struct WindowUsage {
+    total_tokens: u64,
+    turns: usize,
+    cost: f64,
+}
+
+#[derive(Default)]
+pub(super) struct WindowIndex {
+    by_account: HashMap<String, HashMap<&'static str, Vec<(i64, WindowUsage)>>>,
+}
+
+impl WindowIndex {
+    fn add(&mut self, owner: &str, key: &'static str, at: i64, sample: WindowUsage) {
+        let windows = match self.by_account.get_mut(owner) {
+            Some(existing) => existing,
+            None => self.by_account.entry(owner.to_owned()).or_default(),
+        };
+        windows.entry(key).or_default().push((at, sample));
+    }
+
+    fn finish(&mut self) {
+        for series in self.by_account.values_mut().flat_map(|groups| groups.values_mut()) {
+            series.sort_unstable_by_key(|(at, _)| *at);
+            let mut total = WindowUsage::default();
+            for (_, value) in series.iter_mut().rev() {
+                total.total_tokens = total.total_tokens.saturating_add(value.total_tokens);
+                total.turns = total.turns.saturating_add(value.turns);
+                total.cost += value.cost;
+                *value = total;
+            }
+        }
+    }
+
+    fn read(&self, window: AccountWindow) -> Option<AccountWindowCost> {
+        let series = self.by_account.get(&window.account_id)?.get(window.window_key.as_str())?;
+        let (_, amount) = series.get(series.partition_point(|(at, _)| *at < window.start_at))?;
+        Some(AccountWindowCost {
+            account_id: window.account_id, window_key: window.window_key, start_at: window.start_at,
+            estimated_cost_usd: amount.cost, total_tokens: amount.total_tokens, turns: amount.turns,
+        })
+    }
 }
 
 fn quota_windows(model: &str) -> &'static [&'static str] {
@@ -191,16 +237,12 @@ pub(crate) fn query_account_window_costs(
     {
         return Err("Invalid Antigravity quota windows".into());
     }
-    let spans = snapshot(PLATFORM)?;
-    if windows.is_empty() || spans.is_empty() {
+    if windows.is_empty() {
         return Ok(Vec::new());
     }
-    let mut amounts = HashMap::new();
-    for window in &windows {
-        amounts.insert(
-            (window.account_id.as_str(), window.window_key.as_str()),
-            (window.start_at, None::<f64>),
-        );
+    let spans = snapshot(PLATFORM)?;
+    if spans.is_empty() {
+        return Ok(Vec::new());
     }
 
     let storage_dir = resolve_storage_dir()?;
@@ -214,12 +256,19 @@ pub(crate) fn query_account_window_costs(
     let Some(entry) = entry else {
         return Ok(Vec::new());
     };
-    let scan = &entry.scan;
-    let oldest_window_start = windows
-        .iter()
-        .map(|window| window.start_at)
-        .min()
-        .unwrap_or(now);
+    // One index per immutable scan, shared by page, filter and view changes.
+    // It only contains exact turns fully inside a confirmed ownership span.
+    let index = entry.window_usage.get_or_init(|| build_window_index(&entry.scan, &spans, now));
+    Ok(windows.into_iter().filter_map(|window| index.read(window)).collect())
+}
+
+fn build_window_index(
+    scan: &super::types::ScanResult,
+    spans: &crate::modules::account_usage_attribution::Spans,
+    now: i64,
+) -> WindowIndex {
+    let mut index = WindowIndex::default();
+    let oldest_window_start = now - 8 * 86_400_000;
     let mut keys = HashMap::new();
     for conversation in &scan.conversations {
         let root = scan
@@ -253,25 +302,35 @@ pub(crate) fn query_account_window_costs(
             };
             let cost = pricing::estimate_exact_cost_usd_at(&turn.model_id, &turn.exact, Some(to)).0;
             for key in window_keys {
-                if let Some((start, amount)) = amounts.get_mut(&(owner, *key)) {
-                    if from >= *start {
-                        *amount.get_or_insert(0.0) += cost;
-                    }
-                }
+                index.add(owner, key, from, WindowUsage {
+                    total_tokens: turn.exact.total_tokens,
+                    turns: turn.exact_turn_count,
+                    cost,
+                });
             }
         }
     }
-    Ok(amounts
-        .into_iter()
-        .filter_map(|((account_id, window_key), (start_at, amount))| {
-            Some(AccountWindowCost {
-                account_id: account_id.into(),
-                window_key: window_key.into(),
-                start_at,
-                estimated_cost_usd: amount?,
-            })
-        })
-        .collect())
+    index.finish();
+    index
+}
+
+#[cfg(test)]
+#[test]
+fn account_window_index_uses_the_real_reset_and_keeps_unattributed_usage_unknown() {
+    let mut index = WindowIndex::default();
+    for (account, at, tokens) in [("a", 300, 50), ("a", 99, 100), ("b", 110, 500), ("a", 100, 200)] {
+        index.add(account, "gemini:weekly", at, WindowUsage { total_tokens: tokens, turns: 1, cost: 0.5 });
+    }
+    index.finish();
+    let read = |id: &str, key: &str, at| index.read(AccountWindow {
+        account_id: id.into(), window_key: key.into(), start_at: at,
+    });
+    let a = read("a", "gemini:weekly", 100).unwrap();
+    assert_eq!((a.total_tokens, a.turns, a.estimated_cost_usd), (250, 2, 1.));
+    assert_eq!(read("b", "gemini:weekly", 100).unwrap().total_tokens, 500);
+    assert!(read("unknown", "gemini:weekly", 100).is_none());
+    assert!(read("a", "gemini:weekly", 301).is_none());
+    assert!(read("a", "claude:weekly", 100).is_none());
 }
 
 #[cfg(test)]
@@ -351,6 +410,11 @@ fn schedule_scan(storage_dir: std::path::PathBuf) {
         let Ok(_running) = SCAN.lock() else { return };
         if let Err(error) = run_coordinated_scan(storage_dir, false, false) {
             crate::modules::logger::log_warn(&format!("[Antigravity Account Usage] {error}"));
+        } else if let Some(app) = crate::get_app_handle() {
+            use tauri::Emitter;
+            if let Err(error) = app.emit("antigravity:account-usage-ready", ()) {
+                crate::modules::logger::log_warn(&format!("[Antigravity Account Usage] {error}"));
+            }
         }
     });
 }

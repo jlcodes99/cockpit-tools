@@ -99,7 +99,7 @@ test("Skydive respects completed and disabled resets", (t) => {
 test('the card presents the four window metrics beside the title, with accessible exact totals', () => {
   const windowStats = {
     requestCount: 10, totalTokens: 288700, inputTokens: 267000, cachedInputTokens: 250000,
-    outputTokens: 21700, estimatedCostUsd: 0.4507,
+    outputTokens: 21700, estimatedCostUsd: 0.4507, sampleCostUsd: 0.4507, sampleAt: 1700000000000,
   };
   const render = (percentage: number, card = true, userCostUsd?: number) => renderToStaticMarkup(
     createElement(CodexQuotaMiniRows, { card, localized: true, t: translate, items: [{
@@ -120,7 +120,7 @@ test('the card presents the four window metrics beside the title, with accessibl
 
 const windowStats = {
   requestCount: 1, totalTokens: 100, inputTokens: 70, cachedInputTokens: 0, outputTokens: 30,
-  estimatedCostUsd: 10, userCostUsd: 3,
+  estimatedCostUsd: 10, userCostUsd: 3, sampleCostUsd: 10, sampleAt: 1700000000000,
 };
 
 test("a display percentage and usage stats alone cannot establish a full cost", () => {
@@ -256,4 +256,22 @@ test('Skydive keeps its trial estimate and countdown without a second date or a 
   assert.match(html, /codex-card-skydive-time/);
   assert.match(html, /54 \/ 60 min left/);
   assert.doesNotMatch(html, /codex-card-reset-time|<time |<button |UTC[+-]/);
+});
+
+test("live usage grows independently from the 5h estimate until a new quota sample arrives", () => {
+  function render(live: number, cost: number | null, remaining: number, card: boolean) {
+    return renderToStaticMarkup(createElement(CodexQuotaMiniRows, { card, t: translate, items: [{
+      key: "primary", label: "5h", quotaClass: "high", valueText: remaining + "%", percentage: remaining,
+      windowRemainingPercent: remaining, windowStats: { ...windowStats, estimatedCostUsd: live, sampleCostUsd: cost },
+    }] }));
+  }
+  for (const card of [false,true]) {
+    assert.match(render(10, 10, 75, card), />≈\$40\.00<\/span>/);
+    const stale = render(15, 10, 75, card);
+    assert.match(stale, />A ≈\$15\.00<\/span>/);
+    assert.match(stale, />≈\$40\.00<\/span>/);
+    assert.doesNotMatch(stale, /≈\$60\.00/);
+    assert.match(render(15, 15, 60, card), />≈\$37\.50<\/span>/);
+    assert.doesNotMatch(render(15, null, 75, card), />≈\$/);
+  }
 });

@@ -167,7 +167,7 @@ const TRANSFER_ALIAS_TO_CANONICAL: Partial<Record<PlatformId, PlatformId>> = {
 };
 
 const CANONICAL_TRANSFER_PLATFORM_IDS: PlatformId[] = ALL_PLATFORM_IDS.filter(
-  (platform) => !(platform in TRANSFER_ALIAS_TO_CANONICAL),
+  (platform) => platform !== 'codebuddy_cli' && !(platform in TRANSFER_ALIAS_TO_CANONICAL),
 );
 
 export interface AccountTransferPlatformPayload {

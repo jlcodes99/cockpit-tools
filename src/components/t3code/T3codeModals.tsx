@@ -15,7 +15,7 @@ import { T3codeRuntimeSetup } from './T3codeRuntimeSetup';
 import { formatQoderError } from '../../utils/qoderErrors';
 
 export type T3codeModalState =
-  | { kind: 'add'; driver: T3CodeDriverKind }
+  | { kind: 'add'; driver: T3CodeDriverKind; accountId?: string }
   | { kind: 'switch'; instance: T3CodeProviderInstanceView }
   | { kind: 'runtime'; instance: T3CodeProviderInstanceView }
   | { kind: 'remove'; instance: T3CodeProviderInstanceView };
@@ -40,7 +40,7 @@ export function T3codeModals({
   const [busy, setBusy] = useState(false);
   const [pathSaving, setPathSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(modal.kind === 'add' ? modal.accountId ?? '' : '');
   const [missingCli, setMissingCli] = useState<'codebuddy_cli' | 'qoder_cli' | 'qoder_cn_cli' | null>(null);
   const modalError = useModalErrorState();
   const dialogRef = useRef<HTMLFormElement>(null);
@@ -88,6 +88,8 @@ export function T3codeModals({
         setMissingCli('qoder_cn_cli');
       } else if (pickingAccount && message === 'CLI_PATH_NOT_FOUND:qoder_cli') {
         setMissingCli('qoder_cli');
+      } else if (driver === 'workbuddy' && message === 'workbuddy_cli_login_required') {
+        modalError.report(t('codex.apiService.workbuddyCli.loginHint'));
       } else if (driver === 'qoder' || driver === 'qoder_cn') {
         modalError.report(formatQoderError(error, driver === 'qoder_cn' ? 'cn' : 'global'));
       } else {

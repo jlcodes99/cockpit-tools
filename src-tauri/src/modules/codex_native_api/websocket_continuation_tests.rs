@@ -302,6 +302,47 @@ async fn prime_large_connection_with_input(
 }
 
 #[tokio::test]
+async fn reused_websocket_usage_limit_exceeded_rebuilds_only_before_output() {
+    for error in [
+        json!({"type":"error","status":429,"error":{
+            "code":"usage_limit_exceeded","message":"The usage limit has been reached"
+        }}),
+        json!({"type":"response.failed","response":{"id":"rejected","status":"failed",
+            "output":[],"error":{"code":"usage_limit_exceeded","message":"The usage limit has been reached"}
+        }}),
+    ] {
+        let fixture = Fixture::start(
+            Behavior::Continuation {
+                error: error.clone(), delayed: false, business: None, always: false,
+            },
+            ExecutionPolicy { credential_retries: 0, ..policy() },
+            false,
+        ).await;
+        let mut socket = connect(&fixture).await;
+        socket.send(ClientMessage::Text(root().to_string().into())).await.unwrap();
+        assert_eq!(terminal(&mut socket).await.last().unwrap()["response"]["id"], "completed");
+        socket.send(ClientMessage::Text(next().to_string().into())).await.unwrap();
+        let events = terminal(&mut socket).await;
+        assert_eq!(events.last().unwrap()["response"]["id"], "completed-b", "{events:?}");
+        {
+            let backup = fixture.second.requests.lock().unwrap();
+            assert_eq!(backup.len(), 1);
+            assert!(backup[0].1.get("previous_response_id").is_none());
+            assert_eq!(backup[0].1["input"][2]["content"], "next turn");
+        }
+        let _ = socket.close(None).await;
+        let host = fixture.host.clone();
+        fixture.finish().await;
+        assert!(host.reports.lock().unwrap().iter()
+            .filter_map(|report| report.diagnostics.as_ref())
+            .flat_map(|details| &details.attempts)
+            .any(|attempt| attempt.quota_failover == Some(QuotaFailover::Switched)),
+            "missing quota failover decision: Switched");
+        assert_no_replay_after_tool_output(error).await;
+    }
+}
+
+#[tokio::test]
 async fn websocket_quota_failover_uses_large_connection_checkpoint() {
     let fixture = Fixture::start(
         Behavior::Continuation {
@@ -665,6 +706,7 @@ async fn websocket_long_429_does_not_replay_after_tool_output() {
 }
 
 async fn assert_no_replay_after_tool_output(error: Value) {
+    let expected = error.clone();
     let fixture = Fixture::start(
         Behavior::Continuation {
             error,
@@ -690,10 +732,22 @@ async fn assert_no_replay_after_tool_output(error: Value) {
         .unwrap();
     let events = terminal_with_timeout(&mut socket, Duration::from_secs(5)).await;
     assert!(events.iter().any(|event| event["type"] == "response.output_item.added"), "{events:?}");
-    assert_eq!(events.last().unwrap()["status"], 429, "{events:?}");
+    let terminal = events.last().unwrap();
+    assert_eq!(terminal["type"], expected["type"], "{events:?}");
+    if expected["status"] == 429 {
+        assert_eq!(terminal["status"], 429, "{events:?}");
+    } else {
+        assert_eq!(terminal["response"]["error"], expected["response"]["error"]);
+    }
     assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
     let _ = socket.close(None).await;
+    let host = fixture.host.clone();
     fixture.finish().await;
+    assert!(host.reports.lock().unwrap().iter()
+        .filter_map(|report| report.diagnostics.as_ref())
+        .flat_map(|details| &details.attempts)
+        .any(|attempt| attempt.quota_failover == Some(QuotaFailover::NotReplayable)),
+        "missing quota failover decision: NotReplayable");
 }
 
 #[tokio::test]
@@ -957,6 +1011,41 @@ fn select_for_thread(fixture: &Fixture, thread: &str, account: &str) {
 }
 
 #[tokio::test]
+async fn websocket_compaction_model_changes_and_clears_on_the_same_connection() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: invalid_previous(), delayed: false, business: None, always: false,
+        },
+        policy(),
+        false,
+    ).await;
+    let mut socket = connect(&fixture).await;
+    let thread = uuid::Uuid::new_v4().to_string();
+    let main = "gpt-6.3-astra";
+    for (setting, kind, expected) in [
+        (None, "turn", main),
+        (Some("gpt-6.1-terra"), "compaction", "gpt-6.1-terra"),
+        (Some("gpt-6.1-terra"), "turn", main),
+        (Some("gpt-6-luna"), "compaction", "gpt-6-luna"),
+        (None, "compaction", main),
+    ] {
+        fixture.host.policy.lock().unwrap().compaction_model = setting.map(str::to_owned);
+        let mut body = root();
+        body["model"] = json!(main);
+        body["client_metadata"] = json!({
+            "x-codex-turn-metadata": json!({"thread_id": thread, "request_kind": kind}).to_string()
+        });
+        socket.send(ClientMessage::Text(body.to_string().into())).await.unwrap();
+        let events = terminal(&mut socket).await;
+        assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+        assert_eq!(fixture.first.requests.lock().unwrap().last().unwrap().1["model"], expected);
+    }
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 5);
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn websocket_local_compaction_inherits_only_this_threads_tools_on_fresh_and_reused_sockets() {
     for reconnect in [false, true] {
         let fixture = Fixture::start(
@@ -1056,7 +1145,13 @@ async fn conversation_choice_keeps_websocket_on_selected_member_after_429() {
     assert_eq!(event[0]["status"], 429);
     assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
+    let host = fixture.host.clone();
     fixture.finish().await;
+    assert!(host.reports.lock().unwrap().iter()
+        .filter_map(|report| report.diagnostics.as_ref())
+        .flat_map(|details| &details.attempts)
+        .any(|attempt| attempt.quota_failover == Some(QuotaFailover::SelectedAccount)),
+        "missing quota failover decision: SelectedAccount");
 }
 
 #[tokio::test]

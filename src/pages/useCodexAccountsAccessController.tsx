@@ -561,6 +561,10 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
       CodexLocalImportInstanceOption[] | null
     >(null);
     const [localImportBusy, setLocalImportBusy] = useState(false);
+    const [importProxy, setImportProxy] = useState<codexService.CodexImportProxy | null>(null);
+    useEffect(() => {
+      if (!showAddModal) setImportProxy(null);
+    }, [showAddModal]);
     const [localImportError, setLocalImportError] = useState<string | null>(
       null,
     );
@@ -1577,7 +1581,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
     const importCodexLocalAccount = async (
       instanceId: string | null,
     ) => {
-      const account = await codexService.importCodexFromLocal(instanceId);
+      const account = await codexService.importCodexFromLocal(instanceId, importProxy);
       const warnings = await notifyImportedAccounts([account]);
       await fetchAccounts();
       await assignCodexAccountsToTargetGroup([account]);
@@ -2685,7 +2689,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
           );
           try {
             imported.push(
-              ...(await codexService.importCodexFromJson(payloads[index])),
+              ...(await codexService.importCodexFromJson(payloads[index], importProxy)),
             );
           } catch (error) {
             failures.push(
@@ -3288,6 +3292,8 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         t('messages.actionFailed', { action: t('common.apiKeyAccount'), error: String(error) }) : null));
     }, [loadApiKeyEditor, setEditingApiKeyCredentialsId, t]);
   return {
+    importProxy,
+    setImportProxy,
     activeLaunchPreviewAccount,
     apiKeyEditorRead,
     apiKeyEditorReadError,

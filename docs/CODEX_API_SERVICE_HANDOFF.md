@@ -9,6 +9,44 @@ authenticated OpenAI-compatible gateway and can redirect Codex profiles to it.
 The repository was imported from `jlcodes99/cockpit-tools` at commit
 `9525a2b5fc519874d42213e6cac9cc90fd38ae82` on 2026-07-14.
 
+## Context compaction model
+
+The native API service can route Codex context compaction to a separate public
+model ID while leaving the conversation model unchanged. In Codex Launch
+Preview for API Service, choose **Context compaction model** to save immediately.
+Alternatively, enter a public model ID in **API Service > Model Rules** and
+save the rules. Both edit the same service-wide `compactionModel` field.
+Existing collections omit this optional field. Clear it to use the client
+model again. Either selector can search the service catalog or accept a custom
+model ID. Each key uses its own configured prefix, so enter the service model ID
+without the key prefix. Both editors save only the fields that changed.
+Choose a model with enough context for the entire summary input. Switching
+models can reduce cache hits and may increase the total cost.
+
+Automatic and manual Codex summaries, the Responses v2 trigger, and `/v1/responses/compact`
+share this setting. The configured model is resolved inside the requesting API
+key's scope, so its ordinary model rules, mappings, account catalog, and usage
+logging still apply. Remote compaction excludes accounts and model mappings
+identified as DeepSeek because they cannot implement Codex's remote compaction
+protocol. The override adds no fallback to the conversation model. Existing
+model mappings still apply. A different eligible account may receive the history.
+
+Mixed pools can keep local compaction. The gateway recognizes Codex's
+`request_kind=compaction` metadata on ordinary Responses requests and the
+known stock prompt on older clients. A custom prompt without metadata may
+be indistinguishable from a normal turn. The setting does not enable
+`remote_compaction_v2` or change the provider's advertised capabilities.
+
+To verify, send a normal turn, run `/compact`, then send another turn. Compare
+`requestedModel` and `upstreamModel` in the API Service request log. The
+client's session record alone can still show the conversation model.
+
+For a local check without a provider account, run
+`cargo test -p cockpit-tools --lib compaction_model` and
+`cargo test -p cockpit-tools --lib remote_compaction_skips_deepseek`.
+The HTTP fixtures capture outgoing model IDs and the mixed-pool test checks
+that removing the last compatible account leaves no remote route.
+
 ## Architecture
 
 ```text

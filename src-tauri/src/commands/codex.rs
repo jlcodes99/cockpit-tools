@@ -37,6 +37,8 @@ use tauri_plugin_opener::OpenerExt;
 // 各片段中的公开命令仍由本模块统一导出，调用方无需改变。
 #[path = "codex_active_switch.rs"]
 pub(crate) mod active_switch;
+#[path = "codex_import_proxy.rs"]
+pub mod import_proxy;
 include!("codex_account_commands.rs");
 include!("codex_reset_automation_commands.rs");
 include!("codex_path_recovery_commands.rs");

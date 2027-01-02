@@ -9,7 +9,7 @@ type Origin = 'service' | 'initial' | 'event' | 'reply' | 'local';
 
 function safeCredits(next: Credits): Credits {
   if (next.error !== 'identity_mismatch' && next.error !== 'identity_unverified') return next;
-  return { ...next, remaining: null, expiring24h: null, nextExpiryAt: null, updatedAt: null };
+  return { ...next, planType: null, groups: [], remaining: null, expiring24h: null, nextExpiryAt: null, updatedAt: null };
 }
 
 // The API view, account overview and individual cards share one sequence of
@@ -122,7 +122,12 @@ export function useWorkbuddyCliCredits(members?: readonly WorkbuddyCliMember[], 
     lastService.current = seen;
   }, [members, enabled]);
 
-  const lookup = useCallback((memberId: string, seed?: Credits | null) =>
-    observed.get(memberId) ?? (seed ? safeCredits(seed) : undefined), [observed]);
+  const lookup = useCallback((memberId: string, seed?: Credits | null) => {
+    const update = observed.get(memberId);
+    // Reopening an account list may capture a newer credential state than the
+    // last event, especially when a reauthorization finished off this page.
+    if (seed && (!update || (seed.revision ?? 0) > (update.revision ?? 0))) return safeCredits(seed);
+    return update;
+  }, [observed]);
   return { lookup, refresh };
 }

@@ -529,7 +529,7 @@ pub(super) fn chat_failure(value: &Value, fallback: u16) -> Option<ServiceError>
             .and_then(Value::as_str)
             .unwrap_or("");
         match code {
-            "usage_limit_reached" | "insufficient_quota" | "rate_limit_exceeded" => 429,
+            "usage_limit_reached" | "usage_limit_exceeded" | "insufficient_quota" | "rate_limit_exceeded" => 429,
             "invalid_api_key" | "invalid_token" | "invalid_grant" | "reauthorization_required" => {
                 401
             }

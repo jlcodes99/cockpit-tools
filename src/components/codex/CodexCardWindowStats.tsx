@@ -5,7 +5,8 @@ import {
 } from '../../utils/codexWindowStats';
 import { CodexCardPopover } from './CodexCardPopover';
 
-export function CodexCardWindowStats({ stats, fullCostUsd, label, t }: {
+export function CodexCardWindowStats({ stats, fullCostUsd, sampleDetail, label, t }: {
+  sampleDetail: string;
   stats: CodexWindowStats;
   fullCostUsd: number | null;
   label: string;
@@ -34,6 +35,7 @@ export function CodexCardWindowStats({ stats, fullCostUsd, label, t }: {
         <dd dir="ltr">{field.value}</dd>
       </div>)}
     </dl>
+    <span className="codex-card-stats-caption">{sampleDetail}</span>
     <span className="codex-card-stats-caption">{t('codex.quota.windowStatsHint')}</span>
   </CodexCardPopover>;
 }

@@ -44,6 +44,29 @@ export function getCodexServiceSourceId(account: CodexAccount): string {
     ?? ((isCodexChatgptPlanAccount(account) ? account.api_service_source_account_id?.trim() : undefined) || account.id);
 }
 
+/** Pool badges for the original accounts. Never use this set for membership edits. */
+export function codexPoolDisplayIds(
+  memberIds: readonly string[],
+  accounts: readonly CodexAccount[],
+  displaySourceIds: ReadonlyMap<string, string>,
+): Set<string> {
+  const members = new Set(memberIds);
+  const sources = new Set(members);
+  const attributed = new Set<string>();
+  for (const account of accounts) {
+    if (!members.has(account.id)) continue;
+    const source = getCodexServiceSourceId(account);
+    if (source === account.id) continue;
+    attributed.add(account.id);
+    sources.add(source);
+  }
+  for (const [grantId, sourceId] of displaySourceIds) {
+    const endpoint = chatGptPlanOverviewId(grantId);
+    if (members.has(endpoint) && !attributed.has(endpoint)) sources.add(sourceId);
+  }
+  return sources;
+}
+
 export function getCodexServicePlanFilterKey(account: CodexAccount): string {
   return (account as CodexServiceDisplayAccount).service_source_display?.planFilterKey ?? getCodexPlanFilterKey(account);
 }

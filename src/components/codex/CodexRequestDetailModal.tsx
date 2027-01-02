@@ -211,6 +211,9 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
               </div>
             )}
           </DiagnosticStatus>
+          {!event.success && event.errorCategory === 'upstream_state_owner_conflict' && (
+            <p className="codex-request-detail-notice">{t('codex.requestDiagnostics.ownerConflictHint')}</p>
+          )}
           {!event.success && event.errorMessage && (
             <DiagnosticText label={t('common.diagnosticOriginal')} text={event.errorMessage} />
           )}
@@ -346,6 +349,9 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
                   {attempt.startedAtMs > 0 && <time dateTime={new Date(attempt.startedAtMs).toISOString()}>{new Date(attempt.startedAtMs).toLocaleString()}</time>}
                   {attempt.failurePhase && <p className="codex-request-attempt-error">{t(requestDiagnosticPhaseKey(attempt.failurePhase))}</p>}
                   {attempt.errorMessage && <p className="codex-request-attempt-error">{attempt.errorMessage}</p>}
+                  {attempt.quotaFailover && <p className="codex-request-diagnostics-hint">
+                    {t('codex.requestDiagnostics.quotaFailover.' + attempt.quotaFailover)}
+                  </p>}
                   {attempt.responsesHistoryRejection && <CodexHistoryRejectionTrace
                     rejection={attempt.responsesHistoryRejection}
                     title={t('codex.requestDiagnostics.historyRejectionTitle')}

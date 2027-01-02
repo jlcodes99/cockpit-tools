@@ -473,7 +473,7 @@ async fn select_thread(
         BufReader::new(child.stdout.take().ok_or("Codex app-server 未提供返回流")?).lines();
     let selected =
         tokio::time::timeout(Duration::from_secs(7), async {
-            let mut rpc =
+            let rpc =
                 |id, method, params| json!({"id": id, "method": method, "params": params});
             exchange(&mut input, &mut output, rpc(1, "initialize", json!({
             "clientInfo": {"name":"cockpit-cli-resume","version":env!("CARGO_PKG_VERSION")},

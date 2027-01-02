@@ -576,7 +576,10 @@ export function filterAndSortCodexOverviewAccounts({
       result = result.filter((account) => groupAccountIds.has(resolveAccountId(account)));
     }
   }
-  if (activeGroupId) {
+  if (activeGroupId === "__ungrouped__") {
+    const grouped = new Set(groups.flatMap(group => group.accountIds));
+    result = result.filter(account => !grouped.has(resolveAccountId(account)));
+  } else if (activeGroupId) {
     const scopedGroup = groups.find((group) => group.id === activeGroupId);
     if (!scopedGroup) {
       return [];

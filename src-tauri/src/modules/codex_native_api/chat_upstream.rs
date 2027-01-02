@@ -9,6 +9,9 @@ mod stream;
 pub use stream::ResponsesStreamAdapter;
 #[path = "chat_upstream_messages.rs"]
 mod messages;
+#[path = "chat_upstream_history.rs"]
+mod history;
+pub(super) use history::project_previous_reasoning;
 #[path = "chat_upstream_tools.rs"]
 mod tools;
 pub(crate) use tools::ToolContext;

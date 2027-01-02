@@ -70,7 +70,7 @@ Names follow the development build, with earlier labels in parentheses. Grok Bui
 | Category | Platforms and tools |
 | --- | --- |
 | Coding assistants | [Codex](#codex) · [Antigravity / Antigravity IDE / agy](#antigravity) · [Claude Code / Claude Desktop](#claude) · [GitHub Copilot](#copilot) |
-| Editors and terminals | [Devin (Windsurf)](#devin) · [Grok Build (Cursor)](#grok-build) · [Grok CLI](#grok) · [Kiro](#kiro) · [Zed](#zed) · [ZCode](#zcode) |
+| Editors and terminals | [Devin (Windsurf)](#devin) · [Grok Build (Cursor)](#grok-build) · [Grok CLI](#grok) · [CodeBuddy CLI](#codebuddy-cli) · [Kiro](#kiro) · [Zed](#zed) · [ZCode](#zcode) |
 | CodeBuddy / Qoder | [CodeBuddy](#codebuddy) · [WorkBuddy Code CN (CodeBuddy CN)](#workbuddy-code-cn) · [Qoder](#qoder) · [Qoder CN](#qoder-cn) |
 | Trae family | [Trae](#trae) · [TraeWork](#trae) · [Trae CN](#trae) · [TraeWork CN](#trae) |
 | Desktop apps | [Gemini Desktop](#gemini) (macOS only) · [WorkBuddy](#workbuddy) · [WorkBuddy AI](#workbuddy-ai) (macOS and Windows) · [MiniMax Code](#minimax) |
@@ -421,7 +421,23 @@ Manage WorkBuddy Code CN instances with isolated profiles and lifecycle controls
 #### CLI
 
 - Start the official `codebuddy` CLI from an account in either CodeBuddy or WorkBuddy Code CN. Install [CodeBuddy Code CLI](https://www.codebuddy.ai/docs/cli/installation) first.
-- Switch to CLI under Multi-Instance in the matching version to manage named instances. Each instance has its own working directory and CLI configuration.
+- For independent WeChat sign-in, project-specific terminals and session resumption, open the **CodeBuddy CLI** platform below.
+
+<a name="codebuddy-cli"></a>
+
+### CodeBuddy CLI
+
+1. Open **CodeBuddy CLI** from **More platforms** or quick navigation. Choose **Add account** and sign in to a personal CodeBuddy China account with WeChat. The first sign-in requires Node.js and npm. If needed, Cockpit installs the official CodeBuddy Code 2.192.0 package in its own directory.
+2. Choose **Start** from an account card, list or the account library. The dialog defaults to **CodeBuddy CLI**. Pick a working directory and a terminal, then run the CLI. Each login has a separate home and remembers its own working directory. Your default terminal account stays unchanged. Copied launch commands contain no login token.
+3. The same dialog offers **T3 Code** for account linking and **Codex** for a launch preview. Both use the selected CLI login without requiring shared API pool membership. Existing independent CLI logins keep working. Desktop-only accounts need a separate CLI sign-in.
+
+**Accounts.** Expand the account guide to see how sign-in, local storage and network requests work. Edit tags and notes in either view, search by name, tag or note, and select accounts to add to groups. Moving an account to the recycle bin suspends automatic refresh, new launches and new links. Restoring it preserves its local login, sessions and instance settings. Reauthorize if the login has expired.
+
+**Sessions.** Pick a CLI account. Search by title or working directory and expand a folder to copy a session ID or resume a chat in a terminal. Cockpit uses the original account and working directory. The default view only includes sessions with an available working directory. If a project moved, open **Unavailable folders**, expand the project and choose **Use another folder**. Select an existing working directory to continue with a copy on the same account. The original transcript stays intact. This action does not restore project files. The list comes from that account’s local CLI transcripts. Refresh to check for recent changes from open terminals.
+
+**Instances.** Name an instance and choose its CLI account and existing working directory. You can copy, edit, launch or remove instances. For example, start separate frontend and backend terminals for one account. They share a login and start separate conversations. Removing an instance only removes its launch settings. Project files and sessions stay on disk.
+
+**Credits.** Cards show Tencent’s total balance, known categories and credits expiring within 24 hours when available. Open credit details for the time, model and credits used on the five most recent charges. The CLI refresh interval is shared between the platform dialog and general settings. It is independent of the desktop app and API pool. Disabling automatic refresh still allows manual checks and one check at sign-in.
 
 <a name="qoder"></a>
 
@@ -526,7 +542,7 @@ Find tools by task or platform. In Proxy management, expand subscriptions, assig
 
 ### Automatic quota refresh
 
-Set separate intervals for Antigravity, Codex, GitHub Copilot, Devin, Kiro, Grok Build, Grok CLI, CodeBuddy, WorkBuddy Code CN, Qoder, the Trae family and Zed. Cockpit also refreshes xAI OAuth tokens for Grok CLI accounts.
+Set separate intervals for Antigravity, Codex, GitHub Copilot, Devin, Kiro, Grok Build, Grok CLI, CodeBuddy, CodeBuddy CLI, WorkBuddy Code CN, Qoder, the Trae family and Zed. Cockpit also refreshes xAI OAuth tokens for Grok CLI accounts.
 
 Start with **5–10 minutes**. For frequent switches, try **2 minutes**. Shorter intervals send more requests. Some quota-reset wakeup tasks require a minimum interval, shown in the app.
 

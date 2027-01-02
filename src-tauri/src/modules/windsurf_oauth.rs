@@ -1,4 +1,3 @@
-use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::models::windsurf::{WindsurfAccount, WindsurfOAuthCompletePayload};

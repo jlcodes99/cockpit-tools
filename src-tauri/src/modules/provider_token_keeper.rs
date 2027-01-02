@@ -4,8 +4,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use serde_json::Value;
 use tauri::AppHandle;
 use tokio::sync::Notify;
 
@@ -264,19 +262,6 @@ where
 
 fn reached_platform_refresh_limit(attempted_refreshes: usize) -> bool {
     attempted_refreshes >= TOKEN_KEEPER_MAX_REFRESHES_PER_PLATFORM
-}
-
-fn decode_jwt_exp(token: &str) -> Option<i64> {
-    let payload_base64 = token.split('.').nth(1)?;
-    let payload_bytes = URL_SAFE_NO_PAD.decode(payload_base64).ok()?;
-    let payload: Value = serde_json::from_slice(&payload_bytes).ok()?;
-    payload.get("exp").and_then(Value::as_i64)
-}
-
-fn jwt_token_expires_soon(token: &str, skew_seconds: i64) -> bool {
-    decode_jwt_exp(token)
-        .map(|exp| exp <= now_ts() + skew_seconds)
-        .unwrap_or(true)
 }
 
 fn expires_at_seconds_due(expires_at: Option<i64>) -> bool {
@@ -620,7 +605,7 @@ async fn refresh_due_cursor_accounts() -> bool {
         if reached_platform_refresh_limit(attempted_refreshes) {
             break;
         }
-        if !jwt_token_expires_soon(&account.access_token, TOKEN_REFRESH_LEAD_SECONDS) {
+        if !cursor_account::keeper_refresh_due(&account) {
             continue;
         }
 
@@ -630,7 +615,11 @@ async fn refresh_due_cursor_accounts() -> bool {
         }
 
         attempted_refreshes += 1;
-        match cursor_account::refresh_account_async(&account.id).await {
+        match cursor_account::refresh_cursor_session(&account.id, true).await {
+            Ok(updated) if updated.access_token == account.access_token && updated.refresh_token == account.refresh_token => {
+                mark_attempt_failure(&key);
+                logger::log_warn("[TokenKeeper][Cursor] grant unchanged, backing off");
+            }
             Ok(updated) => {
                 clear_attempt_backoff(&key);
                 refreshed_any = true;

@@ -91,6 +91,9 @@ pub struct CodexAccount {
     pub agent_identity: Option<CodexAgentIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_name: Option<String>,
+    /// User label. An explicit empty string suppresses legacy tag fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_alias: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_structure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,6 +163,12 @@ pub struct CodexAgentIdentity {
 /// Codex 配额数据（5小时配额 + 周配额）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodexQuota {
+    /// Observation time of each allowance in Unix milliseconds. A partial
+    /// gateway report must not move the other window's cost cutoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hourly_sampled_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_sampled_at_ms: Option<i64>,
     /// 5小时配额百分比 (0-100)
     pub hourly_percentage: i32,
     /// 5小时配额重置时间 (Unix timestamp)
@@ -331,6 +340,7 @@ impl CodexAccount {
             organization_id: None,
             agent_identity: None,
             account_name: None,
+            account_alias: None,
             account_structure: None,
             account_note: None,
             auto_switch_thresholds: None,

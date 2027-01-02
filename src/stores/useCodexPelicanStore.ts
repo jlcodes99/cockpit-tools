@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { readPelicanModel, savePelicanModel, type ModelChoice } from '../components/codex/pelican/pelicanModelDefaults';
 import {
   CODEX_PELICAN_DEFAULT_MODEL,
   isPelicanRunning,
@@ -19,6 +20,7 @@ interface PelicanState {
   takeAccountPreview: () => string | null;
   view: View;
   testMode: CodexPelicanTestMode;
+  modelDrafts: Partial<Record<CodexPelicanTestMode, ModelChoice>>;
   active: CodexPelicanBatch | null;
   activatedBatchId: string | null;
   batch: CodexPelicanBatch | null;
@@ -50,6 +52,17 @@ interface PelicanState {
   dismiss: (batchId: string) => Promise<void>;
 }
 
+function applyModel(state: PelicanState, mode: CodexPelicanTestMode, choice?: ModelChoice) {
+  const start = choice ?? readPelicanModel(mode);
+  return {
+    draft: {
+      ...state.draft, model: start?.model ?? CODEX_PELICAN_DEFAULT_MODEL,
+      effort: mode === 'benchmark' ? start?.effort ?? 'medium' : state.draft.effort,
+    },
+    fingerprintEffort: mode === 'fingerprint' ? start?.effort ?? '' : state.fingerprintEffort,
+  };
+}
+
 export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   visible: false,
   pendingAccountPreviewId: null,
@@ -65,6 +78,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
   },
   view: 'setup',
   testMode: 'benchmark',
+  modelDrafts: {},
   active: null,
   activatedBatchId: null,
   batch: null,
@@ -84,6 +98,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       visible: true,
       view: showResults ? 'results' : 'setup',
       batch: showResults ? active : null,
+      ...(!showResults ? { ...applyModel(get(), get().testMode), modelDrafts: {} } : {}),
       ...(!showResults && accountIds ? { selectedAccountIds: accountIds, providerTargets: [], sourceMode: 'accounts' as const } : {}),
     });
   },
@@ -101,7 +116,14 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       providerTargets: targets.map((target) => ({ ...target })),
     });
   },
-  setTestMode: (testMode) => set({ testMode }),
+  setTestMode: (testMode) => set(state => {
+    if (state.testMode === testMode) return state;
+    const effort = state.testMode === 'fingerprint' ? state.fingerprintEffort : state.draft.effort;
+    return {
+      testMode, ...applyModel(state, testMode, state.modelDrafts[testMode]),
+      modelDrafts: { ...state.modelDrafts, [state.testMode]: { model: state.draft.model, effort } },
+    };
+  }),
   setSourceMode: (sourceMode) => set({ sourceMode }),
   setSelectedAccountIds: (selectedAccountIds) => set({ selectedAccountIds }),
   setProviderTargets: (providerTargets) => set({ providerTargets }),
@@ -123,6 +145,7 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
       view: 'setup',
       batch: null,
       testMode: mode,
+      modelDrafts: {},
       selectedAccountIds: accountIds,
       sourceMode: accountIds.length > 0 ? 'accounts' : providerTargets.length > 0 ? 'providers' : 'accounts',
       providerTargets,
@@ -172,6 +195,11 @@ export const useCodexPelicanStore = create<PelicanState>((set, get) => ({
     try {
       const batch = await service.startPelican(request);
       get().resumeBatch(batch);
+      if (request.accountIds.length && request.model.trim()) {
+        void savePelicanModel(request.mode ?? 'benchmark', 'last', {
+          model: request.model.trim(), effort: request.effort,
+        }).catch(() => console.warn('[Pelican] could not save last account model'));
+      }
     } finally { set({ starting: false, startSnapshots: new Map() }); }
   },
   showBatch: (batch) => {

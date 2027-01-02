@@ -45,7 +45,7 @@ pub(super) fn prepare(
     let temp = root.join("tmp");
     std::fs::create_dir_all(&workspace).map_err(unavailable)?;
     std::fs::create_dir_all(&temp).map_err(unavailable)?;
-    let command = command(
+    let mut command = command(
         binding,
         &workspace,
         &temp,
@@ -54,10 +54,12 @@ pub(super) fn prepare(
         web,
         profile.is_none(),
     );
+    crate::modules::process::apply_platform_proxy_env_to_command(command.as_std_mut(), "workbuddy");
     Ok(PreparedProcess {
         profile,
         workspace,
         command,
+        #[cfg(test)]
         cli_path: binding.entry.clone(),
         credentials: None,
         metadata_slot: None,

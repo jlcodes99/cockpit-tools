@@ -12,6 +12,7 @@ export function providerOverviewTabs(id: PlatformId) {
     case 'workbuddy':
     case 'codebuddy':
     case 'codebuddy_cn':
+    case 'codebuddy_cli':
       return sessions;
     case 't3code':
     case 'orca':

@@ -38,6 +38,7 @@ export interface CodexDeviceAuthStartResponse {
   userCode: string;
   verificationUrl: string;
   pollIntervalSeconds: number;
+  proxy?: CodexOAuthProxyUse;
 }
 
 /** 列出所有 Codex 账号 */
@@ -446,15 +447,24 @@ export async function clearCodexBatchDelete(jobId: string): Promise<void> {
   return await invoke('clear_codex_batch_delete', { jobId });
 }
 
-/** 从本地 auth.json 导入账号 */
+/** A resource selection contains IDs only. Its binding is built in the host. */
+export type CodexImportProxy = string | {
+  sourceId: string;
+  itemId: string;
+  groupId: string | null;
+  selections: Record<string, string>;
+};
+
 /** 导入 named Codex access token（personal access token / at-*）账号 */
 export async function importCodexAccessTokenAccount(
   name: string,
   accessToken: string,
+  proxyUrl?: CodexImportProxy | null,
 ): Promise<CodexAccount> {
   return await invoke('import_codex_access_token_account', {
     name,
     accessToken,
+    proxyUrl: proxyUrl ?? null,
   });
 }
 
@@ -466,13 +476,17 @@ export async function importCodexAccessTokenAccount(
  */
 export async function importCodexFromLocal(
   instanceId?: string | null,
+  proxyUrl?: CodexImportProxy | null,
 ): Promise<CodexAccount> {
-  return await invoke('import_codex_from_local', { instanceId: instanceId ?? null });
+  return await invoke('import_codex_from_local', { instanceId: instanceId ?? null, proxyUrl: proxyUrl ?? null });
 }
 
 /** 从 JSON 字符串导入账号 */
-export async function importCodexFromJson(jsonContent: string): Promise<CodexAccount[]> {
-  return await invoke('import_codex_from_json', { jsonContent });
+export async function importCodexFromJson(
+  jsonContent: string,
+  proxyUrl?: CodexImportProxy | null,
+): Promise<CodexAccount[]> {
+  return await invoke('import_codex_from_json', { jsonContent, proxyUrl: proxyUrl ?? null });
 }
 
 /** 导出 Codex 账号 */
@@ -627,8 +641,10 @@ export function supportsCodexOAuthBrowserProxy(): Promise<boolean> {
 export async function startCodexOAuthLogin(
   proxyUrl?: string,
   reauthAccountId?: string,
+  queued = false,
 ): Promise<CodexOAuthLoginStartResponse> {
   return await invoke('codex_oauth_login_start', {
+    queued,
     proxyUrl: proxyUrl ?? null,
     reauthAccountId: reauthAccountId ?? null,
   });
@@ -639,8 +655,14 @@ export function openCodexOAuthBrowser(loginId: string, browserId: string): Promi
 }
 
 /** 官方 Codex device-auth 流程：返回设备码并在后端轮询授权结果 */
-export async function startCodexDeviceAuth(): Promise<CodexDeviceAuthStartResponse> {
-  return await invoke('codex_oauth_device_auth_start');
+export async function startCodexDeviceAuth(
+  proxyUrl?: string,
+  reauthAccountId?: string,
+): Promise<CodexDeviceAuthStartResponse> {
+  return await invoke('codex_oauth_device_auth_start', {
+    proxyUrl: proxyUrl ?? null,
+    reauthAccountId: reauthAccountId ?? null,
+  });
 }
 
 /** 在内置无痕 WebView 中打开当前 Codex OAuth 授权地址 */
@@ -666,7 +688,7 @@ export async function completeCodexOAuthLogin(
 
 /** 新 OAuth 流程：取消登录 */
 export type OAuthCancelSource = 'modal_closed' | 'tab_changed' | 'proxy_changed' | 'stale_start'
-  | 'unmount' | 'device_start' | 'stale_device' | 'device_cancel';
+  | 'unmount' | 'device_start' | 'stale_device' | 'device_cancel' | 'queue';
 
 export async function cancelCodexOAuthLogin(loginId?: string, source?: OAuthCancelSource): Promise<void> {
   return await invoke('codex_oauth_login_cancel', { loginId: loginId ?? null, source });

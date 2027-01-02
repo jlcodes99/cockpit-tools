@@ -81,7 +81,10 @@ test('verification retains the original reason, action URL and a manual legacy o
   assert.equal(original.props.children, message);
   const region = 'Your current account is not eligible for Antigravity, because it is not currently available in your location.';
   const output = fixture.render(() => fixture.exports.AntigravityErrorMessage({ message: region }));
-  assert.equal(output.props.children[0].props.children, 'accounts.agyQuota.regionIneligible');
+  assert.equal(output.props.children[0].props.children, 'accounts.oauth.diagnostic.region');
+  const denied = fixture.render(() => fixture.exports.AntigravityErrorMessage({ message: 'UNSUPPORTED_LOCATION' }));
+  assert.equal(denied.props.children[0].props.children, 'accounts.oauth.diagnostic.region');
+  assert.equal(denied.props.children[1].props.children, 'UNSUPPORTED_LOCATION');
   assert.equal(output.props.children[1].type, 'div');
   assert.equal(output.props.children[1].props.children, region);
   const plain = fixture.render(() => fixture.exports.AntigravityErrorMessage({ message: 'Network error' }));

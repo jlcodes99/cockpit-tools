@@ -49,6 +49,8 @@ pub struct FingerprintSampleSummary {
     pub status: String,
     pub expected_count: usize,
     pub accepted_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
     pub lang: String,
     pub image_mode: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

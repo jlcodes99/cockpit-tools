@@ -10,7 +10,9 @@ export function CardCommands({ children, className, label, card = true, platform
 }) {
   const { t } = useTranslation();
   const { classic } = useInterfaceLayout();
-  if (classic) return <div className={className}>{children}</div>;
+  // Provider commands share their row with the instance picker in both layouts.
+  const provider = platform === 'codex.providers';
+  if (classic && !provider) return <div className={className}>{children}</div>;
   const fixed: ReactNode[] = [];
   const commands: ReactNode[] = [];
   for (const child of actionElements(children)) {
@@ -28,7 +30,7 @@ export function CardCommands({ children, className, label, card = true, platform
   return <div className={card ? className + ' workspace-card-commands' : className}>
     {fixed}
     <QuickActions scope={platform + '.' + variant} variant={variant}
-      priority={platform === 'codex.providers' ? ['test', 'refresh', 'edit', 'panel', 'config'] : undefined}>
+      priority={provider ? ['test', 'refresh', 'edit', 'panel', 'config'] : undefined}>
       {commands}
     </QuickActions>
   </div>;

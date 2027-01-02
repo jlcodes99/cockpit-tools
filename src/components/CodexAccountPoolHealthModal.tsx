@@ -348,7 +348,7 @@ export function CodexAccountPoolHealthModal({
       return t("codex.apiService.workbuddyCli.notBound");
     }
     if (issue.cliBound && issue.kind === "auth") {
-      return "WorkBuddy CLI · " + t("codex.apiService.workbuddyCli.authRequired");
+      return "CodeBuddy CLI · " + t("codex.apiService.workbuddyCli.authRequired");
     }
     if (issue.cliBound && issue.kind === "cooldown" && !issue.health?.cooldowns.length) {
       return t("codex.localAccess.accountPoolHealth.dialog.quotaDetail");
