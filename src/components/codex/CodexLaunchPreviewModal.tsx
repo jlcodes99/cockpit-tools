@@ -1,3 +1,4 @@
+import { CodexLaunchCompactionSetting } from "./CodexCompactionModel";
 import { QuickActions } from "../quick-actions/QuickActions";
 import { CodexAccountPlanBadge } from "./CodexAccountPlanBadge";
 import { CodexConfigMaintenance } from './CodexConfigMaintenance';
@@ -2299,6 +2300,7 @@ export function CodexLaunchPreviewModal({
                     : t("codex.contextOverride.adjust", "调整上下文")}
                 </button>
               </section>
+              {usesServiceCatalog && <CodexLaunchCompactionSetting disabled={busy} />}
               {!isDeepSeekSubject && (
                 <section className="codex-launch-preview-tool-row">
                   <div className="codex-launch-preview-tool-icon">

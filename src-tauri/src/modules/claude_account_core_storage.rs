@@ -760,7 +760,6 @@ fn dedupe_desktop_accounts(accounts: Vec<ClaudeAccount>) -> Result<Vec<ClaudeAcc
             existing
         };
         let old_base_snapshot = base.desktop_profile_dir.clone();
-        let other_snapshot = other.desktop_profile_dir.clone();
         let mut merged = merge_desktop_account_fields(&base, &other);
         merged.id = base.id.clone();
         if current_id.as_deref() == Some(other.id.as_str()) {

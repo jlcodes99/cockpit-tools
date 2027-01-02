@@ -23,5 +23,8 @@
   const label = change && phase && change !== phase ? change + ' · ' + phase : change || phase;
   if (!label) return null;
   const value = labels.seconds.replace('{{count}}', String(Math.floor(elapsed / 1000)));
-  return { key: 'activity', label, value, hint: [label, model, value].filter(Boolean).join(' · ') };
+  const total = state.totalStarted != null && state.totalStarted < state.started
+    ? labels.waitTotal?.replace('{{count}}', String(Math.max(0, Math.floor((Date.now() - state.totalStarted) / 1000))))
+    : null;
+  return { key: 'activity', label, value, hint: [label, model, value, total].filter(Boolean).join(' · ') };
 })

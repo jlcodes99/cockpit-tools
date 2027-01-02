@@ -134,6 +134,7 @@ pub struct GeneralConfig {
     pub codebuddy_cn_auto_refresh_minutes: i32,
     /// WorkBuddy 自动刷新间隔（分钟），-1 表示禁用
     pub workbuddy_auto_refresh_minutes: i32,
+    pub codebuddy_cli_auto_refresh_minutes: i32,
     pub workbuddy_ai_auto_refresh_minutes: i32,
     /// MiniMax Code 自动刷新间隔（分钟），-1 表示禁用
     pub minimax_code_auto_refresh_minutes: i32,
@@ -1382,6 +1383,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "codebuddy_auto_refresh_minutes"
             | "codebuddy_cn_auto_refresh_minutes"
             | "workbuddy_auto_refresh_minutes"
+            | "codebuddy_cli_auto_refresh_minutes"
             | "workbuddy_ai_auto_refresh_minutes"
             | "minimax_code_auto_refresh_minutes"
             | "qoder_auto_refresh_minutes"
@@ -1847,6 +1849,21 @@ fn codex_switch_order_round_trips_without_enabling_automatic_switching() {
             "plans": [],
         })
     );
+}
+
+#[test]
+fn codebuddy_cli_interval_patch_is_independent_from_both_desktop_settings() {
+    let mut cfg = UserConfig::default();
+    cfg.workbuddy_auto_refresh_minutes = -1;
+    cfg.codebuddy_cn_auto_refresh_minutes = 20;
+    for value in [15, -1] {
+        apply_general_config_updates(&mut cfg, &JsonMap::from_iter([
+            ("codebuddy_cli_auto_refresh_minutes".into(), value.into()),
+        ])).unwrap();
+        assert_eq!(cfg.codebuddy_cli_auto_refresh_minutes, value);
+        assert_eq!(cfg.workbuddy_auto_refresh_minutes, -1);
+        assert_eq!(cfg.codebuddy_cn_auto_refresh_minutes, 20);
+    }
 }
 
 #[test]

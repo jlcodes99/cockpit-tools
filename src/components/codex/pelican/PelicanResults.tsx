@@ -1,3 +1,4 @@
+import { getCodexAccountAlias } from '../../../utils/codexAccountAlias';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,7 @@ import { ExternalLink, LoaderCircle, Tag } from 'lucide-react';
 import { useCodexPelicanStore } from '../../../stores/useCodexPelicanStore';
 import { useCodexAccountStore } from '../../../stores/useCodexAccountStore';
 import { PelicanPlanBadge } from './PelicanAccountSummary';
-import { artifactPelican, browserPelican, retryPelican } from '../../../services/codexPelicanService';
+import { artifactPelican, browserPelican, framePelican, retryPelican } from '../../../services/codexPelicanService';
 import {
   isFingerprintBatch,
   isPelicanRunning,
@@ -17,7 +18,7 @@ import {
 import { ModalErrorMessage, useModalErrorState } from '../../ModalErrorMessage';
 import { TagEditModal } from '../../TagEditModal';
 import { pelicanError } from './pelicanUtils';
-import { pelicanPreviewDocument } from './pelicanPreviewDocument';
+import { isPelicanFrameUrl } from './pelicanPreviewDocument';
 import { PelicanReference } from './PelicanReference';
 import { PelicanScore } from './PelicanScore';
 import { PelicanFingerprintCard } from './PelicanFingerprintCard';
@@ -58,6 +59,36 @@ function formatPelicanPercent(value: number): string {
   if (value > 0 && value < 0.1) return '<0.1';
   const rounded = Math.round(value * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/** Each mount consumes a new URL, even when the same result is also open in detail. */
+function PelicanFrame({ batchId, itemId, title, detail = false }: {
+  batchId: string; itemId: string; title: string; detail?: boolean;
+}) {
+  const { t } = useTranslation();
+  const [url, setUrl] = useState('');
+  const [failure, setFailure] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let closed = false;
+    setUrl('');
+    setFailure('');
+    void Promise.resolve().then(async () => {
+      if (closed) return;
+      const next = await framePelican(batchId, itemId);
+      if (!isPelicanFrameUrl(next)) throw new Error('pelican.error.workerFailed');
+      if (!closed) setUrl(next);
+    }).catch(cause => { if (!closed) setFailure(pelicanError(cause, t)); });
+    return () => { closed = true; };
+  }, [batchId, itemId, attempt, t]);
+  if (failure) return detail ? <div>
+    <ModalErrorMessage message={failure} />
+    <button type="button" className="btn btn-secondary" onClick={() => setAttempt(value => value + 1)}>{t('common.retry')}</button>
+  </div> : <span title={failure}>{t('pelican.viewError')}</span>;
+  if (!url) return <LoaderCircle className="pelican-spinner" aria-label={t('common.loading')} />;
+  return <iframe className={detail ? 'pelican-detail-canvas' : undefined} title={title}
+    src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={detail ? undefined : -1}
+    onError={() => setFailure(t('pelican.error.workerFailed'))} />;
 }
 
 function PelicanItem({ batch, item, label }: { batch: CodexPelicanBatch; item: CodexPelicanItem; label: string }) {
@@ -113,11 +144,10 @@ function PelicanItem({ batch, item, label }: { batch: CodexPelicanBatch; item: C
   };
   const html = terminal ? artifact?.html : null;
   const textReply = terminal && item.status === 'completed' && !html ? artifact?.rawReply : null;
-  const document = html ? pelicanPreviewDocument(html) : undefined;
   return <div className="pelican-canvas-cell" ref={cellRef}>
     {html ? <button ref={previewRef} type="button" className="pelican-canvas" aria-label={`${label} · ${t('pelican.preview')}`}
       onClick={() => { error.clear(); setSource('preview'); setDetailsOpen(true); }}>
-      <iframe title={label} srcDoc={document} sandbox="allow-scripts" tabIndex={-1} loading="lazy" />
+      <PelicanFrame batchId={batch.id} itemId={item.id} title={label} />
     </button> : textReply ? <button ref={previewRef} type="button" className="pelican-canvas pelican-text-canvas"
       aria-label={`${label} · ${t('pelican.rawReply')}`}
       onClick={() => { error.clear(); setSource('rawReply'); setDetailsOpen(true); }}>
@@ -168,7 +198,7 @@ function PelicanItem({ batch, item, label }: { batch: CodexPelicanBatch; item: C
             {item.quota?.consumedPercent != null && <span>{t('pelican.quotaUsed', { percent: formatPelicanPercent(item.quota.consumedPercent) })}</span>}
             {item.quota?.resetAt != null && <span>{t('common.shared.quota.resetAt', { time: new Date(item.quota.resetAt * 1000).toLocaleString(), defaultValue: 'Reset: {{time}}' })}</span>}
           </div>}
-          {source === 'preview' && document ? <iframe className="pelican-detail-canvas" title={t('pelican.preview')} srcDoc={document} sandbox="allow-scripts" />
+          {source === 'preview' && html ? <PelicanFrame batchId={batch.id} itemId={item.id} title={t('pelican.preview')} detail />
             : <pre className="pelican-detail-output" tabIndex={0}>{source === 'error' ? pelicanError(item.error ?? 'pelican.error.workerFailed', t) : artifact?.rawReply ?? item.replyPreview ?? t('pelican.noHtml')}</pre>}
         </div>
       </section>
@@ -235,9 +265,11 @@ export function PelicanResults({ batch, mask }: { batch: CodexPelicanBatch; mask
           const email = item.accountEmail && item.accountEmail !== item.accountId
             ? item.accountEmail : account?.email || item.accountId;
           const context = item.provider ? [] : pelicanAccountContext(account, item.accountId, email).map(mask);
-          const label = [mask(email), ...context].join(' · ');
+          const alias = account && getCodexAccountAlias(account);
+          if (alias && alias !== email) context.unshift(mask(email));
+          const label = [mask(alias || email), ...context].join(' · ');
           const identity = <>
-            <span className="pelican-account-email">{mask(email)}</span>
+            <span className="pelican-account-email">{mask(alias || email)}</span>
             {context.length > 0 && <small className="pelican-account-context">{context.join(' · ')}</small>}
           </>;
           return <article className={`pelican-account-tile${fingerprintBatch ? ' pelican-fp-tile' : ''}`} key={item.id}>

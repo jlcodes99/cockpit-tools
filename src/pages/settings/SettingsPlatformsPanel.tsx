@@ -14,6 +14,7 @@ import { SettingsCodexPlatformPanel } from '../SettingsCodexPlatformPanel';
 import { SettingsT3codePlatformPanel } from './SettingsT3codePlatformPanel';
 import { SettingsOrcaPlatformPanel } from './SettingsOrcaPlatformPanel';
 import { PlatformSettingsSection } from './PlatformSettingsSection';
+import { CodebuddyCliSettings } from '../../components/codebuddy/CodebuddyCliSettings';
 import { GeminiDesktopSettingsPanel } from '../../components/gemini/GeminiDesktopSettingsPanel';
 import { GeneralPlatformProxySettings } from '../../components/PlatformProxySettings';
 import { SettingsRefreshPresetDropdown, SettingsThresholdPresetDropdown } from './SettingsPresetDropdowns';
@@ -1545,6 +1546,10 @@ export function SettingsPlatformsPanel(props: SettingsPlatformsPanelProps) {
                 </div>
               )}
             </div>
+              </PlatformSettingsSection>
+
+              <PlatformSettingsSection platformId={'codebuddy_cli'} active={effectiveSelectedPlatformId === 'codebuddy_cli'} keepMounted={isVisitedPlatform('codebuddy_cli')} order={platformSettingsOrder.codebuddy_cli}>
+                <div className="settings-group"><CodebuddyCliSettings /></div>
               </PlatformSettingsSection>
 
               <PlatformSettingsSection platformId={'codebuddy_cn'} active={effectiveSelectedPlatformId === 'codebuddy_cn'} keepMounted={isVisitedPlatform('codebuddy_cn')} order={platformSettingsOrder.codebuddy_cn}>

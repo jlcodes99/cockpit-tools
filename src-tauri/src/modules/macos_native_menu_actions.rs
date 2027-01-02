@@ -351,7 +351,7 @@ fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
                     .map(|_| 0)
             }
             (PlatformId::Cursor, None) => {
-                commands::cursor::refresh_all_cursor_tokens(app.clone()).await
+                commands::cursor::refresh_all_cursor_tokens(app.clone(), None, None).await
             }
             (PlatformId::Grok, Some(account_id)) => {
                 commands::grok::refresh_grok_account(app.clone(), account_id)
@@ -423,7 +423,7 @@ fn spawn_refresh(platform: PlatformId, account_id: Option<String>) {
                     .map(|_| 0)
             }
             (PlatformId::Workbuddy, None) => {
-                commands::workbuddy::refresh_all_workbuddy_tokens(app.clone()).await
+                commands::workbuddy::refresh_all_workbuddy_tokens(app.clone(), None, None).await
             }
             (PlatformId::MinimaxCode, Some(account_id)) => {
                 commands::minimax_code::refresh_minimax_code_token(app.clone(), account_id)

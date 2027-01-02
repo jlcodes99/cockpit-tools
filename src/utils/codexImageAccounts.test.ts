@@ -102,6 +102,28 @@ test('pinned accounts sort first under normal and custom sort modes', () => {
   assert.deepEqual([a, c, pinned].sort(compareCustom).map((item) => item.id), ['b', 'a', 'c']);
 });
 
+test('ungrouped overview respects other filters and reuses the resolved account id', () => {
+  const ungrouped = account('free', { tags: ['tag'] });
+  const grouped = account('view', { tags: ['tag'] });
+  const run = (activeGroupId: string | null) => filterAndSortCodexOverviewAccounts({
+    accounts: [grouped, ungrouped, account('other', { pinned: true })],
+    groups: [{ id: 'g', name: 'Group', accountIds: ['source', 'removed'], createdAt: 1,
+      sortOrder: 0, quotaAutoRefreshMinutes: null }],
+    activeGroupId,
+    searchQuery: '',
+    filterTypes: [],
+    tagFilter: ['tag'],
+    groupFilter: [],
+    resolveAccountId: item => item.id === 'view' ? 'source' : item.id,
+    resolveDisplayName: item => item.email,
+    compareAccounts: () => 0,
+  }).map(item => item.id);
+  assert.deepEqual(run('__ungrouped__'), ['free']);
+  assert.deepEqual(run('g'), ['view']);
+  assert.deepEqual(run('missing'), []);
+  assert.deepEqual(run(null), ['view', 'free']);
+});
+
 test('account overview filters still exclude pinned accounts that do not match', () => {
   const pinned = account('pinned', { tags: ['生图'], pinned: true });
   const other = account('other', { tags: ['正常'] });

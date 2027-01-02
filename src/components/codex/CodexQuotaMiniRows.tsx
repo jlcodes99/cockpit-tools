@@ -12,6 +12,7 @@ import {
 } from "../../types/codex";
 import type { UnifiedQuotaMetric } from "../../presentation/platformAccountPresentation";
 import {
+  codexWindowSampleDetail,
   estimateCodexWindowFullCostUsd,
   formatCodexWindowAccountEstimate,
   formatCodexWindowCostAmount,
@@ -92,6 +93,7 @@ function CodexQuotaMiniRow({
   const showProgress = item.showProgress !== false;
   // 周额度可能限制当前可用比例，满额估值只取本窗口的原始读数。
   const estimatedFullCostUsd = estimateCodexWindowFullCostUsd(stats, item.windowRemainingPercent);
+  const sampleDetail = stats ? codexWindowSampleDetail(stats, item.windowRemainingPercent, estimatedFullCostUsd, t) : "";
   if (!showProgress) {
     if (card && item.key === "monthly_credits" && item.amountText) {
       return (
@@ -123,7 +125,7 @@ function CodexQuotaMiniRow({
           {item.label}
         </span>
         {stats && card ? (
-          <CodexCardWindowStats stats={stats} fullCostUsd={estimatedFullCostUsd} label={item.label} t={t} />
+          <CodexCardWindowStats stats={stats} sampleDetail={sampleDetail} fullCostUsd={estimatedFullCostUsd} label={item.label} t={t} />
         ) : stats ? (
           <div
             className="codex-quota-mini-right"
@@ -140,20 +142,14 @@ function CodexQuotaMiniRow({
             </span>
             <span
               className="codex-quota-mini-chip"
-              title={t(
-                "codex.quota.windowAccountCostHint",
-                "按模型 API 单价估算用量价值。订阅剩余额度以账号返回的百分比为准。",
-              )}
+              title={[t("codex.quota.windowAccountCostHint"), sampleDetail].join("\n")}
             >
               {formatCodexWindowAccountEstimate(stats.estimatedCostUsd)}
             </span>
             {estimatedFullCostUsd != null ? (
               <span
                 className="codex-quota-mini-chip"
-                title={t(
-                  "codex.quota.windowEstimatedFullCostHint",
-                  "按已用额度比例估算的窗口满额用量价值",
-                )}
+                title={[t("codex.quota.windowEstimatedFullCostHint"), sampleDetail].join("\n")}
               >
                 ≈${formatCodexWindowCostAmount(estimatedFullCostUsd)}
               </span>

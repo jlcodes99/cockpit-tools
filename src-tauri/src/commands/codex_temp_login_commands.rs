@@ -8,10 +8,13 @@
 /// 关闭临时客户端后读取最终凭据，导入成功后清理临时 profile 和对应认证条目。
 /// 失败保留凭据供重试，明确取消则丢弃；进度通过 codex:temp-login-progress 回传。
 #[tauri::command]
-pub fn start_codex_temp_login(
+pub async fn start_codex_temp_login(
     app: AppHandle,
+    queue_target: Option<String>,
 ) -> Result<crate::modules::codex_temp_login::CodexTempLoginSession, String> {
-    crate::modules::codex_temp_login::start(app)
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::modules::codex_temp_login::start(app, queue_target)
+    }).await.map_err(|error| error.to_string())?
 }
 
 /// 取消官方客户端登录（仍会关闭客户端并清理临时 profile）。

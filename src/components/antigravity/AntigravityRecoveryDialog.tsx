@@ -142,7 +142,7 @@ function RecoveryDialog({ request }: { request: RecoveryRequest }) {
   const message = login
     ? t(url || pending ? 'accounts.oauth.unifiedHint' : kind === 'scope' ? 'messages.antigravityInsufficientScope' : 'messages.antigravityResumeLogin')
     : kind === 'retry' && !String(error).includes('ANTIGRAVITY_CLI_PROBE_') ? t('messages.antigravityRenewalFailed')
-    : kind === 'region' ? account?.agy_quota_check?.error?.detail || t('accounts.agyQuota.regionIneligible')
+    : kind === 'region' ? t('accounts.oauth.diagnostic.region')
     : formatAntigravitySwitchError(t, error);
   const primary = hasWebAction ? null
     : kind === 'install' ? <AntigravityCliUpgradeAction onReady={resume} />

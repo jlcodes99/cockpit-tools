@@ -253,6 +253,16 @@ export function resolveEffectiveRuntime(
   return live ?? stored;
 }
 
+// For old T3 providers Cockpit can still show the persisted label when
+// there is no independently verified CLI account to resolve the bound ID.
+export function needsT3codeCliLogin(
+  instance: T3CodeProviderInstanceView,
+  account?: Pick<T3CodeBindableAccountView, 'authExpired'>,
+): boolean {
+  return instance.driver === 'workbuddy' && !!(instance.boundAccountId || instance.boundAccountEmail)
+    && (!account || account.authExpired === true);
+}
+
 export function resolveProviderRowStatus(
   instance: T3CodeProviderInstanceView,
   runtime: T3CodeProviderRuntimeView | undefined,

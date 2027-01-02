@@ -76,7 +76,11 @@ function findErrorMessage(view: ReactNode): string | undefined {
   return found;
 }
 
-function loadDialog(overrides: { rememberedMode?: string; persisted?: Array<[string, unknown]> } = {}) {
+function loadDialog(overrides: {
+  rememberedMode?: string;
+  persisted?: Array<[string, unknown]>;
+  launch?: (...args: unknown[]) => Promise<void>;
+} = {}) {
   const dialog = loadHookModule(new URL('./CodebuddyLaunchDialog.tsx', import.meta.url), {
     'react-dom': { createPortal: (view: ReactNode) => view },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
@@ -98,11 +102,14 @@ function loadDialog(overrides: { rememberedMode?: string; persisted?: Array<[str
     '../../services/codebuddyCliService': {
       getCodebuddyCliWorkingDir: async () => '/saved/project',
       getCodebuddyCliLaunchCommand: async () => 'cmd',
-      launchCodebuddyCli: async () => {},
+      launchCodebuddyCli: overrides.launch ?? (async () => {}),
     },
     '../CliLaunchFields': { CliLaunchFields: () => null },
     '../PlatformLaunchPathField': { PlatformLaunchPathField: () => null },
     '../icons/CodebuddyIcon': { CodebuddyIcon: () => null },
+    '../icons/T3CodeIcon': { T3CodeIcon: () => null },
+    '../icons/CodexIcon': { CodexIcon: () => null },
+    '../../utils/platformLabel': { getPlatformLabel: (id: string) => id },
     '../ModalErrorMessage': {
       ModalErrorMessage: (props: { message?: string }) => (props.message ? { props } : null),
     },
@@ -263,4 +270,40 @@ test('inject: 切换到注入模式不会写入 launch_mode（该键只承认 de
   toggle.onClick();
   await settlePromises();
   assert.deepEqual(persisted.filter(([, value]) => value === 'inject'), [], 'inject 不应被持久化');
+});
+
+test('独立 CLI 默认走终端，另两个入口只进入各自的适配流程，不读写桌面启动偏好', async () => {
+  const actions: string[] = [];
+  const calls: unknown[][] = [];
+  const persisted: Array<[string, unknown]> = [];
+  const dialog = loadDialog({ rememberedMode: 'desktop', persisted, launch: async (...args) => { calls.push(args); } });
+  dialog.render(() => dialog.exports.CodebuddyLaunchDialog({
+    account: { cliLoginId: 'personal' }, accountLabel: 'Demo', plan: 'FREE', planClass: 'free',
+    onOpenT3: () => actions.push('t3'), onOpenCodexLaunch: () => actions.push('codex'),
+    onClose: () => actions.push('close'),
+  }));
+  await settlePromises();
+  const view = dialog.flush();
+  const modes = find(view, 'div', props => props.role === 'group').children;
+  assert.deepEqual(Children.toArray(modes).map(textOf), ['nav.codebuddyCli', 't3code', 'nav.codex']);
+  assert.equal(modes[0].props['aria-pressed'], 'true');
+  assert.doesNotMatch(textOf(view), /followTitle|injectToEditors|launchDesktop|followHint/);
+  modes[1].props.onClick();
+  modes[2].props.onClick();
+  assert.deepEqual(actions, ['t3', 'codex']);
+  assert.equal(calls.length, 0);
+  const submit = find(view, 'form').onSubmit;
+  submit({ preventDefault() {} });
+  submit({ preventDefault() {} });
+  await settlePromises();
+  assert.equal(calls.length, 1);
+  const [target, terminal, command] = calls[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(target)), {
+    kind: 'account', account: { cliLoginId: 'personal' }, workingDir: '/saved/project', rememberWorkingDir: true,
+  });
+  assert.equal(terminal, 'system');
+  assert.equal(command, undefined);
+  assert.deepEqual(actions, ['t3', 'codex', 'close']);
+  assert.equal(persisted.length, 0);
+  dialog.unmount();
 });

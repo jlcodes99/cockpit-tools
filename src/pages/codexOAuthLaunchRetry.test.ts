@@ -40,9 +40,68 @@ const progress = handlers('../components/CodexInstanceLaunchProgressModal.tsx', 
 ]);
 const switchOnly = handlers('../components/CodexSwitchProgressModal.tsx', ['handleReauthorize', 'retrySwitch']);
 const base = handlers('./useCodexAccountsBaseController.tsx', ['openFromRequest', 'openCodexAddModal']);
-const oauth = handlers('./useCodexAccountsOAuthController.ts', ['completeOauthSuccess', 'prepareOauthUrl', 'resolveCompletedOauthAccount', 'cancelOauthSession']);
+const oauth = handlers('./useCodexAccountsOAuthController.ts', [
+  'resolveCompletedOauthAccount', 'cancelOauthSession',
+  'completeOauthSuccess', 'prepareOauthUrl', 'handleOpenOauthIncognitoWindow', 'handleStartDeviceAuth',
+]);
 const manager = handlers('../components/InstancesManager.tsx', ['handleTransferredLaunch']);
 const instancesPage = handlers('./CodexInstancesPage.tsx', ['handleInstanceStarted']);
+
+test('a failed WebView startup can only report an error to its own open login', async () => {
+  for (const outcome of ['replaced', 'closed', 'changed-tab', 'current']) {
+    const opening = deferred<void>();
+    const errors: string[] = [];
+    const login = { current: 'first' };
+    const modal = { current: true };
+    const tab = { current: 'oauth' };
+    const open = oauth('handleOpenOauthIncognitoWindow', {
+      oauthLoginIdRef: login, showAddModalRef: modal, addTabRef: tab, oauthUrl: 'https://example.invalid', oauthMethod: 'browser',
+      codexService: { openCodexOAuthIncognitoWindow: () => opening.promise },
+      setAddStatus() {}, setAddMessage: (text: string) => { if (text) errors.push(text); },
+      describeOauthProxyError: () => 'failed', t: () => 'OAuth',
+    });
+    const task = open();
+    if (outcome === 'replaced') login.current = 'next';
+    if (outcome === 'closed') modal.current = false;
+    if (outcome === 'changed-tab') tab.current = 'device';
+    opening.reject(new Error('failed'));
+    await task;
+    assert.deepEqual(errors, outcome === 'current' ? ['OAuth: failed'] : [], outcome);
+  }
+});
+
+test('device authorization keeps the chosen proxy and does not start with an empty selection', async () => {
+  const noop = () => {};
+  for (const mode of ['explicit', 'account', 'missing', 'default']) {
+    const calls: unknown[][] = [];
+    const errors: string[] = [];
+    const id = { current: null };
+    const ctx = {
+      oauthStartProxyArgs, oauthProxyUseAfterStart, reauthProxyDefault: false,
+      oauthProxyEnabled: mode !== 'default', oauthProxyInput: mode === 'explicit' ? ' http://proxy.invalid:8888 ' : '',
+      oauthAttemptTargetRef: { current: 'account' },
+      oauthProxyUsesAccountExit: mode === 'account', reauthTargetAccountId: 'account', oauthProxySupported: true,
+      oauthMethod: 'browser', oauthCompletingRef: { current: false }, deviceAuthStarting: false,
+      oauthProxyChanging: { current: false }, oauthAttemptSeqRef: { current: 0 }, oauthLoginIdRef: id,
+      oauthStartTask: { current: null }, oauthActiveRef: { current: false }, oauthCancelLoginId: { current: null },
+      showAddModalRef: { current: true }, addTabRef: { current: 'oauth' },
+      setOauthMethod: noop, setDeviceAuthStarting: noop, setDeviceAuthError: (error: string) => { if (error) errors.push(error); },
+      setOauthProxyFieldError: (error: string) => errors.push(error), t: (s: string) => s,
+      setOauthPrepareError: noop, setOauthUrl: noop, setOauthProxyEnabled: noop, setOauthProxyReady: noop,
+      setOauthProxyUsesAccountExit: noop, setOauthProxyExitLabel: noop, setDeviceAuthInfo: noop,
+      setDeviceCodeCopied: noop, setAddStatus: noop, setAddMessage: noop, setOauthSessionRevision: noop,
+      codexService: { startCodexDeviceAuth: async (...args: unknown[]) => {
+        calls.push(args);
+        return { loginId: 'device', proxy: mode === 'default' ? null : { source: mode, summary: { protocol: 'HTTP' } } };
+      } },
+    };
+    await oauth('handleStartDeviceAuth', ctx)();
+    assert.deepEqual(calls, mode === 'missing' ? [] : [[mode === 'explicit' ? 'http://proxy.invalid:8888' : undefined,
+      mode === 'account' ? 'account' : undefined]]);
+    assert.equal(id.current, mode === 'missing' ? null : 'device');
+    assert.deepEqual(errors, mode === 'missing' ? ['codex.oauthProxy.required'] : []);
+  }
+});
 
 test('an unresolved browser capability cannot start a direct Codex reauthorization', async () => {
   const noop = () => {};

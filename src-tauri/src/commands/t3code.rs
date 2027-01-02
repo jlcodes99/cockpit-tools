@@ -5,7 +5,7 @@ use crate::models::t3code::{
     T3CodeQuotaWindowView,
 };
 use crate::modules::{
-    logger, process, t3code_account, t3code_app_injection, t3code_instance,
+    logger, process, t3code_account, t3code_instance,
     t3code_provider_bindings, tray,
 };
 

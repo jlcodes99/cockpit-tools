@@ -18,6 +18,7 @@ import {
   getQuotaTone,
   normalizeWindowResetText,
   pickSummaryWindows,
+  needsT3codeCliLogin,
 } from './t3codePresentation';
 
 interface T3codeDashboardCardProps {
@@ -97,9 +98,11 @@ export function T3codeDashboardCard({
       return <div className="empty-slot">{emptyText}</div>;
     }
     const spec = getT3codePlatformSpec(instance.driver);
-    const authExpired = workspace?.extraAccounts?.[instance.driver]?.some(
-      (account) => account.id === instance.boundAccountId && account.authExpired,
+    const bound = workspace?.extraAccounts?.[instance.driver]?.find(
+      (account) => account.id === instance.boundAccountId,
     );
+    const needsCli = needsT3codeCliLogin(instance, bound);
+    const authExpired = needsCli || bound?.authExpired;
     const displayEmail = instance.boundIsApiService
       ? gatewayName
       : maskAccountText(instance.boundAccountEmail || instance.displayName);
@@ -146,8 +149,8 @@ export function T3codeDashboardCard({
         <div className="account-mini-quotas">
           {authExpired && (
             <div className="mini-quota-row-stacked">
-              <span className="quota-value critical" title={t('common.shared.quota.authExpiredHint')}>
-                {t('common.shared.quota.authExpired')}
+              <span className="quota-value critical" title={needsCli ? t('codex.apiService.workbuddyCli.loginHint') : t('common.shared.quota.authExpiredHint')}>
+                {needsCli ? t('common.shared.oauth.reauthorizationRequired') : t('common.shared.quota.authExpired')}
               </span>
               {windows.length > 0 && <span className="mini-reset-time">{t('common.shared.quota.cachedData')}</span>}
             </div>

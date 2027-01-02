@@ -5,6 +5,7 @@ import { SingleSelectDropdown } from '../../SingleSelectDropdown';
 
 type Group = { cwd: string; projectName?: string | null; sessions: readonly unknown[] };
 type Props = {
+  mask?: (text: string) => string;
   groups: Group[];
   expanded: string[];
   setExpanded: Dispatch<SetStateAction<string[]>>;
@@ -14,17 +15,18 @@ type Props = {
 
 // This index is built from the visible groups only. Jumping must not select sessions
 // or request usage for other projects.
-export function SessionNavigator({ groups, expanded, setExpanded, headings, resolveLabel }: Props) {
+export function SessionNavigator({ groups, expanded, setExpanded, headings, resolveLabel, mask }: Props) {
   const { t } = useTranslation();
   const options = useMemo(() => groups.map(group => {
     const name = resolveLabel(group.cwd, group.projectName);
-    const label = group.cwd && name !== group.cwd ? name + ' · ' + group.cwd : name;
+    const label = mask && mask(group.cwd) !== group.cwd ? mask(name)
+      : group.cwd && name !== group.cwd ? name + ' · ' + group.cwd : name;
     return {
       value: 'dir:' + group.cwd, label, title: label,
       badge: <span className="workspace-folder-count">{group.sessions.length}</span>,
       leadingIcon: <Folder size={14} />,
     };
-  }), [groups, resolveLabel]);
+  }), [groups, resolveLabel, mask]);
   if (!groups.length) return null;
 
   function reveal(value: string) {

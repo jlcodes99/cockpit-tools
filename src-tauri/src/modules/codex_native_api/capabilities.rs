@@ -6,26 +6,6 @@ use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(super) const MAX_REPLACEMENTS: usize = 4;
-pub(super) const IDS: &[&str] = &[
-    "function",
-    "custom",
-    "namespace",
-    "tool_search_client",
-    "tool_search",
-    "web_search",
-    "image_generation",
-    "file_search",
-    "code_interpreter",
-    "computer_use",
-    "mcp",
-    "programmatic_tool_calling",
-    "image_input",
-    "file_input",
-    "audio_input",
-    "video_input",
-    "compact",
-];
-
 fn tool_id(tool: &Value) -> &str {
     match tool["type"].as_str().unwrap_or("") {
         "function" | "function_call" | "function_call_output" => "function",
@@ -54,6 +34,15 @@ fn tool_id(tool: &Value) -> &str {
         "programmatic_tool_calling" => "programmatic_tool_calling",
         _ => "unknown_tool",
     }
+}
+
+/// An inline v2 trigger is a remote compaction even on /responses.
+/// An earlier trigger in replayed history does not mark the current turn.
+pub(super) fn is_remote_compaction(body: &Value, compact: bool) -> bool {
+    compact || body["input"]
+        .as_array()
+        .and_then(|items| items.last())
+        .is_some_and(|item| item["type"] == "compaction_trigger")
 }
 
 pub(super) fn collect(body: &Value, compact: bool) -> Vec<String> {
@@ -197,7 +186,7 @@ pub(super) fn collect(body: &Value, compact: bool) -> Vec<String> {
             item(value, &mut ids, 0);
         }
     }
-    if compact {
+    if is_remote_compaction(body, compact) {
         ids.insert("compact".into());
     }
     ids.into_iter().collect()

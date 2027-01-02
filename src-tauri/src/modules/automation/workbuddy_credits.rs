@@ -1,5 +1,6 @@
 //! Shared WorkBuddy credit projection for local automation and web reports.
 use super::codebuddy_credits::parse_package;
+use crate::models::codex_local_access::WorkbuddyCliCreditGroup;
 use crate::models::workbuddy::WorkbuddyAccount;
 use crate::modules::web_report::{pick_number_in_item, pick_string_in_item};
 use serde::Serialize;
@@ -20,7 +21,9 @@ pub(crate) struct Credits {
 
 #[derive(Clone, Debug)]
 pub(crate) struct CreditSnapshot {
+    pub plan_type: Option<String>,
     pub remaining: f64,
+    pub groups: Vec<WorkbuddyCliCreditGroup>,
     pub expirations: Vec<(i64, f64)>,
     pub expiry_complete: bool,
 }
@@ -34,8 +37,29 @@ pub(crate) fn from_cli_resource(resource: &Value, now_ms: i64) -> Option<CreditS
         return None;
     }
     let credits = project(&[Some(resource)], now_ms, false);
+    let remaining = credits.remaining_credits?;
+    let groups = credits
+        .packages
+        .into_iter()
+        .filter_map(|package| {
+            let left = package.remaining?;
+            // As with expiry lots, a zero summary supersedes stale positive details.
+            if !left.is_finite() || (remaining == 0.0 && left > 0.0) {
+                return None;
+            }
+            Some(WorkbuddyCliCreditGroup {
+                kind: package.group?,
+                remaining: left.max(0.0),
+                total: package.total.filter(|n| n.is_finite() && *n >= 0.0),
+                reset_at_ms: package.reset_at_ms,
+                expires_at_ms: package.expires_at_ms,
+            })
+        })
+        .collect();
     Some(CreditSnapshot {
-        remaining: credits.remaining_credits?,
+        plan_type: crate::modules::codebuddy_plan::display_label(None, None, Some(resource), None, None),
+        remaining,
+        groups,
         expirations: credits.expirations,
         expiry_complete: credits.expiry_complete,
     })
@@ -304,6 +328,28 @@ mod tests {
     const BASE: &str = "TCACA_code_008_cfWoLwvjU4";
 
     #[test]
+    fn workbuddy_cli_groups_report_only_known_billing_fields_without_inflating_the_total() {
+        let mut data = json!({"code":0,"data":{
+            "resourceSummary":{"Packages":[{"CycleRemainCapacity":"84.75"}]},
+            "resources":[
+                {"PackageCode":BASE,"CycleCapacitySizePrecise":"100","CycleCapacityRemainPrecise":"60"},
+                {"PackageCode":GIFT,"CycleCapacityRemainPrecise":12,"ExpiredTime":NOW+2000},
+                {"PackageCode":GIFT,"CycleCapacityRemainPrecise":2.75,"ExpiredTime":NOW+1000},
+                {"PackageCode":"unknown","PackageName":"private-name","CycleCapacityRemainPrecise":10}
+            ]
+        }});
+        let snapshot = from_cli_resource(&data, NOW).unwrap();
+        assert_eq!(snapshot.remaining, 84.75);
+        let groups = serde_json::to_value(&snapshot.groups).unwrap();
+        assert_eq!(groups, json!([
+            {"kind":"planBase","remaining":60.0,"total":100.0,"resetAtMs":null,"expiresAtMs":null},
+            {"kind":"benefit","remaining":14.75,"total":null,"resetAtMs":null,"expiresAtMs":NOW+1000}
+        ]));
+        data["data"]["resourceSummary"]["Packages"][0]["CycleRemainCapacity"] = json!(0);
+        assert!(from_cli_resource(&data, NOW).unwrap().groups.is_empty());
+    }
+
+    #[test]
     fn workbuddy_cli_uses_positive_lots_not_the_whole_group_or_monthly_reset() {
         let data = json!({"code":0,"data":{
             "resourceSummary":{"Packages":[{"CycleRemainCapacity":"552.70"}]},
@@ -359,7 +405,21 @@ mod tests {
             json!({"code":0,"data":{"resourceSummary":{"Packages":[{"CycleRemainCapacity":7}]}}});
         let value = from_cli_resource(&summary, NOW).unwrap();
         assert_eq!(value.remaining, 7.0);
+        assert!(value.plan_type.is_none());
         assert!(!value.expiry_complete);
+    }
+
+    #[test]
+    fn workbuddy_cli_plan_comes_from_verified_package_codes_not_the_credit_amount() {
+        for (package, plan) in [("freeMon", "FREE"), ("proMon", "PRO"), ("gift", "TRIAL")] {
+            let raw = json!({"code":0,"data":{
+                "resourceSummary":{"Packages":[{"CycleRemainCapacity":7}]},
+                "resources":[{"PackageCode":crate::modules::codebuddy_plan::package_code(package), "Status":0}]
+            }});
+            let row = from_cli_resource(&raw, NOW).unwrap();
+            assert_eq!(row.remaining, 7.0);
+            assert_eq!(row.plan_type.as_deref(), Some(plan));
+        }
     }
 
     #[test]

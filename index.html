@@ -10,8 +10,8 @@
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap"
+      id="cockpit-fonts"
       media="print"
-      onload="this.media='all'"
     />
     <style>
       html,
@@ -129,6 +129,11 @@
       }
     </style>
     <script>
+      var fonts = document.getElementById('cockpit-fonts');
+      function enableCockpitFonts() { fonts.media = 'all'; }
+      if (fonts.sheet) enableCockpitFonts();
+      else fonts.addEventListener('load', enableCockpitFonts, { once: true });
+
       function showCockpitBootFailure() {
         var splash = document.getElementById('app-boot-splash');
         var failure = document.getElementById('app-boot-failure');

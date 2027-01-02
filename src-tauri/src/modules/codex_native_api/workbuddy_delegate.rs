@@ -748,12 +748,6 @@ async fn dispatch_inner(
     Ok(downstream_response(StatusCode::OK, &headers, body))
 }
 
-pub(crate) async fn workbuddy_delegate_catalog_for_source(
-    source: crate::models::workbuddy::WorkbuddyAccount,
-) -> Result<Value, String> {
-    workbuddy_delegate_catalog_for_model(source, String::new()).await
-}
-
 pub(crate) async fn standalone_workbuddy_catalog(
     cli: Arc<super::workbuddy_cli::Binding>,
     model_id: Option<String>,
@@ -784,60 +778,15 @@ pub(crate) async fn standalone_workbuddy_catalog(
         Err(error) => cli.activity.rejected(error),
     }
     super::workbuddy_cli::credits::notify_login_change(&cli.member_id);
-    result.map_err(|error| error.message)
-}
-
-pub(crate) async fn workbuddy_delegate_catalog_for_model(
-    source: crate::models::workbuddy::WorkbuddyAccount,
-    model_id: String,
-) -> Result<Value, String> {
-    if source
-        .enterprise_id
-        .as_deref()
-        .is_some_and(|id| !id.trim().is_empty())
-    {
-        return Err("WorkBuddy enterprise sources are not supported until native CLI tenant pinning can be verified".into());
-    }
-    if source.access_token.trim().is_empty()
-        || source
-            .expires_at
-            .is_some_and(|expiry| expiry <= chrono::Utc::now().timestamp_millis())
-        || source.status.as_deref().is_some_and(|s| {
-            matches!(
-                s,
-                "expired" | "reauth_required" | "reauthorization_required"
-            )
-        })
-    {
-        return Err("WorkBuddy authorization is unavailable; sign in again".into());
-    }
-    // Keep the sender alive until catalog() has finished; channel closure is a
-    // cancellation signal. This RPC initializes metadata only, never a prompt.
-    let (_sender, receiver) = tokio::sync::watch::channel(false);
-    runtime::catalog(
-        LaunchConfig {
-            turn_idle_timeout: std::time::Duration::from_secs(300),
-            inline_summary: false,
-            local: None,
-            shared_pool: false,
-            image_context: None,
-            account_id: source.id,
-            source_generation: "catalog-only".into(),
-            standalone_cli: None,
-            model: model_id,
-            effort: String::new(),
-            access_token: source.access_token,
-            domestic: true,
-            antigravity_source: None,
-            turn_id: None,
-        },
-        super::lifecycle::StopSignal(receiver),
-        false,
-    )
-    .await
-    .map_err(|error| if super::acp_runtime::issue(error.code).is_some() {
-        error.code.to_owned()
-    } else { error.message })
+    result.map_err(|error| {
+        if error.status == 401 {
+            "workbuddy_cli_login_required".to_string()
+        } else if error.code.starts_with("workbuddy_cli_") {
+            error.code.to_string()
+        } else {
+            error.message
+        }
+    })
 }
 
 pub(crate) async fn antigravity_delegate_catalog(source: crate::models::Account, discover_efforts: bool) -> Result<Value, String> {

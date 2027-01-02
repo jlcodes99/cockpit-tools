@@ -4,7 +4,7 @@ import type { CodexLocalAccessCollection } from '../types/codexLocalAccess';
 import type { WorkbuddyAccount } from '../types/workbuddy';
 import { antigravityApiServiceAccounts } from './antigravityApiServiceAccounts';
 import { workbuddyApiServiceAccounts } from './workbuddyApiServiceAccounts';
-import { getWorkbuddyCredits } from './workbuddyCredits';
+import type { CodebuddyCliLogin } from '../stores/useCodebuddyCliLoginStore';
 import { currentWorkbuddyCliBalance, type WorkbuddyCliMembers } from './workbuddyCliQuota';
 
 const ANTIGRAVITY_PREFIX = 'antigravity-oauth:';
@@ -43,15 +43,26 @@ export function buildCodexApiServiceAccountView(
     antigravityAccounts: readonly Account[];
     workbuddyAccounts: readonly WorkbuddyAccount[];
     workbuddyCli?: WorkbuddyCliMembers;
+    cliLogins?: readonly CodebuddyCliLogin[];
     antigravityChecked: boolean;
     workbuddyChecked: boolean;
   },
 ) {
+  const members = acpHealthMembers(collection);
+  const linked = new Set(sources.cliLogins?.map(row => row.id));
+  // Existing desktop-only references stay identifiable and removable, but
+  // only verified CLI identities are offered for a new binding.
+  const rows = [
+    ...(sources.cliLogins ?? []).map(login => ({
+      ...login,
+      planType: sources.workbuddyCli?.get(WORKBUDDY_PREFIX + login.id)?.credits?.planType ?? login.planType,
+    })),
+    ...sources.workbuddyAccounts.filter(row => !linked.has(row.id) && members.has(WORKBUDDY_PREFIX + row.id)),
+  ];
   const acpRows = [
     ...antigravityApiServiceAccounts(sources.antigravityAccounts, collection),
-    ...workbuddyApiServiceAccounts(sources.workbuddyAccounts, collection),
+    ...workbuddyApiServiceAccounts(rows.filter(r => linked.has(r.id) || collection?.accountIds.includes(WORKBUDDY_PREFIX + r.id)), collection),
   ];
-  const members = acpHealthMembers(collection);
   const sourceIssues = new Map<string, CodexAccount['service_source_issue']>();
   for (const account of sources.antigravityAccounts) {
     sourceIssues.set(ANTIGRAVITY_PREFIX + account.id,
@@ -59,27 +70,17 @@ export function buildCodexApiServiceAccountView(
         : account.disabled || account.quota?.is_forbidden ? 'unavailable'
         : account.quota_error || account.quota?.quota_data_stale ? 'unconfirmed' : undefined);
   }
-  for (const account of sources.workbuddyAccounts) {
+  for (const account of rows) {
     const id = WORKBUDDY_PREFIX + account.id;
+    const cli = sources.workbuddyCli?.get(id);
     let issue: CodexAccount['service_source_issue'];
-    if (sources.workbuddyCli) {
-      const cli = sources.workbuddyCli.get(id);
-      // Desktop OAuth health is unrelated to the independent model login.
-      // A billing-only failure is not a model authorization failure either.
-      if (!cli || account.enterprise_id?.trim()) issue = 'unavailable';
-      else if (cli.setupError === 'auth_required' || cli.setupError === 'identity_mismatch') issue = 'auth';
-      else if (cli.setupError === 'identity_unverified') issue = 'unconfirmed';
-      else if (cli.setupError === 'cooldown') issue = 'cooldown';
-      else if (cli.setupError) issue = 'unavailable';
-      else if (currentWorkbuddyCliBalance(cli) === 0) issue = 'quota';
-    } else if (account.status === 'reauth_required' || account.status === 'reauthorization_required'
-      || account.quota_query_last_error === 'WORKBUDDY_REAUTH_REQUIRED') issue = 'auth';
-    else if (account.enterprise_id?.trim()) issue = 'unavailable';
-    else if (account.quota_query_last_error) issue = 'unconfirmed';
-    else if (members.has(id)) {
-      const credits = getWorkbuddyCredits(account);
-      if (credits.groups.length && credits.left === 0) issue = 'quota';
-    }
+    if (!cli) issue = sources.workbuddyChecked ? 'unavailable' : 'unconfirmed';
+    else if (('needsLogin' in account && account.needsLogin) || cli.setupError === 'auth_required'
+        || cli.setupError === 'identity_mismatch') issue = 'auth';
+    else if (cli.setupError === 'identity_unverified') issue = 'unconfirmed';
+    else if (cli.setupError === 'cooldown') issue = 'cooldown';
+    else if (cli.setupError) issue = 'unavailable';
+    else if (currentWorkbuddyCliBalance(cli) === 0) issue = 'quota';
     sourceIssues.set(id, issue);
   }
   const unconfirmedAccountIds = new Set([...members].filter((id) =>
@@ -97,7 +98,7 @@ export function buildCodexApiServiceAccountView(
     const scope = { ...collection, accountIds: [...hidden] };
     healthRows.push(
       ...antigravityApiServiceAccounts(sources.antigravityAccounts.filter(a => hidden.has(ANTIGRAVITY_PREFIX + a.id)), scope),
-      ...workbuddyApiServiceAccounts(sources.workbuddyAccounts.filter(a => hidden.has(WORKBUDDY_PREFIX + a.id)), scope),
+      ...workbuddyApiServiceAccounts(rows.filter(a => hidden.has(WORKBUDDY_PREFIX + a.id)), scope),
     );
   }
   return {
@@ -113,8 +114,8 @@ export function buildCodexApiServiceAccountView(
       .map(row => ({
         ...row,
         service_source_issue: sourceIssues.get(row.id),
-        ...(sources.workbuddyCli && row.id.startsWith(WORKBUDDY_PREFIX) &&
-          { service_source_cli_bound: sources.workbuddyCli.has(row.id) }),
+        ...(row.id.startsWith(WORKBUDDY_PREFIX) && sources.workbuddyChecked &&
+          { service_source_cli_bound: sources.workbuddyCli?.has(row.id) ?? false }),
       }))],
     unconfirmedAccountIds,
   };

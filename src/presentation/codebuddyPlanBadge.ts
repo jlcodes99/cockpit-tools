@@ -2,7 +2,7 @@ import { resolveCodebuddySuiteTierBadgeClass, type CodebuddySuitePlanSource } fr
 import { getPlanBadge } from '../utils/codebuddy-suite/quota-model';
 import { getWorkbuddyAiPlan } from '../utils/workbuddyCredits';
 
-export type CodebuddySuitePlatform = 'codebuddy' | 'codebuddy_cn' | 'workbuddy' | 'workbuddy_ai';
+export type CodebuddySuitePlatform = 'codebuddy' | 'codebuddy_cn' | 'codebuddy_cli' | 'workbuddy' | 'workbuddy_ai';
 
 export function getCodebuddySuitePlanBadge(platform: CodebuddySuitePlatform, account: CodebuddySuitePlanSource) {
   if (platform === 'workbuddy_ai') {

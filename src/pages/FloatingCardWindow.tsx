@@ -235,6 +235,7 @@ function resolveInstanceStoreApi(platformId: PlatformId): FloatingCardInstanceSt
     case 'codex_api_service':
     case 'gemini_desktop':
     case 'workbuddy_ai':
+    case 'codebuddy_cli':
       return null;
     case 'claude_manager':
       return useClaudeInstanceStore.getState();

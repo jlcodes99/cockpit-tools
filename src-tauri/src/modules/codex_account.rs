@@ -8,6 +8,7 @@ include!("codex_account_zcode_provider.rs");
 include!("codex_account_workbuddy_provider.rs");
 include!("codex_account_check.rs");
 include!("codex_account_model_retirement.rs");
+include!("codex_account_model_reasoning.rs");
 include!("codex_account_model_catalog.rs");
 include!("codex_account_official_model_sync.rs");
 include!("codex_account_context_management.rs");

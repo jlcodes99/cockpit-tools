@@ -1,11 +1,11 @@
 import type { CodexApiKeyUsageState } from '../services/codexApiKeyUsageRefreshService';
-import { getCodexQuotaWindows, type CodexAccount } from '../types/codex';
+import { getCodexQuotaWindows, isCodexApiKeyAccount, isCodexChatgptPlanAccount, type CodexAccount } from '../types/codex';
 import type { CodexLocalAccessAccountWindowQuery, CodexLocalAccessAccountWindowStats } from '../types/codexLocalAccess';
 import { buildCodexAccountWindowStatQueries, CODEX_WINDOW_FALLBACK_MINUTES, type CodexWindowStats } from './codexWindowStats';
 
 type Window = {
   id: string; resetTime: number | null; windowMinutes: number | null;
-  sampleAt?: number | null; remainingPercent?: number | null;
+  sampleAt: number | null; remainingPercent: number | null;
 };
 export interface CodexAccountWindowStatsScope {
   key: string;
@@ -56,15 +56,28 @@ export function buildCodexAccountWindowStatsScope(
   const members = [...new Set(memberIds)].sort().flatMap((id) => {
     const account = byId.get(id);
     if (!account) return [];
+    const quota = account.quota;
+    // Projected API and ChatGPT Plan quotas are not observations of this Codex
+    // account. Keep the live totals, but do not extrapolate from another source.
+    const ownQuota = !isCodexApiKeyAccount(account) && !isCodexChatgptPlanAccount(account);
+    const legacyAt = quota?.hourly_sampled_at_ms == null && quota?.weekly_sampled_at_ms == null
+      && account.usage_updated_at && !account.quota_error ? account.usage_updated_at * 1000 : null;
     const state = usage?.[id];
     const summary = state?.summary;
     // A failed refresh can retain the last summary and update the attempt timestamp.
     const sampleAt = !state?.unavailable && !state?.error ? state?.updatedAt ?? null : null;
     const windows: Window[] = summary?.mode === 'token_plan' && summary.planName === 'Kimi Code'
       ? kimiWindows(summary.details ?? [], nowSeconds, sampleAt)
-      : getCodexQuotaWindows(account.quota)
+      : getCodexQuotaWindows(quota)
       .filter((window) => window.id === 'primary' || window.id === 'secondary')
-      .map((window) => ({ id: window.id, resetTime: finiteOrNull(window.resetTime), windowMinutes: finiteOrNull(window.windowMinutes) }));
+      .map((window) => {
+        const observed = (window.id === 'primary' ? quota?.hourly_sampled_at_ms : quota?.weekly_sampled_at_ms) ?? legacyAt;
+        const sampleAt = ownQuota && observed != null && Number.isSafeInteger(observed) && observed > 0 ? observed : null;
+        return {
+          id: window.id, resetTime: finiteOrNull(window.resetTime), windowMinutes: finiteOrNull(window.windowMinutes),
+          sampleAt, remainingPercent: window.remainingPercent,
+        };
+      });
     return windows.length ? [{ id, windows }] : [];
   });
   if (!members.length) return null;
@@ -108,9 +121,8 @@ export function retainCodexAccountWindowStats(
       }
       // Keep live totals while reading the new sample. Never divide a previous
       // sample's cost by a new percentage or a corrected window start.
-      (byAccountId[account.id] ??= {})[id] = window.sampleAt === undefined
-        || (old.sampleAt === window.sampleAt && old.remainingPercent === window.remainingPercent
-          && old.resetTime === window.resetTime)
+      (byAccountId[account.id] ??= {})[id] = old.sampleAt === window.sampleAt
+        && old.remainingPercent === window.remainingPercent && old.resetTime === window.resetTime
         ? stats : { ...stats, sampleAt: null, sampleCostUsd: null };
     }
   }
@@ -164,7 +176,7 @@ export function createCodexAccountWindowStatsReader(options: {
         if (!query) continue;
         const windows = byAccountId[row.accountId] ??= {};
         windows[row.windowKey] = {
-          ...(query.sampleAt !== undefined ? { sampleAt: query.sampleAt, sampleCostUsd: row.sampleCostUsd ?? null } : {}),
+          sampleAt: query.sampleAt, sampleCostUsd: row.sampleCostUsd ?? null,
           requestCount: row.requestCount, inputTokens: row.inputTokens, cachedInputTokens: row.cachedTokens,
           outputTokens: row.outputTokens, totalTokens: row.totalTokens, estimatedCostUsd: row.estimatedCostUsd,
         };

@@ -12,7 +12,7 @@ pub enum AcpLaunchPlatform {
 impl AcpLaunchPlatform {
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Workbuddy => "WorkBuddy",
+            Self::Workbuddy => "CodeBuddy CLI",
             Self::Antigravity => "Antigravity",
         }
     }
@@ -188,12 +188,23 @@ pub async fn refresh_acp_models(
     Ok(display)
 }
 
+fn check_acp_login(platform: AcpLaunchPlatform, id: &str) -> Result<(), String> {
+    if platform == AcpLaunchPlatform::Workbuddy {
+        let login = native_api::workbuddy_cli::accounts::get(id);
+        if login.is_none_or(|a| a.needs_login) {
+            return Err("workbuddy_cli_login_required".into());
+        }
+    }
+    Ok(())
+}
+
 pub async fn acp_preview(
     platform: AcpLaunchPlatform,
     source_id: String,
     instance_id: String,
 ) -> Result<AcpLaunchPreview, String> {
     tokio::task::spawn_blocking(move || {
+        check_acp_login(platform, &source_id)?;
         let id = platform.account_id(&source_id);
         let account = codex_account::load_account(&id);
         let dir = crate::modules::codex_instance::profile_dir_for_instance(&instance_id)?;
@@ -221,6 +232,7 @@ pub async fn save_acp_launch(
     launch_cli: bool,
 ) -> Result<CodexAccount, String> {
     tokio::task::spawn_blocking(move || {
+        check_acp_login(platform, &source_id)?;
         let profile = crate::modules::codex_instance::profile_dir_for_instance(&instance_id)?;
         settings.working_dir = acp_working_directory(settings.working_dir, launch_cli)?;
         let id = platform.account_id(&source_id);
@@ -595,12 +607,17 @@ mod acp_instance_tests {
             assert!(account_requires_provider_gateway(&account));
             assert!(collection.account_ids.is_empty());
             let cfg = key.workbuddy_delegate.as_ref().unwrap();
-            assert_eq!(
-                acp_desktop_visible_models(&collection, key, cfg)
-                    .unwrap()
-                    .len(),
-                2
-            );
+            let visible = || acp_desktop_visible_models(&collection, key, cfg);
+            if matches!(platform, AcpLaunchPlatform::Workbuddy) {
+                use native_api::workbuddy_cli::{Binding, TEST_PROFILES};
+                let error = TEST_PROFILES.sync_scope(vec![], visible).unwrap_err();
+                assert_eq!((error.status, error.code), (401, "workbuddy_cli_login_required"));
+                assert!(error.upstream_not_sent);
+                let cli = Binding::fixture("workbuddy-oauth:fixture");
+                assert_eq!(TEST_PROFILES.sync_scope(vec![cli], visible).unwrap().len(), 2);
+            } else {
+                assert_eq!(visible().unwrap().len(), 2);
+            }
             let (models, slug) =
                 render_acp_catalog(platform, account.acp_models.clone(), &first, true).unwrap();
             assert_eq!(slug, format!("{}beta", platform.model_prefix()));

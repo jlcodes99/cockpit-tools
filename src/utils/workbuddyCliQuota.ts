@@ -2,13 +2,13 @@ import type { CodexLocalAccessState, WorkbuddyCliCredits, WorkbuddyCliMember } f
 
 export type WorkbuddyCliMembers = ReadonlyMap<string, WorkbuddyCliMember>;
 
-/** An absent map means desktop mode. An empty map means the CLI is enabled but no login is bound. */
+/** Only verified CLI logins can supply a balance to the service. */
 export function workbuddyCliMembers(
   source: CodexLocalAccessState['workbuddyCli'],
   lookup: (id: string, seed?: WorkbuddyCliCredits | null) => WorkbuddyCliCredits | undefined,
-): WorkbuddyCliMembers | undefined {
-  if (!source) return undefined;
+): WorkbuddyCliMembers {
   const members = new Map<string, WorkbuddyCliMember>();
+  if (!source) return members;
   const profiles = source.members ?? (source.memberId ? [{ ...source, memberId: source.memberId }] : []);
   for (const profile of profiles) {
     const { memberId } = profile;

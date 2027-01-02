@@ -93,12 +93,18 @@ pub async fn refresh_cursor_token(
 }
 
 #[tauri::command]
-pub async fn refresh_all_cursor_tokens(app: AppHandle) -> Result<i32, String> {
+pub async fn refresh_all_cursor_tokens(
+    app: AppHandle,
+    automatic: Option<bool>,
+    account_id: Option<String>,
+) -> Result<i32, String> {
+    let automatic = automatic.unwrap_or(false);
+    let current_only = account_id.is_some();
     let started_at = Instant::now();
-    logger::log_info("[Cursor Command] 批量刷新开始");
+    logger::log_info(&format!("[Cursor Command] refresh automatic={automatic} current_only={current_only}"));
 
-    let results = cursor_account::refresh_all_tokens().await?;
-    let success_count = results.iter().filter(|(_, r)| r.is_ok()).count();
+    let results = cursor_account::refresh_tokens(automatic, account_id).await?;
+    let success_count = results.len() - failed_cursor_quota_refresh_ids(results).len();
     finish_cursor_batch_refresh(&app, success_count, started_at);
     Ok(success_count as i32)
 }

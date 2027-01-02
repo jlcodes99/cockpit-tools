@@ -67,7 +67,7 @@ export function AntigravityErrorMessage({ message, accountId, onTryLegacy }: Err
   const { t } = useTranslation();
   const detail = parseAntigravityFailure(message);
   const summary = detail.validationUrl ? t('accounts.status.needsReauthTooltip')
-    : /not currently available in your location/i.test(detail.message) ? t('accounts.agyQuota.regionIneligible')
+    : /not currently available in your location|\bUNSUPPORTED_LOCATION\b/i.test(detail.message) ? t('accounts.oauth.diagnostic.region')
     : null;
   return <>
     <div className="diagnostic-dialog-message" role="alert">{summary || detail.message}</div>

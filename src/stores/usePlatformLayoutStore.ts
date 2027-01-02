@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
-import { ALL_PLATFORM_IDS, isMenuVisiblePlatform, MENU_VISIBLE_PLATFORM_IDS, PlatformId } from '../types/platform';
+import { ALL_PLATFORM_IDS, isMenuVisiblePlatform, isTrayPlatform, MENU_VISIBLE_PLATFORM_IDS, PlatformId } from '../types/platform';
 import { persistPlatformLayout, readPlatformLayout } from '../utils/uiPreferences';
 
 const LEGACY_TRAY_CORE_IDS: PlatformId[] = ['antigravity', 'codex', 'github-copilot', 'windsurf'];
@@ -562,7 +562,7 @@ function normalizeTray(
   rawOrder: PlatformId[] = [],
   allowLegacyMigration = false,
 ): PlatformId[] {
-  const normalized = sanitizePlatformIds(tray);
+  const normalized = sanitizePlatformIds(tray).filter(isTrayPlatform);
   const rawOrderSet = new Set(sanitizePlatformIds(rawOrder));
   const hasLegacyDefault = LEGACY_TRAY_CORE_IDS.every((id) => normalized.includes(id))
     && normalized.length <= ALL_PLATFORM_IDS.length - 1;
@@ -616,6 +616,7 @@ function normalizeGroupName(raw: unknown, fallbackPlatform: PlatformId): string 
   if (fallbackPlatform === 'antigravity_ide') {
     return 'Antigravity IDE';
   }
+  if (fallbackPlatform === 'codebuddy_cli') return 'CodeBuddy CLI';
   if (fallbackPlatform === 'codebuddy_cn') {
     return 'WorkBuddy Code CN';
   }
@@ -1252,7 +1253,7 @@ function loadPersistedState(): NormalizedLayoutStateData {
         hiddenPlatformIds: [],
         disabledPlatformIds: [],
         sidebarPlatformIds: defaultSidebarPlatformIds(),
-        trayPlatformIds: defaultOrder,
+        trayPlatformIds: defaultOrder.filter(isTrayPlatform),
         traySortMode: 'auto',
         platformGroups: defaultGroups,
         orderedEntryIds: buildEntryOrderFromPlatformOrder(defaultOrder, defaultGroups),
@@ -1331,7 +1332,7 @@ function loadPersistedState(): NormalizedLayoutStateData {
       hiddenPlatformIds: [],
       disabledPlatformIds: [],
       sidebarPlatformIds: defaultSidebarPlatformIds(),
-      trayPlatformIds: defaultOrder,
+      trayPlatformIds: defaultOrder.filter(isTrayPlatform),
       traySortMode: 'auto',
       platformGroups: defaultGroups,
       orderedEntryIds: buildEntryOrderFromPlatformOrder(defaultOrder, defaultGroups),
@@ -1915,7 +1916,7 @@ export const usePlatformLayoutStore = create<PlatformLayoutState>((set, get) => 
       hiddenPlatformIds: [],
       disabledPlatformIds: [],
       sidebarPlatformIds: defaultSidebarPlatformIds(),
-      trayPlatformIds: defaultOrder,
+      trayPlatformIds: defaultOrder.filter(isTrayPlatform),
       traySortMode: 'auto',
       platformGroups: defaults,
       orderedEntryIds: buildEntryOrderFromPlatformOrder(defaultOrder, defaults),

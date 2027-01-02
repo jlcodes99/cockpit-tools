@@ -1,4 +1,7 @@
-type AliasAccount = { id: string; tags?: string[] | null };
+import { invoke } from '@tauri-apps/api/core';
+import { emit } from '@tauri-apps/api/event';
+
+type AliasAccount = { id: string; tags?: string[] | null; account_alias?: string | null };
 const KEY = 'cockpit.codex.account-aliases.v1';
 export const CODEX_ALIAS_CHANGED = 'cockpit:codex-account-alias-changed';
 
@@ -50,6 +53,7 @@ export function normalizeCodexAlias(value: string): string {
 }
 
 export function getCodexAccountAlias(account: AliasAccount, storage?: Pick<Storage,'getItem'>): string {
+  if (typeof account.account_alias === 'string') return normalizeCodexAlias(account.account_alias);
   try {
     const source = storage ?? globalThis.localStorage;
     if (source) {
@@ -63,11 +67,67 @@ export function getCodexAccountAlias(account: AliasAccount, storage?: Pick<Stora
   return account.tags?.find((tag) => /^(?:官方)?订阅[0-9]+$/.test(tag.trim()))?.trim() ?? '';
 }
 
-export function saveCodexAccountAlias(accountId: string, value: string): void {
-  // Start edits from the latest durable map, even before a queued storage event.
-  const existing = readAliases(localStorage);
-  existing[accountId] = normalizeCodexAlias(value);
-  localStorage.setItem(KEY, JSON.stringify(existing));
-  cache.set(localStorage, existing);
+function writeAlias(accountId: string, alias: string, onlyIfMissing: boolean) {
+  return invoke<string | null>('update_codex_account_alias', { accountId, alias, onlyIfMissing });
+}
+
+function notifyAliasChange() {
   window.dispatchEvent(new Event(CODEX_ALIAS_CHANGED));
+  void emit('accounts:changed', { platformId: 'codex', reason: 'account-alias' })
+    .catch(error => console.warn('[Codex] alias notification failed', error));
+}
+
+export async function saveCodexAccountAlias(accountId: string, value: string): Promise<void> {
+  const stored = await writeAlias(accountId, normalizeCodexAlias(value), false);
+  if (stored == null) throw new Error('CODEX_STALE_ACCOUNT');
+  notifyAliasChange();
+}
+
+// A stored alias (including an explicit empty string) is the durable checkpoint
+// for that account. Only retire the old map after the corresponding writes.
+export async function migrateCodexAliases(
+  accounts: readonly AliasAccount[], storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, write = writeAlias,
+  pause = () => new Promise<void>(resolve => setTimeout(resolve, 35)),
+): Promise<boolean> {
+  const raw = storage.getItem(KEY);
+  if (!raw) return false;
+  const aliases: unknown = JSON.parse(raw);
+  if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return false;
+  const existing = new Map(accounts.map(account => [account.id, account.account_alias]));
+  const pending: Record<string, unknown> = Object.create(null);
+  let changed = false;
+  let writes = 0;
+  for (const [id, value] of Object.entries(aliases)) {
+    if (typeof value !== 'string' || !existing.has(id)) {
+      pending[id] = value;
+      continue;
+    }
+    if (existing.get(id) != null) continue;
+    if (writes && writes % 8 === 0) await pause();
+    const result = await write(id, normalizeCodexAlias(value), true);
+    writes++;
+    if (result == null) pending[id] = value;
+    else changed = true;
+  }
+  // A different window or an older running client may have edited this map.
+  if (storage.getItem(KEY) === raw) {
+    if (Object.keys(pending).length) storage.setItem(KEY, JSON.stringify(pending));
+    else storage.removeItem(KEY);
+    cache.delete(storage);
+  }
+  return changed;
+}
+
+let migrationScheduled = false;
+export function scheduleCodexAliasMigration(accounts: readonly AliasAccount[]) {
+  if (migrationScheduled || !accounts.length || typeof window === 'undefined') return;
+  migrationScheduled = true;
+  setTimeout(() => {
+    void Promise.resolve().then(() => migrateCodexAliases(accounts, globalThis.localStorage)).then(changed => {
+      if (changed) notifyAliasChange();
+    }).catch(error => {
+      migrationScheduled = false;
+      console.warn('[Codex] alias migration incomplete', error instanceof Error ? error.name : 'storage error');
+    });
+  }, 0);
 }

@@ -126,8 +126,7 @@ export function useCodexAccountsBaseController() {
       setActiveGroupTab("codex", groupId);
     }, []);
     const [showCodexGroupModal, setShowCodexGroupModal] = useState(false);
-    const [showAddToCodexGroupModal, setShowAddToCodexGroupModal] =
-      useState(false);
+    const [groupAssignmentIds, setGroupAssignmentIds] = useState<string[] | null>(null);
     const [groupQuickAddGroupId, setGroupQuickAddGroupId] = useState<
       string | null
     >(null);
@@ -455,7 +454,7 @@ export function useCodexAccountsBaseController() {
       dataService: {
         // An external bundle invokes this once per item. The results view
         // reloads the group snapshot once after the batch has finished.
-        importFromJson: codexService.importCodexFromJson,
+        importFromJson: content => codexService.importCodexFromJson(content),
         syncImportedProviders: async (accounts): Promise<void> => {
           try {
             await syncImportedCodexApiKeys(accounts);
@@ -2376,7 +2375,7 @@ export function useCodexAccountsBaseController() {
               return;
             }
             try {
-              saveCodexAccountAlias(editingAccountNoteId, activeAccountNoteForm.alias);
+              await saveCodexAccountAlias(editingAccountNoteId, activeAccountNoteForm.alias);
             } catch {
               setAccountNoteError(t("codex.accountAlias.error"));
               return;
@@ -2796,7 +2795,7 @@ export function useCodexAccountsBaseController() {
     setSearchQuery,
     setSelected,
     setSelectedTerminal,
-    setShowAddToCodexGroupModal,
+    setGroupAssignmentIds,
     setShowCodexGroupModal,
     setShowLocalAccessHealthModal,
     setShowLocalAccessHideConfirm,
@@ -2812,7 +2811,7 @@ export function useCodexAccountsBaseController() {
     setWakeupPresetManagerSignal,
     shouldShowPendingOAuthDraftForm,
     showAddModal,
-    showAddToCodexGroupModal,
+    groupAssignmentIds,
     showCodexGroupModal,
     showExportModal, exportBatch,
     showLocalAccessHealthModal,

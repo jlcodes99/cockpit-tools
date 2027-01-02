@@ -49,7 +49,7 @@ export function renderPlatformIcon(platformId: PlatformId, size = 20): ReactNode
     case 'grok':
       return <GrokIcon style={{ width: size, height: size }} />;
     case 'codebuddy':
-      return <CodebuddyIcon style={{ width: size, height: size }} />;
+    case 'codebuddy_cli':
     case 'codebuddy_cn':
       return <CodebuddyIcon style={{ width: size, height: size }} />;
     case 'qoder_cn':

@@ -19,6 +19,7 @@ pub(super) fn code(value: &Value) -> Option<&'static str> {
         .filter_map(Value::as_str)
         .find_map(|code| match code.trim() {
             "usage_limit_reached" => Some("usage_limit_reached"),
+            "usage_limit_exceeded" => Some("usage_limit_exceeded"),
             "insufficient_quota" => Some("insufficient_quota"),
             "quota_exceeded" => Some("quota_exceeded"),
             "subscription_sharing_usage_limit_exceeded" => {

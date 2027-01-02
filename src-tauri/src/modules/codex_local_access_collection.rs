@@ -332,6 +332,9 @@ fn save_collection_to_path(
                                 .map_err(|error| format!("读取最新生图型号目录失败: {}", error))?;
                         copy_image_model_catalog_fields(&mut next, &latest);
                     }
+                    // A stale full snapshot cannot undo a newer selection or restore a cleared ID.
+                    next.compaction_model = current.get("compactionModel")
+                        .and_then(Value::as_str).map(str::to_owned);
                     // Only the dedicated image settings transaction changes this field.
                     // Normalize the newest disk value, not an older stats snapshot.
                     next.image_generation_main_model = normalize_image_generation_main_model(
@@ -1668,6 +1671,11 @@ fn normalize_timeouts(timeouts: &mut CodexLocalAccessTimeouts) -> bool {
         defaults.websocket_connect_timeout_ms,
         LOCAL_ACCESS_TIMEOUT_MAX_MS,
     );
+    timeouts.websocket_connect_budget_ms = clamp_timeout_ms(
+        timeouts.websocket_connect_budget_ms,
+        defaults.websocket_connect_budget_ms,
+        LOCAL_ACCESS_TIMEOUT_MAX_MS,
+    );
     timeouts.websocket_initial_message_timeout_ms = clamp_timeout_ms(
         timeouts.websocket_initial_message_timeout_ms,
         defaults.websocket_initial_message_timeout_ms,
@@ -2124,7 +2132,7 @@ fn sanitize_collection_with_accounts(
     if let Some(bound_id) = collection.bound_oauth_account_id.as_deref() {
         if !keep_reference(bound_id, &valid_bound_oauth_account_ids) {
             collection.bound_oauth_account_id = None;
-            changed |= normalize_bound_oauth_quota_reserve(&mut collection.bound_oauth_quota_reserve, false);
+            normalize_bound_oauth_quota_reserve(&mut collection.bound_oauth_quota_reserve, false);
             changed = true;
         }
     }
@@ -2317,6 +2325,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 account_speeds: HashMap::new(),
                 account_concurrency_limits: HashMap::new(),
                 model_aliases: Vec::new(),
+                compaction_model: None,
                 suppress_oauth_model_alias: false,
                 model_pricing_version: DEFAULT_MODEL_PRICING_VERSION,
                 model_pricings: Vec::new(),
@@ -2327,6 +2336,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 session_affinity_default_enabled_migrated: true,
                 responses_websockets_enabled: false,
                 chat_client_tool_search: false,
+                chat_skip_old_reasoning: false,
                 switch_notice_mode: Default::default(),
                 max_retry_credentials: 0,
                 max_retry_interval_ms: DEFAULT_MAX_RETRY_INTERVAL_MS,

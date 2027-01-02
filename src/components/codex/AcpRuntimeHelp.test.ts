@@ -15,8 +15,8 @@ const creditImports = {
 };
 
 test('runtime advice is scoped to the affected platforms and active members', () => {
-  assert.deepEqual(acpRuntimeMembers(['antigravity-oauth:a','workbuddy-oauth:b','workbuddy-oauth:c','other'],['antigravity-oauth:a']),['workbuddy']);
-  assert.equal(acpRuntimeIssue(new Error('workbuddy_delegate_unsupported')), 'workbuddy');
+  assert.deepEqual(acpRuntimeMembers(['antigravity-oauth:a','workbuddy-oauth:b','workbuddy-oauth:c','other'],['antigravity-oauth:a']),[]);
+  assert.equal(acpRuntimeIssue(new Error('workbuddy_delegate_unsupported')), undefined);
   assert.equal(acpRuntimeIssue('antigravity_acp_http_required'), 'antigravity');
   for (const code of ['acp_member_rejected','acp_model_unavailable','ANTIGRAVITY_ACP_SOURCE_UNAVAILABLE','WORKBUDDY_DELEGATE_CATALOG_UNAVAILABLE']) {
     assert.equal(acpRuntimeIssue(code), undefined);
@@ -27,16 +27,15 @@ test('standalone WorkBuddy shows the bound nickname or a setup warning, not a de
   type Source = NonNullable<CodexLocalAccessState['workbuddyCli']>;
   const source: Source = { memberId: 'workbuddy-oauth:bound', version: '2.192.0', inPool: true, setupError: null };
   const members = ['workbuddy-oauth:bound', 'antigravity-oauth:other'];
-  assert.deepEqual(acpRuntimeMembers(members, [], null), ['workbuddy', 'antigravity']);
-  assert.deepEqual(acpRuntimeMembers(members, [], source), ['antigravity']);
-  assert.deepEqual(acpRuntimeMembers(members, [], { ...source, setupError: 'cli_unavailable' }), ['antigravity']);
+  assert.deepEqual(acpRuntimeMembers(members, []), ['antigravity']);
+  assert.deepEqual(acpRuntimeMembers(['workbuddy-oauth:other']), []);
 
-  const accounts = [{ id: 'other', nickname: 'Other' }, { id: 'bound', nickname: 'Example' }];
+  const accounts = [{ id: 'other', name: 'Other' }, { id: 'bound', name: 'Example' }];
   const ui = loadHookModule(new URL('./WorkbuddyCliBadge.tsx', import.meta.url), {
     ...creditImports,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
-    '../../stores/useWorkbuddyAccountStore': {
-      useWorkbuddyAccountStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
+    '../../stores/useCodebuddyCliLoginStore': {
+      useCodebuddyCliLoginStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
     },
   });
   t.after(ui.unmount);
@@ -65,18 +64,18 @@ test('standalone WorkBuddy shows the bound nickname or a setup warning, not a de
 test('standalone CLI reports each numbered member without exposing account IDs, paths or login details', (t) => {
   type Source = NonNullable<CodexLocalAccessState['workbuddyCli']>;
   const accounts = [
-    { id: 'first-id', nickname: 'Nick' },
-    { id: 'second-id', nickname: 'workbuddy-oauth:second-id' },
-    { id: 'third-id', nickname: 'third-id' },
-    { id: 'fourth-id', nickname: 'person@example.invalid' },
+    { id: 'first-id', name: 'Nick' },
+    { id: 'second-id', name: 'workbuddy-oauth:second-id' },
+    { id: 'third-id', name: 'third-id' },
+    { id: 'fourth-id', name: 'person@example.invalid' },
   ];
   const translate = (key: string, values?: { ready: number; total: number }) =>
     values ? `${key} ${values.ready}/${values.total}` : key;
   const ui = loadHookModule(new URL('./WorkbuddyCliBadge.tsx', import.meta.url), {
     ...creditImports,
     'react-i18next': { useTranslation: () => ({ t: translate }) },
-    '../../stores/useWorkbuddyAccountStore': {
-      useWorkbuddyAccountStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
+    '../../stores/useCodebuddyCliLoginStore': {
+      useCodebuddyCliLoginStore: (select: (store: { accounts: typeof accounts }) => unknown) => select({ accounts }),
     },
   });
   t.after(ui.unmount);

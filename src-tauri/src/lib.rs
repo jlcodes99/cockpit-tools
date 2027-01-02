@@ -650,7 +650,6 @@ pub fn run() {
             tauri::async_runtime::spawn(modules::codex_model_catalog::initialize());
             tauri::async_runtime::spawn(async {
                 modules::codex_local_access::restore_local_access_gateway().await;
-                modules::codex_native_api::workbuddy_cli::credits::schedule();
             });
             tauri::async_runtime::spawn(async {
                 modules::codex_local_access::restore_instance_gateways_on_startup().await;
@@ -932,6 +931,7 @@ pub fn run() {
             commands::codex_pelican::codex_pelican_delete,
             modules::codex_pelican_preview::codex_pelican_preview,
             modules::codex_pelican_preview::codex_pelican_browser,
+            modules::codex_pelican_preview::codex_pelican_frame,
             // Account Commands
             commands::account::list_accounts,
             commands::account::add_account,
@@ -1450,6 +1450,7 @@ pub fn run() {
             commands::codex::close_codex_oauth_port,
             commands::codex::update_codex_account_tags,
             commands::codex::update_codex_account_pinned,
+            commands::codex::update_codex_account_alias,
             commands::codex::update_codex_account_note,
             commands::codex::update_codex_account_api_model_mappings,
             commands::codex::update_codex_account_instance_access,
@@ -1651,6 +1652,8 @@ pub fn run() {
             commands::codebuddy::inject_codebuddy_to_vscode,
             commands::codebuddy_cli::codebuddy_cli_available,
             commands::codebuddy_cli::codebuddy_cli_working_dir,
+            commands::codebuddy_cli::list_codebuddy_cli_sessions,
+            commands::codebuddy_cli::sync_codebuddy_cli_sessions,
             commands::codebuddy_cli::codebuddy_cli_list_instances,
             commands::codebuddy_cli::codebuddy_cli_save_instance,
             commands::codebuddy_cli::codebuddy_cli_remove_instance,
@@ -1728,6 +1731,15 @@ pub fn run() {
             commands::workbuddy_ai::clear_workbuddy_ai_auto_checkin_logs,
             commands::workbuddy_ai::run_workbuddy_ai_auto_checkin_now,
             commands::workbuddy::list_workbuddy_accounts,
+            commands::codebuddy_cn::list_codebuddy_cli_logins,
+            commands::codebuddy_cn::schedule_codebuddy_cli_refresh,
+            commands::codebuddy_cn::codebuddy_cli_recent_usage,
+            commands::codebuddy_cn::update_codebuddy_cli_labels,
+            commands::codebuddy_cn::recycle_codebuddy_cli_accounts,
+            commands::codebuddy_cn::list_codebuddy_cli_recycled_accounts,
+            commands::codebuddy_cn::restore_codebuddy_cli_recycled_account,
+            commands::codebuddy_cn::start_codebuddy_cli_login,
+            commands::codebuddy_cn::cancel_codebuddy_cli_login,
             commands::workbuddy::get_workbuddy_cli_credit_status,
             commands::workbuddy::refresh_workbuddy_cli_credits,
             commands::workbuddy::get_workbuddy_credit_packages,

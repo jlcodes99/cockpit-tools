@@ -1,4 +1,5 @@
-import { parseModelAliasText, serializeModelAliases } from "../utils/codexServiceModelAliases";
+import { serializeModelAliases } from "../utils/codexServiceModelAliases";
+import { changedModelRules, withModelRulesTimeout } from "../utils/codexCompactionModel";
 import { useCodexLocalAccessPortRecovery } from "../components/codex/CodexLocalAccessPortRecovery";
 import { CODEX_REQUEST_LOGS_NAVIGATION, takeCodexRequestLogsNavigation } from "../utils/codexRequestLogsNavigation";
 import { useRefreshSafeDraft, useRefreshSafeRecordDraft } from "../hooks/useRefreshSafeDraft";
@@ -485,6 +486,7 @@ function builtinTimeoutPresetValue(id: BuiltinTimeoutPresetId = "long_wait"): Co
     sidecarStreamOpenMaxAttempts: shortWait ? 2 : 1,
     sidecarStreamKeepaliveSeconds: 15,
     websocketConnectTimeoutMs: 30000,
+    websocketConnectBudgetMs: 60000,
     websocketInitialMessageTimeoutMs: 30000,
     websocketFragmentTimeoutMs: 60000,
     websocketIdleTimeoutMs: 300000,
@@ -530,6 +532,7 @@ function timeoutDraftsFromValue(
     websocketConnectTimeoutMs: formatSeconds(
       timeouts.websocketConnectTimeoutMs,
     ),
+    websocketConnectBudgetMs: formatSeconds(timeouts.websocketConnectBudgetMs ?? 60000),
     websocketInitialMessageTimeoutMs: formatSeconds(
       timeouts.websocketInitialMessageTimeoutMs,
     ),
@@ -679,6 +682,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   const [expandedApiKeyPolicyIds, setExpandedApiKeyPolicyIds] = useState<
     Set<string>
   >(() => new Set());
+  const [compactionModel, setCompactionModel] = useRefreshSafeDraft(collection?.compactionModel ?? "");
   const [modelAliasesText, setModelAliasesText] = useRefreshSafeDraft(serializeModelAliases(collection?.modelAliases));
   const [excludedModelsText, setExcludedModelsText] = useRefreshSafeDraft(serializeModelRules(collection?.excludedModels));
   const [accountModelRulesOpen, setAccountModelRulesOpen] = useState(false);
@@ -722,6 +726,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     useRefreshSafeDraft(formatSeconds(collection?.sessionAffinityTtlMs ?? 60 * 60 * 1000));
   const [chatClientToolSearchDraft, setChatClientToolSearchDraft] =
     useRefreshSafeDraft(collection?.chatClientToolSearch ?? false);
+  const [chatSkipOldReasoningDraft, setChatSkipOldReasoningDraft] =
+    useRefreshSafeDraft(collection?.chatSkipOldReasoning ?? false);
   const [responsesWebsocketsEnabledDraft, setResponsesWebsocketsEnabledDraft] =
     useRefreshSafeDraft(collection?.responsesWebsocketsEnabled ?? false);
   const [switchNoticeModeDraft, setSwitchNoticeModeDraft] =
@@ -1954,6 +1960,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     sessionIdentityMappingEnabled?: boolean,
     switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode,
     chatClientToolSearch?: boolean,
+    chatSkipOldReasoning?: boolean,
   ) => {
     const next = await saveCodexApiServiceMembers(accountIds, accounts, collection, {
       backupAccountIds,
@@ -1962,7 +1969,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
       sessionAffinityTtlMs,
       imageGenerationAccountPolicies,
       officialAccountBindings,
-      sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+      sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
     }, t);
     setState(next);
     void fetchAccounts().catch((error) => {
@@ -2016,6 +2023,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     sessionIdentityMappingEnabled?: boolean,
     switchNoticeMode?: import("../types/codexLocalAccess").SwitchNoticeMode,
     chatClientToolSearch?: boolean,
+    chatSkipOldReasoning?: boolean,
   ) => {
     setBusy(true);
     setError("");
@@ -2029,7 +2037,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
         officialAccountBindings,
         sessionAffinity,
         sessionAffinityTtlMs,
-        sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+        sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
       );
       if (!next.skippedAccounts?.length) {
         setNotice(t("codex.localAccess.saveSuccess", "API 服务集合已更新"));
@@ -2431,14 +2439,20 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   };
 
   const handleSaveModelRules = async () => {
+    if (!collection) return;
+    const patch = changedModelRules(collection, modelAliasesText, excludedModelsText, compactionModel);
     await runAction(
       async () => {
-        const next =
-          await codexLocalAccessService.updateCodexLocalAccessModelRules(
-            parseModelAliasText(modelAliasesText),
-            parseModelRuleText(excludedModelsText),
-          );
+        const next = await withModelRulesTimeout(
+          codexLocalAccessService.updateCodexLocalAccessModelRules(patch),
+          t("common.configSaveTimeout"),
+        );
         setState(next);
+        if (next.collection) {
+          setModelAliasesText(serializeModelAliases(next.collection.modelAliases));
+          setExcludedModelsText(serializeModelRules(next.collection.excludedModels));
+          setCompactionModel(next.collection.compactionModel ?? "");
+        }
       },
       t("codex.apiService.models.rulesSaved", "模型规则已保存"),
     );
@@ -3070,6 +3084,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
               sessionAffinity: sessionAffinityDraft,
               sessionAffinityTtlMs: sessionAffinityTtlSeconds * 1000,
               chatClientToolSearch: chatClientToolSearchDraft,
+              chatSkipOldReasoning: chatSkipOldReasoningDraft,
               responsesWebsocketsEnabled: responsesWebsocketsEnabledDraft,
               switchNoticeMode: switchNoticeModeDraft,
               maxRetryCredentials,
@@ -3116,6 +3131,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
       "sidecarImageStreamOpenTimeoutMs",
       "sidecarImageStreamIdleTimeoutMs",
       "websocketConnectTimeoutMs",
+      "websocketConnectBudgetMs",
       "websocketInitialMessageTimeoutMs",
       "websocketIdleTimeoutMs",
       "websocketHeartbeatIntervalMs",
@@ -3282,6 +3298,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
       sidecarStreamKeepaliveSeconds: keepalive,
       websocketConnectTimeoutMs:
         (parsedSeconds.get("websocketConnectTimeoutMs") ?? 30) * 1000,
+      websocketConnectBudgetMs:
+        (parsedSeconds.get("websocketConnectBudgetMs") ?? 60) * 1000,
       websocketInitialMessageTimeoutMs:
         (parsedSeconds.get("websocketInitialMessageTimeoutMs") ?? 30) * 1000,
       websocketIdleTimeoutMs:
@@ -3849,6 +3867,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     memberIds,
     memberModalOpen,
     memberView,
+    compactionModel,
+    setCompactionModel,
     modelAliasesText,
     modelIds,
     normalizeAddressKind,
@@ -3904,6 +3924,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     resolveClientInstanceLabel,
     responsesWebsocketsEnabledDraft,
     chatClientToolSearchDraft, setChatClientToolSearchDraft,
+    chatSkipOldReasoningDraft, setChatSkipOldReasoningDraft,
     routingOptions,
     routingSaving,
     routingStrategy,

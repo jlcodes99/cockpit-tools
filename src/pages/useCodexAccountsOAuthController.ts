@@ -1058,6 +1058,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   
     const describeOauthProxyError = useCallback((error: unknown) => {
       const raw = String(error).replace(/^Error:\s*/, "");
+      if (raw === "CODEX_OAUTH_WINDOW_OPEN_FAILED") return t("common.shared.authorizationBrowser.launchFailed");
       if (!oauthProxyEnabled) return raw;
       if (raw.includes("PROXY_ENGINE_MISSING")) return t("codex.proxy.engineMissing");
       if (raw.includes("PROXY_OAUTH_BROWSER_UNSUPPORTED")) return t("codex.oauthProxy.macUnavailable");
@@ -1551,6 +1552,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       setDeviceAuthInfo(null);
       setDeviceAuthError(null);
       setDeviceAuthStarting(false);
+      setOauthMethod("browser");
       // A start already in flight must finish its stale-session cleanup before a
       // replacement is allowed to start. Concurrent edits share cancellation.
       await Promise.all([
@@ -2034,13 +2036,16 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
 
     const handleOpenOauthIncognitoWindow = async () => {
-      if (!oauthUrl) return;
+      const url = oauthMethod === "device" ? deviceAuthInfo?.verificationUrl : oauthUrl;
+      if (!url) return;
+      const loginId = oauthLoginIdRef.current;
       setAddStatus("idle");
       setAddMessage("");
       try {
-        await codexService.openCodexOAuthIncognitoWindow(oauthUrl);
+        await codexService.openCodexOAuthIncognitoWindow(url);
         return true;
       } catch (error) {
+        if (loginId !== oauthLoginIdRef.current || !showAddModalRef.current || addTabRef.current !== "oauth") return;
         setAddStatus("error");
         setAddMessage(
           t("common.shared.oauth.failed", "授权失败") +
@@ -2073,11 +2078,19 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     };
 
     const handleStartDeviceAuth = async () => {
-      if (oauthProxyEnabled) {
-        setDeviceAuthError(t("codex.oauthProxy.deviceUnavailable"));
+      const proxyArgs = oauthStartProxyArgs({
+        enabled: oauthProxyEnabled,
+        input: oauthProxyInput,
+        usesAccountExit: oauthProxyUsesAccountExit,
+        reauthAccountId: reauthTargetAccountId,
+      });
+      if (oauthProxyEnabled && !proxyArgs.proxyUrl && !proxyArgs.reauthAccountId) {
+        setOauthProxyFieldError(t("codex.oauthProxy.required"));
         return;
       }
       if (
+        (reauthProxyDefault && oauthProxyDefaultAccountId !== reauthTargetAccountId) ||
+        (reauthTargetAccountId && oauthProxySupported === null) ||
         deviceAuthStarting ||
         oauthProxyChanging.current ||
         oauthCompletingRef.current ||
@@ -2102,8 +2115,11 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         const loginId = oauthCancelLoginId.current ?? oauthLoginIdRef.current;
         if (loginId) await cancelOauthSession(loginId, "device_start");
         if (!isCurrent()) return;
-        const info = await codexService.startCodexDeviceAuth().catch((error) => {
-          if (isCurrent()) setDeviceAuthError(String(error).replace(/^Error:\s*/, ""));
+        const info = await codexService.startCodexDeviceAuth(
+          proxyArgs.proxyUrl ?? undefined,
+          proxyArgs.reauthAccountId ?? undefined,
+        ).catch((error) => {
+          if (isCurrent()) setDeviceAuthError(describeOauthProxyError(error));
           return null;
         });
         if (!info) return;
@@ -2111,6 +2127,16 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           await cancelOauthSession(info.loginId, "stale_device");
           return;
         }
+        const outcome = oauthProxyUseAfterStart({
+          input: oauthProxyInput, usesAccountExit: oauthProxyUsesAccountExit, proxy: info.proxy,
+        });
+        if (outcome) {
+          setOauthProxyEnabled(outcome.enabled);
+          setOauthProxyUsesAccountExit(outcome.usesAccountExit);
+          setOauthProxyExitLabel(outcome.label);
+          if (outcome.input) setOauthProxyInput(outcome.input);
+        }
+        setOauthProxyReady(Boolean(info.proxy));
         oauthLoginIdRef.current = info.loginId;
         oauthActiveRef.current = true;
         setDeviceAuthInfo(info);
@@ -2160,7 +2186,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       setOauthPrepareError(null);
       setOauthTimeoutInfo(null);
       setOauthUrl(null);
-      prepareOauthUrl();
+      if (!oauthProxyEnabled || oauthProxyReady) prepareOauthUrl();
     };
 
     const handleCopyDeviceCode = async () => {

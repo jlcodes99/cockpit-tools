@@ -10,7 +10,10 @@ export function formatAntigravitySwitchError(t: TFunction, error: unknown): stri
   if (raw === 'ANTIGRAVITY_INSUFFICIENT_SCOPE' || raw.startsWith('error_code=insufficient_scope:')) return t('messages.antigravityInsufficientScope');
   if (raw.startsWith('error_code=access_denied:')) return t('common.shared.oauth.denied');
   if (/^error_code=(unauthorized_client|invalid_client):/.test(raw)) return raw.split(':')[0].slice('error_code='.length);
-  if (raw === 'ANTIGRAVITY_QUOTA_CLI_REGION_INELIGIBLE') return t('accounts.agyQuota.regionIneligible');
+  if (raw === 'ANTIGRAVITY_QUOTA_CLI_REGION_INELIGIBLE') return t('accounts.oauth.diagnostic.region');
+  if (raw === 'ANTIGRAVITY_OAUTH_MODE_MISMATCH') return t('accounts.oauth.diagnostic.mode');
+  if (raw === 'ANTIGRAVITY_OAUTH_ACCESS_INVALID') return t('accounts.oauth.diagnostic.access');
+  if (raw === 'ANTIGRAVITY_OAUTH_STATUS_UNKNOWN') return t('accounts.oauth.diagnostic.identity');
   if (raw === 'ANTIGRAVITY_QUOTA_AUTH_REQUIRED' || raw === 'invalid_grant' || raw === 'invalid_token') return t('messages.antigravityUnifiedLoginUnavailable');
   if (raw === 'ANTIGRAVITY_OAUTH_CODE_REJECTED') return t('common.shared.oauth.codeRejected');
   if (raw === 'ANTIGRAVITY_OAUTH_TIMEOUT') return t('common.shared.oauth.sessionTimeout');

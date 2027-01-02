@@ -56,7 +56,7 @@ use std::error::Error as StdError;
 use std::fs;
 use std::net::{Ipv4Addr, TcpListener as StdTcpListener};
 use std::path::{Path, PathBuf};
-use std::process::{Command as StdCommand, Stdio};
+use std::process::Command as StdCommand;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -1958,6 +1958,7 @@ fn preserve_runtime_collection_fields(
     current: &CodexLocalAccessCollection,
 ) {
     // Only the dedicated settings command changes these fields after initial load.
+    collection.compaction_model = current.compaction_model.clone();
     collection.request_payload_logging = current.request_payload_logging;
     collection.auto_remove_reauth_accounts = current.auto_remove_reauth_accounts;
     collection.capability_fallback = current.capability_fallback.clone();

@@ -253,6 +253,8 @@ fn empty_usage_quota() -> crate::models::codex::CodexQuota {
     crate::models::codex::CodexQuota {
         hourly_percentage: 0,
         hourly_reset_time: None,
+        hourly_sampled_at_ms: None,
+        weekly_sampled_at_ms: None,
         early_primary_reset: None,
         hourly_window_minutes: None,
         hourly_window_present: Some(false),
@@ -341,6 +343,10 @@ pub(crate) fn save_refreshed_quota(
     quota.early_primary_reset = previous.and_then(|q| quota.early_reset_since(q, now));
     let early_reset = quota.early_primary_reset.is_some()
         && quota.early_primary_reset != previous.and_then(|q| q.early_primary_reset);
+    quota.hourly_sampled_at_ms = (quota.hourly_window_present != Some(false))
+        .then(|| quota.hourly_sampled_at_ms.unwrap_or(observed_at));
+    quota.weekly_sampled_at_ms = (quota.weekly_window_present != Some(false))
+        .then(|| quota.weekly_sampled_at_ms.unwrap_or(observed_at));
     current.replace_quota_preserving_team_history(quota, now);
     current.quota_error = None;
     current.usage_updated_at = Some(now);

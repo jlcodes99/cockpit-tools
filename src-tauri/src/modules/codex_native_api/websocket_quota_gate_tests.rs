@@ -621,3 +621,52 @@ async fn websocket_http_bridge_delayed_quota_switches_but_never_replays_business
         }
     }
 }
+
+pub(super) async fn serve_late_interrupt(socket: &mut axum::extract::ws::WebSocket) {
+    let created = json!({"type":"response.created","response":{"id":"prior","status":"in_progress","output":[]}});
+    socket.send(Message::Text(created.to_string().into())).await.unwrap();
+    for expected in ["response.interrupt", "response.create"] {
+        loop {
+            match socket.recv().await {
+                Some(Ok(Message::Text(text))) => {
+                    let body: Value = serde_json::from_str(text.as_str()).unwrap();
+                    assert_eq!(body["type"], expected);
+                    break;
+                }
+                Some(Ok(Message::Ping(payload))) => socket.send(Message::Pong(payload)).await.unwrap(),
+                _ => return,
+            }
+        }
+        if expected == "response.interrupt" {
+            let done = json!({"type":"response.completed","response":{"id":"prior","status":"completed","output":[]}});
+            socket.send(Message::Text(done.to_string().into())).await.unwrap();
+        }
+    }
+    let rejection = json!({"type":"response.interrupt.failed","response_id":"prior",
+        "event_id":"old-interrupt","error":{"code":"response_not_in_progress"}});
+    socket.send(Message::Text(rejection.to_string().into())).await.unwrap();
+    let quota = json!({"type":"error","status":429,"error":{"code":"usage_limit_exceeded",
+        "type":"usage_limit_reached","message":"Fixture limit","resets_in_seconds":60}});
+    let _ = socket.send(Message::Text(quota.to_string().into())).await;
+    while socket.recv().await.is_some() {}
+}
+
+#[tokio::test]
+async fn websocket_late_interrupt_cannot_hide_next_turn_quota_error() {
+    let fixture = Fixture::start(Behavior::LateInterrupt, policy(), false).await;
+    let mut socket = connect(&fixture).await;
+    send(&mut socket, request()).await;
+    let first = next(&mut socket).await;
+    assert_eq!(first["type"], "response.created", "{first:?}");
+    send(&mut socket, json!({"type":"response.interrupt","response_id":first["response"]["id"],
+        "event_id":"old-interrupt"})).await;
+    assert_eq!(terminal(&mut socket).await.last().unwrap()["type"], "response.completed");
+    send(&mut socket, long_conversation()).await;
+    let events = terminal(&mut socket).await;
+    assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+    assert!(!events.iter().any(|e| e["type"] == "response.interrupt.failed"));
+    assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.host.failures.lock().unwrap()[0].1, 429);
+    let _ = socket.close(None).await;
+    fixture.finish().await;
+}

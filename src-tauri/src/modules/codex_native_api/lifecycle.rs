@@ -557,7 +557,16 @@ impl RequestTracker {
             }
         }
         self.dispatch_checkpoint = Some(checkpoint);
-        if let (Some(activity), Some(first)) = (&self.switch_activity, self.switched_from()) {
+        // A -> B -> B is a retry of B. The end-of-turn notice still needs
+        // the first failed source, but the live phase follows the last attempt.
+        let previous = self.diagnostics.as_ref().and_then(|context| {
+            let (current, prior) = context.attempts.split_last()?;
+            prior.last().filter(|attempt| {
+                context.endpoint.ends_with("/responses") && !attempt.success
+                    && !attempt.account_id.is_empty() && attempt.account_id != current.account_id
+            })
+        });
+        if let (Some(activity), Some(first)) = (&self.switch_activity, previous) {
             use super::acp_activity::Phase;
             activity.show_switch(match first.status {
                 _ if self.quota_exhausted_accounts.contains(&first.account_id)
@@ -567,6 +576,17 @@ impl RequestTracker {
                 _ => Phase::Switching,
             });
         }
+    }
+
+    pub(super) fn dial_activity(&self, changed_route: bool) {
+        if let Some(activity) = &self.switch_activity {
+            use super::acp_activity::Phase;
+            activity.show(if changed_route { Phase::SwitchingExit } else { Phase::Reconnecting });
+        }
+    }
+
+    pub(super) fn clear_dial_activity(&self) {
+        if let Some(activity) = &self.switch_activity { activity.clear(); }
     }
 
     pub(super) fn has_upstream_attempt(&self) -> bool {
@@ -815,6 +835,12 @@ impl RequestTracker {
                 .map_err(|error| error.with_upstream_not_sent(true))?;
         }
         Ok(())
+    }
+
+    pub(super) fn quota_failover(&mut self, decision: super::diagnostics::QuotaFailover) {
+        if let Some(attempt) = self.diagnostics.as_mut().and_then(|context| context.attempts.last_mut()) {
+            attempt.quota_failover = Some(decision);
+        }
     }
 
     pub(super) fn request_quota_refresh(&self) {
@@ -1296,7 +1322,7 @@ impl RequestTracker {
         self.pending_dispatch = Some(Box::new(PendingDispatch {
             report,
             attempt,
-            transport_identity: route.transport_identity.clone(),
+            transport_identity: route.transport_pool().map(str::to_owned),
             quota_account: (route.chatgpt && !route.chatgpt_plan).then(|| route.account_id.clone()),
             proxy_route: route.proxy_route.clone(),
         }));

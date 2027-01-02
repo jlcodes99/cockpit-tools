@@ -6,7 +6,7 @@ export interface AntigravityFailure {
 
 // Renewal keeps the first line for recovery logic. It isn't part of the official message.
 export function agyRenewalDetail(error: string) {
-  return /^(?:error_code=\w+: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE|ANTIGRAVITY_RENEWAL_FAILED|[^\n]*\[transient_transport\] agy usage)\n([\s\S]+)$/.exec(error)?.[1];
+  return /^(?:error_code=\w+: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE|ANTIGRAVITY_QUOTA_AUTH_REQUIRED|ANTIGRAVITY_RENEWAL_FAILED|[^\n]*\[transient_transport\] agy usage)\n([\s\S]+)$/.exec(error)?.[1];
 }
 
 export function parseAntigravityFailure(text: string): AntigravityFailure {

@@ -183,42 +183,27 @@ fn card(data: &Path, id: &str, service_port: u16) -> Option<Value> {
         return None;
     }
     if let Some((platform, source)) = injection_acp_member(id) {
-        let dir = data.join(match platform {
-            AcpLaunchPlatform::Workbuddy => "workbuddy_accounts",
-            AcpLaunchPlatform::Antigravity => "accounts",
-        });
-        let path = dir.join(format!("{source}.json"));
-        let metadata = std::fs::symlink_metadata(&path).ok()?;
-        if !std::fs::symlink_metadata(&dir).ok()?.is_dir()
-            || !metadata.is_file()
-            || metadata.len() > 4 * 1024 * 1024
-        {
-            return None;
-        }
-        let key = secure_account_storage::local_vault_key_path(data);
-        match std::fs::symlink_metadata(&key) {
-            Ok(meta) if !meta.is_file() || meta.len() > 4096 => return None,
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return None,
-            _ => {}
-        }
-        // Reuse the same ACP plan / window extraction as the desktop footer.
         let (snapshot, unavailable) = match platform {
             AcpLaunchPlatform::Workbuddy => {
-                let account: crate::models::workbuddy::WorkbuddyAccount =
-                    secure_account_storage::read_account_file_readonly(&path, &key).ok()?;
-                if account.id != source {
-                    return None;
-                }
-                (
-                    super::super::acp::workbuddy_snapshot(&account),
-                    account.access_token.trim().is_empty()
-                        || account
-                            .enterprise_id
-                            .as_deref()
-                            .is_some_and(|v| !v.trim().is_empty()),
-                )
+                let cli = crate::modules::codex_native_api::workbuddy_cli::accounts::get(source)?;
+                (super::super::acp::workbuddy_snapshot(&cli), cli.needs_login)
             }
             AcpLaunchPlatform::Antigravity => {
+                let dir = data.join("accounts");
+                let path = dir.join(format!("{source}.json"));
+                let metadata = std::fs::symlink_metadata(&path).ok()?;
+                if !std::fs::symlink_metadata(&dir).ok()?.is_dir()
+                    || !metadata.is_file()
+                    || metadata.len() > 4 * 1024 * 1024
+                {
+                    return None;
+                }
+                let key = secure_account_storage::local_vault_key_path(data);
+                match std::fs::symlink_metadata(&key) {
+                    Ok(meta) if !meta.is_file() || meta.len() > 4096 => return None,
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return None,
+                    _ => {}
+                }
                 let account: crate::models::Account =
                     secure_account_storage::read_account_file_readonly(&path, &key).ok()?;
                 if account.id != source {
