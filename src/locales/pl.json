@@ -3594,6 +3594,7 @@
     "downloading": "Pobieranie...",
     "restarting": "Ponowne uruchamianie...",
     "installSuccess": "Zainstalowano aktualizację! Ponowne uruchamianie...",
+    "installPathUnavailable": "Nie udało się zweryfikować folderu instalacji. Pobierz aktualizację i podczas instalacji wybierz pierwotny folder.",
     "autoUpdateFailed": "Automatyczna aktualizacja nie powiodła się. Możesz pobrać ręcznie.",
     "versionJumpTitle": "🎉 Aktualizacja zakończona!",
     "versionJumpMessage": "Zaktualizowano z v{{previous}} do v{{current}}",
@@ -4197,6 +4198,7 @@
       "timeout": "Uwierzytelnianie przekroczyło limit czasu. Kliknij",
       "timeoutRetry": "Odśwież link uwierzytelniania",
       "reauthEmailLabel": "Konto do ponownej autoryzacji",
+      "runInBackground": "Kontynuuj autoryzację w tle",
       "reauthEmailChangeHint": "Jeśli adres e-mail logowania się zmienił, użyj nowego adresu w przeglądarce. Cockpit zaktualizuje zapisany adres po potwierdzeniu tego samego użytkownika i obszaru roboczego.",
       "browserMode": {
         "title": "Wybierz tryb logowania przeglądarki",
@@ -5034,6 +5036,7 @@
         "ultra": "Ekstremalny"
       },
       "quotaSkipped": "Pominięto",
+      "skippedAuth": "Pominięto, wymagana ponowna autoryzacja",
       "quotaExhausted": "Pominięto z powodu wyczerpania limitu",
       "scheduleQuotaResetHint": "Zadanie uruchomi się według ostatniego zapisanego czasu resetu limitu konta. Interwał automatycznego odświeżania Codex pozostanie bez zmian.",
       "scheduleQuotaResetSummary": "Uruchom po resecie limitu ({{window}})",
@@ -9504,7 +9507,7 @@
       "run": "Uruchom test",
       "running": "Testowanie…",
       "failed": "Test nieudany",
-      "status_available": "Dostępny",
+      "status_available": "Test udany",
       "status_rate_limited": "Ograniczony",
       "status_error": "Błąd żądania",
       "status_unknown": "Niepotwierdzony",

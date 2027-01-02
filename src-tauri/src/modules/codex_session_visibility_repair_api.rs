@@ -701,7 +701,7 @@ pub(crate) fn repair_session_visibility_for_instance(
     instance_id: &str,
     instance_name: &str,
     data_dir: &Path,
-    launch_desktop: bool,
+    prepare_projects: bool,
     mode: modules::config::CodexAutomaticSessionRepair,
 ) -> Result<CodexSessionVisibilityRepairSummary, String> {
     use modules::config::CodexAutomaticSessionRepair;
@@ -724,16 +724,15 @@ pub(crate) fn repair_session_visibility_for_instance(
         };
         // Desktop switches its renderer scope during startup. Restore the local
         // workspace and SSH state before history maintenance begins.
-        let prepared = launch_desktop
+        let prepared = prepare_projects
             && prepare_local_project_account_state(&instance).map_err(|error| {
                 format!("CODEX_DESKTOP_STATE_PREPARATION_FAILED: {error}")
             })?;
         let mut summary = match mode {
             CodexAutomaticSessionRepair::Off => CodexSessionVisibilityRepairSummary::default(),
             CodexAutomaticSessionRepair::IndexOnly | CodexAutomaticSessionRepair::Quick => {
-                // CLI skips desktop preparation, including its pending-write check.
-                // Leave the whole profile untouched by automatic repair in either mode.
-                if !launch_desktop && local_projects::has_pending(data_dir) {
+                // CLI and pre-prepared switches still need the pending-write check.
+                if !prepare_projects && local_projects::has_pending(data_dir) {
                     return Err("CODEX_PROJECT_PENDING_RECOVERY".into());
                 }
                 let mut options = CodexSessionVisibilityRepairOptions::for_auto_repair_mode(

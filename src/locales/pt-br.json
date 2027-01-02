@@ -3594,6 +3594,7 @@
     "downloading": "Baixando...",
     "restarting": "Reiniciando...",
     "installSuccess": "Atualização instalada! Reiniciando...",
+    "installPathUnavailable": "Não foi possível verificar a pasta de instalação atual. Baixe a atualização e selecione a pasta original durante a instalação.",
     "autoUpdateFailed": "A atualização automática falhou. Você pode baixar manualmente.",
     "versionJumpTitle": "🎉 Atualização concluída!",
     "versionJumpMessage": "Atualizado de v{{previous}} para v{{current}}",
@@ -4197,6 +4198,7 @@
       "timeout": "Autenticação expirou. Clique",
       "timeoutRetry": "Atualizar link de autenticação",
       "reauthEmailLabel": "Conta para reautorizar",
+      "runInBackground": "Continuar a autorização em segundo plano",
       "reauthEmailChangeHint": "Se o e-mail de login mudou, use o novo endereço no navegador. O Cockpit atualizará o endereço salvo após confirmar que o usuário e o espaço de trabalho são os mesmos.",
       "browserMode": {
         "title": "Selecionar modo de login do navegador",
@@ -5034,6 +5036,7 @@
         "ultra": "Extremo"
       },
       "quotaSkipped": "Ignorada",
+      "skippedAuth": "Ignorado porque é preciso autorizar novamente",
       "quotaExhausted": "Ignorada por cota esgotada",
       "scheduleQuotaResetHint": "A tarefa é acionada com base no horário de redefinição da cota mais recente registrado na conta. O intervalo de atualização automática do Codex é mantido.",
       "scheduleQuotaResetSummary": "Executar após redefinição de cota ({{window}})",
@@ -9504,7 +9507,7 @@
       "run": "Iniciar teste",
       "running": "Testando…",
       "failed": "Falha no teste",
-      "status_available": "Disponível",
+      "status_available": "Teste concluído",
       "status_rate_limited": "Limitado",
       "status_error": "Falha na solicitação",
       "status_unknown": "Não confirmado",

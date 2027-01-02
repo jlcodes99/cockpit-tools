@@ -965,10 +965,9 @@ export function useCodexAccountsBaseController() {
           targetAccount ? null : resolveValidCodexGroupId(activeGroupId),
         );
         setReauthEmailCopied(false);
-        if (!targetAccount) {
-          setPendingOAuthEmailInput("");
-          setPendingOAuthNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
-        }
+        // Login tabs reuse the current flow. A new request must never inherit another account's draft.
+        setPendingOAuthEmailInput("");
+        setPendingOAuthNoteForm(EMPTY_CODEX_ACCOUNT_NOTE_FORM);
         setPendingOAuthFieldErrors({});
         setPendingOAuthNoteModalOpen(false);
         setPendingWebSessionImport(null);
@@ -2569,6 +2568,7 @@ export function useCodexAccountsBaseController() {
     cliLaunchModal,
     closeAccountNoteModal,
     closeAddModal,
+    changeCodexSignInTab: openAddModal,
     closeCliLaunchModal,
     closeCodexAddModal,
     closeExternalImportProgressModal,

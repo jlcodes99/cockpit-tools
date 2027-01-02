@@ -3594,6 +3594,7 @@
     "downloading": "Téléchargement...",
     "restarting": "Redémarrage...",
     "installSuccess": "Mise à jour installée ! Redémarrage...",
+    "installPathUnavailable": "Impossible de vérifier le dossier d’installation actuel. Téléchargez la mise à jour et sélectionnez le dossier d’origine lors de l’installation.",
     "autoUpdateFailed": "La mise à jour automatique a échoué. Vous pouvez télécharger manuellement.",
     "versionJumpTitle": "🎉 Mise à jour réussie !",
     "versionJumpMessage": "Mis à jour de v{{previous}} vers v{{current}}",
@@ -4197,6 +4198,7 @@
       "timeout": "L'authentification a expiré. Cliquez",
       "timeoutRetry": "Actualiser le lien d'authentification",
       "reauthEmailLabel": "Compte à réautoriser",
+      "runInBackground": "Poursuivre l’autorisation en arrière-plan",
       "reauthEmailChangeHint": "Si votre adresse de connexion a changé, utilisez la nouvelle dans le navigateur. Cockpit mettra à jour l’adresse enregistrée après avoir vérifié le même utilisateur et le même espace de travail.",
       "browserMode": {
         "title": "Choisir le mode de connexion du navigateur",
@@ -5034,6 +5036,7 @@
         "ultra": "Extrême"
       },
       "quotaSkipped": "Ignoré",
+      "skippedAuth": "Ignoré, une nouvelle autorisation est nécessaire",
       "quotaExhausted": "Compte ignoré car le quota est épuisé",
       "scheduleQuotaResetHint": "La tâche se déclenche selon la dernière heure de réinitialisation du quota enregistrée pour le compte. L’intervalle d’actualisation automatique de Codex reste inchangé.",
       "scheduleQuotaResetSummary": "Exécuter après réinitialisation du quota ({{window}})",
@@ -9504,7 +9507,7 @@
       "run": "Lancer le test",
       "running": "Test en cours…",
       "failed": "Échec du test",
-      "status_available": "Disponible",
+      "status_available": "Test réussi",
       "status_rate_limited": "Limité",
       "status_error": "Échec de requête",
       "status_unknown": "Non confirmé",

@@ -3594,6 +3594,7 @@
     "downloading": "다운로드 중...",
     "restarting": "재시작 중...",
     "installSuccess": "업데이트가 설치되었습니다. 재시작 중...",
+    "installPathUnavailable": "현재 설치 폴더를 확인할 수 없습니다. 업데이트를 직접 다운로드하고 설치할 때 기존 폴더를 선택하세요.",
     "autoUpdateFailed": "자동 업데이트에 실패했습니다. 수동으로 다운로드할 수 있습니다.",
     "versionJumpTitle": "🎉 업데이트 완료!",
     "versionJumpMessage": "v{{previous}}에서 v{{current}}로 업데이트되었습니다",
@@ -4197,6 +4198,7 @@
       "timeout": "인증이 시간 초과되었습니다. 클릭하세요",
       "timeoutRetry": "인증 링크 새로고침",
       "reauthEmailLabel": "재인증 계정",
+      "runInBackground": "백그라운드에서 인증 계속",
       "reauthEmailChangeHint": "로그인 이메일이 변경되었다면 브라우저에서 새 주소를 사용하세요. Cockpit은 같은 사용자와 작업 공간임을 확인한 뒤 저장된 이메일을 업데이트합니다.",
       "browserMode": {
         "title": "브라우저 로그인 모드 선택",
@@ -5034,6 +5036,7 @@
         "ultra": "극한"
       },
       "quotaSkipped": "건너뜀",
+      "skippedAuth": "재인증이 필요하여 건너뛰었습니다",
       "quotaExhausted": "할당량을 소진하여 건너뜀",
       "scheduleQuotaResetHint": "계정의 최근 기록된 할당량 초기화 시간을 기준으로 작업이 실행됩니다. Codex 자동 새로고침 간격은 기존 설정을 유지합니다.",
       "scheduleQuotaResetSummary": "할당량 초기화 후 실행 ({{window}})",
@@ -9504,7 +9507,7 @@
       "run": "확인 시작",
       "running": "확인 중…",
       "failed": "확인 실패",
-      "status_available": "사용 가능",
+      "status_available": "테스트 성공",
       "status_rate_limited": "사용 제한",
       "status_error": "요청 실패",
       "status_unknown": "미확인",

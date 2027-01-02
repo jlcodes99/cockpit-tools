@@ -3594,6 +3594,7 @@
     "downloading": "ダウンロード中...",
     "restarting": "再起動中...",
     "installSuccess": "更新をインストールしました。再起動中...",
+    "installPathUnavailable": "現在のインストール先を確認できません。更新を手動でダウンロードし、インストール時に元のフォルダーを選択してください。",
     "autoUpdateFailed": "自動更新に失敗しました。手動でダウンロードできます。",
     "versionJumpTitle": "🎉 更新が完了しました！",
     "versionJumpMessage": "v{{previous}} から v{{current}} に更新されました",
@@ -4197,6 +4198,7 @@
       "timeout": "認証がタイムアウトしました。クリックしてください",
       "timeoutRetry": "認証リンクを更新",
       "reauthEmailLabel": "再認証アカウント",
+      "runInBackground": "バックグラウンドで認証を続ける",
       "reauthEmailChangeHint": "ログイン用のメールアドレスが変わった場合は、ブラウザーで新しいアドレスを使ってください。Cockpit は同じユーザーとワークスペースであることを確認してから、保存済みのアドレスを更新します。",
       "browserMode": {
         "title": "ブラウザのログインモードを選択",
@@ -5034,6 +5036,7 @@
         "ultra": "極限"
       },
       "quotaSkipped": "スキップ",
+      "skippedAuth": "再認証が必要なためスキップしました",
       "quotaExhausted": "利用枠を使い切ったためスキップしました",
       "scheduleQuotaResetHint": "アカウントに最後に記録されたクォータのリセット時刻に基づいてタスクを実行します。Codex の自動更新間隔は現在の設定のままです。",
       "scheduleQuotaResetSummary": "クォータリセット後に実行（{{window}}）",
@@ -9504,7 +9507,7 @@
       "run": "確認開始",
       "running": "確認中…",
       "failed": "確認に失敗",
-      "status_available": "利用可能",
+      "status_available": "テスト成功",
       "status_rate_limited": "制限中",
       "status_error": "要求失敗",
       "status_unknown": "未確認",

@@ -400,6 +400,7 @@ pub(crate) struct SwitchDesktopSelection {
 }
 
 pub(crate) struct PreparedDesktopSwitch {
+    pub(crate) project_state_prepared: bool,
     pub(crate) selection: Option<SwitchDesktopSelection>,
     pub(crate) country_check: Option<modules::codex_proxy_launch_guard::RecordedCheck>,
 }
@@ -1134,17 +1135,18 @@ async fn repair_session_visibility_for_selected_instance(
     instance_name: &str,
     data_dir: &Path,
     launch_mode: &InstanceLaunchMode,
+    project_state_prepared: bool,
 ) -> Option<String> {
     let id = instance_id.to_owned();
     let instance_name = instance_name.to_owned();
     let data_dir = data_dir.to_path_buf();
-    let launch_desktop = launch_mode_uses_desktop_runtime(launch_mode);
+    let prepare_projects = !project_state_prepared && launch_mode_uses_desktop_runtime(launch_mode);
     let result = tauri::async_runtime::spawn_blocking(move || {
         modules::codex_session_visibility::repair_session_visibility_for_instance(
             &id,
             &instance_name,
             &data_dir,
-            launch_desktop,
+            prepare_projects,
             modules::config::get_user_config().codex_automatic_session_repair,
         )
     })
@@ -2215,6 +2217,7 @@ async fn codex_start_instance_internal(
     launch_target.preflight_desktop_proxy_after_switch(
         Some(&app), desktop_switch.as_ref().and_then(|switch| switch.country_check.as_ref()),
     ).await?;
+    let project_state_prepared = desktop_switch.as_ref().is_some_and(|switch| switch.project_state_prepared);
     let switched_desktop_selection = desktop_switch.and_then(|switch| switch.selection);
     ensure_codex_instance_start_not_cancelled(&instance_id)?;
     let client_init = modules::codex_config_format::client_initializes_config(&launch_target.user_data_dir);
@@ -2608,6 +2611,7 @@ async fn codex_start_instance_internal(
                 "默认实例",
                 &default_dir,
                 &default_settings.launch_mode,
+                project_state_prepared,
             )
             .await
             {
@@ -2986,6 +2990,7 @@ async fn codex_start_instance_internal(
             &instance.name,
             instance_dir,
             &instance.launch_mode,
+            project_state_prepared,
         )
         .await
         {

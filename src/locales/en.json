@@ -3848,6 +3848,7 @@
     "downloading": "Downloading...",
     "restarting": "Restarting...",
     "installSuccess": "Update installed! Restarting...",
+    "installPathUnavailable": "The current installation folder could not be verified. Download the update and select the original folder during installation.",
     "autoUpdateFailed": "Auto-update failed. You can download manually.",
     "versionJumpTitle": "🎉 Successfully Updated!",
     "versionJumpMessage": "Updated from v{{previous}} to v{{current}}",
@@ -4522,6 +4523,7 @@
       "timeout": "Authentication timed out. Please click",
       "timeoutRetry": "Refresh Auth Link",
       "reauthEmailLabel": "Reauth account",
+      "runInBackground": "Keep authorization running in the background",
       "reauthEmailChangeHint": "If your sign-in email has changed, use the new address in the browser. The saved address updates after Cockpit verifies the same user and workspace.",
       "browserMode": {
         "title": "Select Browser Login Mode",
@@ -5897,6 +5899,7 @@
         "quota_reset": "After quota reset"
       },
       "quotaSkipped": "Skipped",
+      "skippedAuth": "Skipped because reauthorization is required",
       "quotaExhausted": "Skipped because quota is exhausted",
       "scheduleQuotaResetHint": "The task uses the account’s latest recorded quota reset time. The Codex auto-refresh interval stays as configured.",
       "quotaResetWindowLabel": "Reset window trigger condition",
@@ -10198,7 +10201,7 @@
       "run": "Run probe",
       "running": "Probing…",
       "failed": "Probe failed",
-      "status_available": "Available",
+      "status_available": "Probe passed",
       "status_rate_limited": "Rate limited",
       "status_error": "Request failed",
       "status_unknown": "Unconfirmed",

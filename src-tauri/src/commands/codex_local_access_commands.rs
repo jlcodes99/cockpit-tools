@@ -834,10 +834,9 @@ async fn codex_local_access_activate_internal(
         default_settings_started.elapsed().as_millis(),
         flow_started.elapsed().as_millis()
     ));
-    state.project_state_deferred = !launch_after_switch && desktop
-        && crate::commands::codex_instance::profile_switch::prepare_desktop_state_after_switch(
-            target_instance_id.clone(), codex_home.clone(), previous_provider,
-        ).await;
+    state.project_state_deferred = crate::commands::codex_instance::profile_switch::prepare_project_state_after_switch(
+        target_instance_id.clone(), codex_home.clone(), previous_provider, desktop, launch_after_switch,
+    ).await;
     let speed_started = Instant::now();
     if !launch_after_switch && !crate::modules::codex_config_format::client_initializes_config(&codex_home) {
         codex_speed::write_app_speed_for_launch(&codex_home, api_service_speed.clone(), desktop)?;
@@ -900,7 +899,7 @@ async fn codex_local_access_activate_internal(
         // 默认与非默认目标均继续进入 `codex_start_instance_internal`，使用与账号总览、
         // 多开实例一致的 profile 准备和客户端启动事务。
         let prepared = Some(crate::commands::codex_instance::PreparedDesktopSwitch {
-            country_check, selection: None,
+            country_check, selection: None, project_state_prepared: desktop && !state.project_state_deferred,
         });
         let launch_error = match if launch_target.is_default {
             crate::commands::codex_instance::codex_start_default_with_prepared_profile(

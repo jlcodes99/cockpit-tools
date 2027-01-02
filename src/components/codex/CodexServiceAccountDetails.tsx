@@ -1,11 +1,11 @@
 import type { TFunction } from 'i18next';
 import type { CodexLocalAccessAccountHealth } from '../../types/codexLocalAccess';
-import { getCodexQuotaWindows, getCodexSubscriptionPresentationForAccount, isCodexChatgptPlanAccount, type CodexAccount } from '../../types/codex';
-import { getCodexServiceAccountDisplay } from '../../utils/chatgptPlanOverview';
+import { getCodexQuotaWindows, getCodexSkydiveUsage, getCodexSubscriptionPresentationForAccount, isCodexChatgptPlanAccount } from '../../types/codex';
+import { getCodexServiceAccountDisplay, type CodexServiceDisplayAccount } from '../../utils/chatgptPlanOverview';
 import { formatCodexQuotaPoolPercent, formatCodexQuotaPoolWindowLabel } from '../../utils/codexQuotaPool';
 
 /** Display metadata can come from the source account. Actions still target the endpoint. */
-export function getServiceAccountDetails(account: CodexAccount, mask: (value: string) => string, t: TFunction) {
+export function getServiceAccountDetails(account: CodexServiceDisplayAccount, mask: (value: string) => string, t: TFunction) {
   const display = getCodexServiceAccountDisplay(account);
   const proxy = display.egress_proxy;
   const proxyLabel = proxy?.name || proxy?.selectedName || proxy?.sourceName
@@ -16,6 +16,7 @@ export function getServiceAccountDetails(account: CodexAccount, mask: (value: st
     note: display.account_note ? mask(display.account_note) : undefined,
     proxy: proxyLabel ? `${t('codex.proxy.action')} · ${mask(proxyLabel)}` : undefined,
     sourceQuota: isCodexChatgptPlanAccount(account) ? t('chatgptPlan.officialFlow.sourceQuota') : undefined,
+    skydiveUsage: account.service_source_display?.skydiveUsage ?? getCodexSkydiveUsage(account),
     windows: getCodexQuotaWindows(display.quota).map(window => ({
       id: window.id,
       label: formatCodexQuotaPoolWindowLabel(window.label, t('codex.localAccess.quotaPool.weeklyShort')),

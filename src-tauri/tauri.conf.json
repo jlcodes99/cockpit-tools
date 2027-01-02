@@ -118,6 +118,7 @@
       }
     },
     "updater": {
+      "windows": {},
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEMxRkU1RTdBRDdCRUUzM0QKUldROTQ3N1hlbDcrd1ZVQ2E3b1ZoVUdXL3BWQmpjdzNnWllNUW1LNHVwcE9wdGI1Q1UxQmdnQ0oK",
       "endpoints": [
         "https://github.com/jlcodes99/cockpit-tools/releases/latest/download/latest-{{target}}.json",

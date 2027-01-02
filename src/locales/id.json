@@ -3642,6 +3642,7 @@
     "downloading": "Mengunduh...",
     "restarting": "Memulai ulang...",
     "installSuccess": "Pembaruan terpasang! Memulai ulang...",
+    "installPathUnavailable": "Folder instalasi saat ini tidak dapat diverifikasi. Unduh pembaruan dan pilih folder semula saat menginstal.",
     "autoUpdateFailed": "Pembaruan otomatis gagal. Anda dapat mengunduh secara manual.",
     "versionJumpTitle": "🎉 Berhasil Diperbarui!",
     "versionJumpMessage": "Diperbarui dari v{{previous}} ke v{{current}}",
@@ -4248,6 +4249,7 @@
       "timeout": "Autentikasi habis waktu. Silakan klik",
       "timeoutRetry": "Perbarui Link Auth",
       "reauthEmailLabel": "Akun otorisasi ulang",
+      "runInBackground": "Lanjutkan otorisasi di latar belakang",
       "reauthEmailChangeHint": "Jika email masuk Anda telah berubah, gunakan alamat baru di peramban. Cockpit memperbarui alamat tersimpan setelah memastikan pengguna dan ruang kerjanya sama.",
       "browserMode": {
         "title": "Pilih Mode Login Browser",
@@ -5107,6 +5109,7 @@
         "quota_reset": "Setelah reset kuota"
       },
       "quotaSkipped": "Dilewati",
+      "skippedAuth": "Dilewati karena perlu otorisasi ulang",
       "quotaExhausted": "Dilewati karena kuota habis",
       "scheduleQuotaResetHint": "Tugas dipicu berdasarkan waktu reset kuota akun terakhir yang tercatat. Interval penyegaran otomatis Codex tetap sesuai pengaturan.",
       "quotaResetWindowLabel": "Kondisi pemicu jendela reset",
@@ -9686,7 +9689,7 @@
       "run": "Mulai uji",
       "running": "Menguji…",
       "failed": "Uji gagal",
-      "status_available": "Tersedia",
+      "status_available": "Uji berhasil",
       "status_rate_limited": "Dibatasi",
       "status_error": "Permintaan gagal",
       "status_unknown": "Belum dikonfirmasi",

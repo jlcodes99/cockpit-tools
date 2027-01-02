@@ -3594,6 +3594,7 @@
     "downloading": "Descargando...",
     "restarting": "Reiniciando...",
     "installSuccess": "Actualización instalada. Reiniciando...",
+    "installPathUnavailable": "No se pudo verificar la carpeta de instalación. Descarga la actualización y selecciona la carpeta original al instalarla.",
     "autoUpdateFailed": "La actualización automática falló. Puedes descargar manualmente.",
     "versionJumpTitle": "🎉 ¡Actualización completada!",
     "versionJumpMessage": "Actualizado de v{{previous}} a v{{current}}",
@@ -4197,6 +4198,7 @@
       "timeout": "La autenticación expiró. Haga clic",
       "timeoutRetry": "Actualizar enlace de autenticación",
       "reauthEmailLabel": "Cuenta para reautorizar",
+      "runInBackground": "Continuar la autorización en segundo plano",
       "reauthEmailChangeHint": "Si cambió tu correo de inicio de sesión, usa la dirección nueva en el navegador. Cockpit actualizará la dirección guardada tras verificar que se trata del mismo usuario y espacio de trabajo.",
       "browserMode": {
         "title": "Seleccionar modo de inicio de sesión",
@@ -5034,6 +5036,7 @@
         "ultra": "Extremo"
       },
       "quotaSkipped": "Omitida",
+      "skippedAuth": "Se omitió porque se requiere una nueva autorización",
       "quotaExhausted": "Omitida por cuota agotada",
       "scheduleQuotaResetHint": "La tarea se activa según la última hora registrada de restablecimiento de la cuota de la cuenta. El intervalo de actualización automática de Codex se mantiene.",
       "scheduleQuotaResetSummary": "Ejecutar tras restablecimiento de cuota ({{window}})",
@@ -9504,7 +9507,7 @@
       "run": "Iniciar prueba",
       "running": "Probando…",
       "failed": "Prueba fallida",
-      "status_available": "Disponible",
+      "status_available": "Prueba correcta",
       "status_rate_limited": "Limitado",
       "status_error": "Solicitud fallida",
       "status_unknown": "Sin confirmar",

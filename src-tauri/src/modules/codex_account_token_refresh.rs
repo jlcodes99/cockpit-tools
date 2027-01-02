@@ -19,7 +19,11 @@ fn classify_refresh_error(message: &str) -> CodexRefreshErrorKind {
         "unsupported_country_region_territory" => CodexRefreshErrorKind::UnsupportedCountryRegion,
         "refresh_token_reused" => CodexRefreshErrorKind::RefreshTokenReused,
         "refresh_token_expired" => CodexRefreshErrorKind::RefreshTokenExpired,
-        "refresh_token_invalidated" | "token_invalidated" | "token_revoked" => {
+        "refresh_token_invalidated"
+        | "token_invalidated"
+        | "token_revoked"
+        | "account_deactivated"
+        | "deactivated_workspace" => {
             CodexRefreshErrorKind::RefreshTokenInvalidated
         }
         "invalid_grant" | "invalid_refresh_token" | "invalid_client" => {
@@ -87,9 +91,7 @@ fn is_server_revoked_refresh_error(message: &str) -> bool {
         classify_refresh_error(message),
         CodexRefreshErrorKind::RefreshTokenInvalidated
     ) || message.contains("服务端撤销")
-        || message
-            .to_ascii_lowercase()
-            .contains("authentication token has been invalidated")
+        || extract_terminal_auth_error_code(message).is_some()
 }
 
 fn is_refresh_grant_only_failure(reason: &str) -> bool {
@@ -138,15 +140,26 @@ pub(crate) fn api_account_auth_allows_routing(account: &CodexAccount) -> bool {
         regex::Regex::new(concat!(
             r"(?i)api 返回错误\s+(?:401|403)\b|",
             r"(?:api|quota|usage)[^\n]{0,80}\b(?:401|403)\s+(?:unauthorized|forbidden)\b|",
-            r"\b(?:refresh_token_invalidated|token_invalidated|token_revoked|invalid_token)\b"
+            r"\b(?:refresh_token_invalidated|token_invalidated|token_revoked|invalid_token|account_deactivated|deactivated_workspace)\b"
         ))
         .expect("valid API rejection pattern")
     });
     !REJECTION.is_match(reason)
         && !account.quota_error.as_ref().is_some_and(|error| {
-            REJECTION.is_match(&error.message)
-                || error.code.as_deref().is_some_and(|code| REJECTION.is_match(code))
+            !is_non_auth_http_error_message(&error.message.to_ascii_lowercase())
+                && (REJECTION.is_match(&error.message)
+                    || error
+                        .code
+                        .as_deref()
+                        .is_some_and(|code| REJECTION.is_match(code)))
         })
+}
+
+/// 后台定时任务统一阻断判定：仅阻断已确认需要重新授权或明确终态撤销/封禁的账号，
+/// 不将可重试的普通 401/403 或 API Key 账号永久踢出后台保活与定时任务。
+pub(crate) fn is_account_background_auth_blocked(account: &CodexAccount) -> bool {
+    !account.is_api_key_auth()
+        && (account.requires_reauth || account_has_known_access_token_revocation(account))
 }
 
 fn format_refresh_error_for_user(raw: &str) -> String {
@@ -316,16 +329,16 @@ pub(crate) fn account_has_remote_api_auth_rejection(account: &CodexAccount) -> b
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
-    let refresh_failure = lower.contains("刷新 token")
-        || lower.contains("token 刷新")
-        || lower.contains("refresh_token")
-        || lower.contains("refresh token");
+    let refresh_failure = is_refresh_failure_message(&lower);
+    let non_auth_http = is_non_auth_http_error_message(&lower);
     if lower.contains("api 返回错误 401")
         || lower.contains("api 返回错误 403")
-        || lower.contains("token_invalidated")
-        || lower.contains("token_revoked")
-        || lower.contains("invalid_token")
         || lower.contains("your authentication token has been invalidated")
+        || (!non_auth_http
+            && (lower.contains("token_invalidated")
+                || lower.contains("token_revoked")
+                || lower.contains("invalid_token")
+                || extract_terminal_auth_error_code(&lower).is_some()))
     {
         return !refresh_failure
             && !matches!(
@@ -334,10 +347,8 @@ pub(crate) fn account_has_remote_api_auth_rejection(account: &CodexAccount) -> b
             );
     }
     !refresh_failure
-        && matches!(
-            code.as_str(),
-            "token_revoked" | "token_invalidated" | "invalid_token"
-        )
+        && !non_auth_http
+        && (code == "invalid_token" || is_terminal_auth_error_code(&code))
 }
 
 /// 额度查询只依赖 access_token。官方客户端占用 refresh_token 时，属于内部协调状态，
@@ -462,6 +473,17 @@ pub(crate) async fn prepare_account_for_quota_query_with_runtime_snapshot(
     clear_refresh_token_reused_state(&mut account)?;
 
     reject_known_access_token_revocation(&account)?;
+    if account.requires_reauth
+        && account
+            .reauth_reason
+            .as_deref()
+            .is_some_and(is_server_revoked_refresh_error)
+    {
+        return Err(account
+            .reauth_reason
+            .clone()
+            .unwrap_or_else(|| "账号授权已被服务端撤销，请重新授权".to_string()));
+    }
     if account
         .quota_error
         .as_ref()
@@ -1064,4 +1086,237 @@ fn persist_refreshed_account(
         }
         mark_token_chain_updated(current);
     })
+}
+
+#[cfg(test)]
+mod revoked_background_guard_tests {
+    use super::*;
+    use crate::models::codex::CodexQuotaErrorInfo;
+
+    fn make_oauth_account(id: &str, exp: i64) -> CodexAccount {
+        let payload = serde_json::json!({
+            "email": format!("{id}@example.invalid"),
+            "exp": exp,
+            "https://api.openai.com/auth": {
+                "chatgpt_user_id": "u",
+                "account_id": "ws",
+                "organization_id": "org",
+                "chatgpt_plan_type": "plus"
+            }
+        });
+        let token = format!(
+            "header.{}.sig",
+            URL_SAFE_NO_PAD.encode(payload.to_string())
+        );
+        let mut account = CodexAccount::new(
+            id.into(),
+            format!("{id}@example.invalid"),
+            CodexTokens {
+                id_token: token.clone(),
+                access_token: token,
+                refresh_token: Some("rt-fixture".into()),
+            },
+        );
+        account.token_updated_at = Some(0);
+        account
+    }
+
+    fn set_quota_error(account: &mut CodexAccount, code: Option<&str>, message: &str) {
+        account.quota_error = Some(CodexQuotaErrorInfo {
+            code: code.map(str::to_owned),
+            message: message.into(),
+            timestamp: 1,
+        });
+    }
+
+    #[test]
+    fn account_deactivated_and_workspace_deactivated_block_routing_and_background_without_false_positives() {
+        let future_exp = chrono::Utc::now().timestamp() + 3600;
+
+        for (code, message) in [
+            (
+                Some("account_deactivated"),
+                "API 返回错误 403 Forbidden [error_code:account_deactivated]",
+            ),
+            (
+                None,
+                "API 返回错误 403 Forbidden [body:{\"error\":{\"code\":\"account_deactivated\"}}]",
+            ),
+            (
+                Some("deactivated_workspace"),
+                "API 返回错误 401 Unauthorized [error_code:deactivated_workspace]",
+            ),
+            (
+                None,
+                "Usage request rejected: deactivated_workspace",
+            ),
+            (
+                Some("token_revoked"),
+                "API 返回错误 401 Unauthorized [error_code:token_revoked]",
+            ),
+        ] {
+            let mut account = make_oauth_account("revoked", future_exp);
+            set_quota_error(&mut account, code, message);
+            assert!(account_has_remote_api_auth_rejection(&account), "{message}");
+            assert!(account_has_known_access_token_revocation(&account), "{message}");
+            assert!(!api_account_auth_allows_routing(&account), "{message}");
+            assert!(is_account_background_auth_blocked(&account), "{message}");
+        }
+
+        // Refresh-only account_deactivated/deactivated_workspace reauth_reason must also block routing.
+        for reason in [
+            "Token 刷新失败: error_code=account_deactivated",
+            "Token 刷新失败: error_code=deactivated_workspace",
+            "invalid_grant: account_deactivated",
+        ] {
+            let mut account = make_oauth_account("reauth-revoked", future_exp);
+            account.requires_reauth = true;
+            account.reauth_reason = Some(reason.into());
+            assert!(is_server_revoked_refresh_error(reason), "{reason}");
+            assert!(!api_account_auth_allows_routing(&account), "{reason}");
+            assert!(is_account_background_auth_blocked(&account), "{reason}");
+        }
+
+        // Ordinary 400 / 429 / 500 errors must never trigger terminal auth rejection.
+        for (code, message) in [
+            (Some("invalid_request_error"), "API 返回错误 400 Bad Request"),
+            (
+                Some("invalid_request_error"),
+                "API 返回错误 400 Bad Request [body:account_deactivated]",
+            ),
+            (
+                Some("rate_limit_exceeded"),
+                "API 返回错误 429 Too Many Requests [body:deactivated_workspace]",
+            ),
+            (
+                Some("server_error"),
+                "API 返回错误 500 Internal Server Error",
+            ),
+        ] {
+            let mut account = make_oauth_account("transient", future_exp);
+            set_quota_error(&mut account, code, message);
+            assert!(!account_has_remote_api_auth_rejection(&account), "{message}");
+            assert!(!account_has_known_access_token_revocation(&account), "{message}");
+            assert!(api_account_auth_allows_routing(&account), "{message}");
+            assert!(!is_account_background_auth_blocked(&account), "{message}");
+        }
+
+        // Preserve existing grayscale behavior: RT expired with valid AT and no remote rejection
+        // keeps routing allowed, while background tasks skip it.
+        let mut grant_only = make_oauth_account("grant-only", future_exp);
+        grant_only.requires_reauth = true;
+        grant_only.reauth_reason = Some("Token 刷新失败: error_code=refresh_token_expired".into());
+        assert!(api_account_auth_allows_routing(&grant_only));
+        assert!(is_account_background_auth_blocked(&grant_only));
+
+        // Non-auth HTTP 400/429/500 bodies mentioning account_deactivated or token_revoked must not
+        // close grant-only routing or trigger remote API auth rejection.
+        for (code, message) in [
+            (
+                Some("invalid_request_error"),
+                "API 返回错误 400 Bad Request [body:account_deactivated]",
+            ),
+            (
+                Some("rate_limit_exceeded"),
+                "API 返回错误 429 Too Many Requests [body:token_revoked]",
+            ),
+            (
+                Some("server_error"),
+                "API 返回错误 500 Internal Server Error [body:account_deactivated]",
+            ),
+        ] {
+            set_quota_error(&mut grant_only, code, message);
+            assert!(
+                !account_has_remote_api_auth_rejection(&grant_only),
+                "{message}"
+            );
+            assert!(api_account_auth_allows_routing(&grant_only), "{message}");
+        }
+
+        // If a grant-only account also gets a recorded account_deactivated error, routing closes.
+        set_quota_error(
+            &mut grant_only,
+            Some("account_deactivated"),
+            "account_deactivated",
+        );
+        assert!(!api_account_auth_allows_routing(&grant_only));
+        assert!(is_account_background_auth_blocked(&grant_only));
+
+        // Retryable 401/403 errors and API Key accounts must NOT be permanently blocked from background tasks.
+        for (code, message) in [
+            (
+                Some("token_expired"),
+                "API 返回错误 401 Unauthorized [error_code:token_expired]",
+            ),
+            (
+                Some("invalid_token"),
+                "API 返回错误 401 Unauthorized [error_code:invalid_token]",
+            ),
+            (None, "API 返回错误 401 Unauthorized"),
+            (None, "API 返回错误 403 Forbidden [cf-ray:abc123]"),
+        ] {
+            let mut retryable = make_oauth_account("retryable", future_exp);
+            set_quota_error(&mut retryable, code, message);
+            assert!(
+                !is_account_background_auth_blocked(&retryable),
+                "retryable error must not block background tasks: {message}"
+            );
+            // Renewing the token chain must clear stale non-terminal 401/403 quota errors too.
+            mark_token_chain_updated(&mut retryable);
+            assert!(
+                retryable.quota_error.is_none(),
+                "mark_token_chain_updated must clear stale auth quota_error: {message}"
+            );
+        }
+
+        let mut api_key = make_oauth_account("api-key", future_exp);
+        api_key.auth_mode = CodexAuthMode::Apikey;
+        set_quota_error(&mut api_key, None, "API 返回错误 401 Unauthorized");
+        assert!(!is_account_background_auth_blocked(&api_key));
+    }
+
+    #[tokio::test]
+    async fn prepare_quota_query_blocks_terminal_auth_even_before_exp() {
+        let Some(_) = crate::modules::account_storage_tests::isolated_data(concat!(
+            module_path!(),
+            "::prepare_quota_query_blocks_terminal_auth_even_before_exp"
+        )) else {
+            return;
+        };
+        let future_exp = chrono::Utc::now().timestamp() + 3600;
+        let runtime = CodexQuotaRuntimeSnapshot::empty();
+
+        let mut deactivated = make_oauth_account("deactivated", future_exp);
+        set_quota_error(
+            &mut deactivated,
+            Some("account_deactivated"),
+            "API 返回错误 403 Forbidden [error_code:account_deactivated]",
+        );
+        save_account(&deactivated).unwrap();
+        let err = prepare_account_for_quota_query_with_runtime_snapshot(&deactivated.id, &runtime)
+            .await
+            .expect_err("account_deactivated must be intercepted locally before exp");
+        assert!(err.contains("account_deactivated"), "{err}");
+
+        let mut reauth_revoked = make_oauth_account("reauth-revoked", future_exp);
+        reauth_revoked.requires_reauth = true;
+        reauth_revoked.reauth_reason = Some("Token 刷新失败: error_code=deactivated_workspace".into());
+        save_account(&reauth_revoked).unwrap();
+        let err =
+            prepare_account_for_quota_query_with_runtime_snapshot(&reauth_revoked.id, &runtime)
+                .await
+                .expect_err("server-revoked reauth_reason must be intercepted locally before exp");
+        assert!(err.contains("deactivated_workspace"), "{err}");
+
+        // Grant-only reauth with unexpired AT remains usable for manual quota checks.
+        let mut grant_only = make_oauth_account("grant-only", future_exp);
+        grant_only.requires_reauth = true;
+        grant_only.reauth_reason = Some("Token 刷新失败: error_code=invalid_grant".into());
+        save_account(&grant_only).unwrap();
+        let prepared =
+            prepare_account_for_quota_query_with_runtime_snapshot(&grant_only.id, &runtime)
+                .await
+                .expect("grant-only unexpired AT should stay usable for manual check");
+        assert_eq!(prepared.id, grant_only.id);
+    }
 }

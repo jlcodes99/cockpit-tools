@@ -65,7 +65,7 @@ async fn launch_warns_without_overwriting_pending_project_recovery() {
         fs::create_dir_all(&home).unwrap();
         let journal = home.join(".cockpit-local-project-recovery.json");
         fs::write(&journal, &marker).unwrap();
-        let warning = repair_session_visibility_for_selected_instance(id, name, &home, &mode).await;
+        let warning = repair_session_visibility_for_selected_instance(id, name, &home, &mode, false).await;
         let expected = modules::i18n::translate(
             &modules::config::get_user_config().language,
             "codex.sessionManager.repairModal.projectsPending",
@@ -95,9 +95,22 @@ async fn launch_preparation_failure_warns_only_on_the_affected_attempt() {
     fs::write(&auth, b"{").unwrap();
     let prepare = || {
         repair_session_visibility_for_selected_instance(
-            DEFAULT_INSTANCE_ID, "default", &home, &InstanceLaunchMode::App,
+            DEFAULT_INSTANCE_ID, "default", &home, &InstanceLaunchMode::App, false,
         )
     };
+    // Switching must check the committed profile before either return or launch.
+    // With session repair off, the launch handoff must not read those files twice.
+    for launch in [false, true] {
+        for desktop in [false, true] {
+            let deferred = profile_switch::prepare_project_state_after_switch(
+                DEFAULT_INSTANCE_ID.to_owned(), home.clone(), None, desktop, launch,
+            ).await;
+            assert_eq!(deferred, desktop, "launch={launch}, desktop={desktop}");
+        }
+    }
+    assert!(repair_session_visibility_for_selected_instance(
+        DEFAULT_INSTANCE_ID, "default", &home, &InstanceLaunchMode::App, true,
+    ).await.is_none());
     assert!(prepare().await.is_some());
     assert_eq!(fs::read(&auth).unwrap(), b"{");
     fs::write(auth, b"{}").unwrap();

@@ -3642,6 +3642,7 @@
     "downloading": "جارٍ التنزيل...",
     "restarting": "جارٍ إعادة التشغيل...",
     "installSuccess": "تم تثبيت التحديث! جارٍ إعادة التشغيل...",
+    "installPathUnavailable": "تعذّر التحقق من مجلد التثبيت الحالي. نزّل التحديث يدويًا واختر المجلد الأصلي عند التثبيت.",
     "autoUpdateFailed": "فشل التحديث التلقائي. يمكنك التنزيل يدويًا.",
     "versionJumpTitle": "🎉 تم التحديث بنجاح!",
     "versionJumpMessage": "تم التحديث من v{{previous}} إلى v{{current}}",
@@ -4245,6 +4246,7 @@
       "timeout": "انتهت مهلة المصادقة. انقر للمحاولة",
       "timeoutRetry": "تحديث رابط المصادقة",
       "reauthEmailLabel": "حساب إعادة التفويض",
+      "runInBackground": "متابعة التفويض في الخلفية",
       "reauthEmailChangeHint": "إذا تغيّر بريد تسجيل الدخول، استخدم العنوان الجديد في المتصفح. يُحدّث Cockpit العنوان المحفوظ بعد التحقق من المستخدم ومساحة العمل نفسيهما.",
       "browserMode": {
         "title": "اختر وضع تسجيل الدخول بالمتصفح",
@@ -5082,6 +5084,7 @@
         "ultra": "فائق"
       },
       "quotaSkipped": "تم التخطي",
+      "skippedAuth": "تم التخطي لضرورة إعادة التفويض",
       "quotaExhausted": "تم التخطي لاستنفاد الحصة",
       "scheduleQuotaResetHint": "تعمل المهمة وفق آخر موعد مسجل لإعادة تعيين حصة الحساب. يبقى فاصل التحديث التلقائي لـ Codex كما هو.",
       "scheduleQuotaResetSummary": "التشغيل بعد إعادة تعيين الحصة ({{window}})",
@@ -9552,7 +9555,7 @@
       "run": "بدء الاختبار",
       "running": "جارٍ الاختبار…",
       "failed": "فشل الاختبار",
-      "status_available": "متاح",
+      "status_available": "نجح الفحص",
       "status_rate_limited": "مقيّد",
       "status_error": "فشل الطلب",
       "status_unknown": "غير مؤكد",

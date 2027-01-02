@@ -3594,6 +3594,7 @@
     "downloading": "İndiriliyor...",
     "restarting": "Yeniden başlatılıyor...",
     "installSuccess": "Güncelleme yüklendi! Yeniden başlatılıyor...",
+    "installPathUnavailable": "Geçerli kurulum klasörü doğrulanamadı. Güncellemeyi indirin ve kurulum sırasında ilk kurulum klasörünü seçin.",
     "autoUpdateFailed": "Otomatik güncelleme başarısız oldu. Elle indirebilirsiniz.",
     "versionJumpTitle": "🎉 Güncelleme başarıyla tamamlandı!",
     "versionJumpMessage": "v{{previous}} sürümünden v{{current}} sürümüne güncellendi",
@@ -4197,6 +4198,7 @@
       "timeout": "Kimlik doğrulama zaman aşımına uğradı. Lütfen tıklayın",
       "timeoutRetry": "Kimlik Doğrulama Bağlantısını Yenile",
       "reauthEmailLabel": "Yeniden yetkilendirilecek hesap",
+      "runInBackground": "Yetkilendirmeye arka planda devam et",
       "reauthEmailChangeHint": "Giriş e-postanız değiştiyse tarayıcıda yeni adresi kullanın. Cockpit, kullanıcının ve çalışma alanının aynı olduğunu doğruladıktan sonra kayıtlı adresi günceller.",
       "browserMode": {
         "title": "Tarayıcı Giriş Modunu Seçin",
@@ -5034,6 +5036,7 @@
         "ultra": "En üst"
       },
       "quotaSkipped": "Atlandı",
+      "skippedAuth": "Yeniden yetkilendirme gerektiği için atlandı",
       "quotaExhausted": "Kota tükendiği için atlandı",
       "scheduleQuotaResetHint": "Görev, hesabın en son kaydedilen kota sıfırlama zamanına göre tetiklenir. Codex otomatik yenileme aralığı mevcut ayarda kalır.",
       "scheduleQuotaResetSummary": "Kota sıfırlamasından sonra çalıştır ({{window}})",
@@ -9504,7 +9507,7 @@
       "run": "Testi başlat",
       "running": "Test ediliyor…",
       "failed": "Test başarısız",
-      "status_available": "Kullanılabilir",
+      "status_available": "Test başarılı",
       "status_rate_limited": "Sınırlı",
       "status_error": "İstek başarısız",
       "status_unknown": "Doğrulanmadı",

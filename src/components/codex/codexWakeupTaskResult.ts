@@ -19,6 +19,8 @@ function formatFailureReason(message: string, t: TFunction): string {
       return t('codex.wakeup.confirmationUnavailable');
     case 'CODEX_WAKEUP_RUN_INTERRUPTED':
       return t('codex.wakeup.taskRunInterrupted');
+    case 'CODEX_STALE_ACCOUNT':
+      return t('instances.quota.accountMissing');
     case 'CODEX_WAKEUP_POOL_EMPTY':
       return t('codex.wakeup.taskAccountsApiPoolEmpty');
     default:
@@ -30,6 +32,7 @@ export function getCodexWakeupTaskResult(
   task: CodexWakeupTask,
   t: TFunction,
 ): { summary: string; accountError?: string } {
+  if (task.last_status === 'skipped_auth_required') return { summary: t('codex.wakeup.skippedAuth') };
   if (task.last_status === 'skipped_quota') return { summary: t('codex.wakeup.quotaExhausted') };
   const message = task.last_message?.trim();
   const reason = message ? formatFailureReason(message, t) : undefined;

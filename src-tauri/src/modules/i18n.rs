@@ -116,6 +116,13 @@ fn lookup_key<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     current.as_str()
 }
 
+pub(crate) fn resolve_locale(locale: &str) -> &'static str {
+    locale_candidates(locale)
+        .into_iter()
+        .find_map(|candidate| LOCALES.get_key_value(candidate.as_str()))
+        .map_or("en", |(&locale, _)| locale)
+}
+
 pub fn translate(locale: &str, key: &str, replacements: &[(&str, &str)]) -> String {
     let template = locale_candidates(locale)
         .into_iter()

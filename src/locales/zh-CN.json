@@ -3848,6 +3848,7 @@
     "downloading": "下载中...",
     "restarting": "重启中...",
     "installSuccess": "更新已安装！正在重启...",
+    "installPathUnavailable": "无法确认当前安装目录。请手动下载更新，并在安装时选择原目录。",
     "autoUpdateFailed": "自动更新失败，您可以手动下载安装。",
     "versionJumpTitle": "🎉 更新成功！",
     "versionJumpMessage": "已从 v{{previous}} 更新到 v{{current}}",
@@ -4522,6 +4523,7 @@
       "timeout": "授权超时，请点击",
       "timeoutRetry": "刷新授权链接",
       "reauthEmailLabel": "重新授权账号",
+      "runInBackground": "在后台继续授权",
       "reauthEmailChangeHint": "如果已更换登录邮箱，请在浏览器使用新邮箱登录。确认是同一用户和工作区后，Cockpit 会更新这条记录的邮箱。",
       "browserMode": {
         "title": "选择浏览器登录模式",
@@ -5897,6 +5899,7 @@
         "quota_reset": "配额重置后"
       },
       "quotaSkipped": "已跳过",
+      "skippedAuth": "账号需要重新授权，已跳过",
       "quotaExhausted": "额度已用尽，已跳过",
       "scheduleQuotaResetHint": "任务按账号最近记录的配额重置时间触发。Codex 自动刷新间隔保持原设置。",
       "quotaResetWindowLabel": "重置窗口触发条件",
@@ -10198,7 +10201,7 @@
       "run": "开始探测",
       "running": "探测中…",
       "failed": "探测失败",
-      "status_available": "可用",
+      "status_available": "探测成功",
       "status_rate_limited": "受限",
       "status_error": "请求失败",
       "status_unknown": "尚未确认",

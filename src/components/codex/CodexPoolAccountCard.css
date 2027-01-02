@@ -170,6 +170,25 @@
   gap: 4px 12px;
 }
 
+.codex-pool-card-details .codex-quota-mini {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+}
+
+.codex-pool-card-details :is(.codex-quota-mini-head, .codex-quota-mini-meter) {
+  grid-column: 1 / -1;
+}
+
+.codex-pool-card-details :is(.codex-quota-mini-label, .codex-quota-mini-pct, .codex-quota-mini-reset) {
+  font-size: inherit;
+}
+
+.codex-pool-card-details .codex-quota-mini-reset {
+  color: var(--ws-quiet, var(--text-secondary));
+  line-height: inherit;
+}
+
 .codex-pool-card-settings :is(.codex-prediction-choice, .codex-pool-member-speed) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 54%);

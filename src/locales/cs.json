@@ -3594,6 +3594,7 @@
     "downloading": "Stahování...",
     "restarting": "Restartování...",
     "installSuccess": "Aktualizace nainstalována! Restartuji...",
+    "installPathUnavailable": "Aktuální instalační složku se nepodařilo ověřit. Stáhněte aktualizaci a při instalaci zvolte původní složku.",
     "autoUpdateFailed": "Automatická aktualizace selhala. Můžete stáhnout ručně.",
     "versionJumpTitle": "🎉 Úspěšně aktualizováno!",
     "versionJumpMessage": "Aktualizováno z v{{previous}} na v{{current}}",
@@ -4197,6 +4198,7 @@
       "timeout": "Autentizace vypršela. Klikněte prosím",
       "timeoutRetry": "Aktualizovat odkaz pro ověření",
       "reauthEmailLabel": "Účet pro nové ověření",
+      "runInBackground": "Pokračovat v autorizaci na pozadí",
       "reauthEmailChangeHint": "Pokud se přihlašovací e-mail změnil, použijte v prohlížeči novou adresu. Cockpit aktualizuje uloženou adresu po ověření stejného uživatele a pracovního prostoru.",
       "browserMode": {
         "title": "Vyberte režim přihlášení v prohlížeči",
@@ -5034,6 +5036,7 @@
         "ultra": "Extrémní"
       },
       "quotaSkipped": "Přeskočeno",
+      "skippedAuth": "Přeskočeno, je nutné nové ověření",
       "quotaExhausted": "Přeskočeno kvůli vyčerpanému limitu",
       "scheduleQuotaResetHint": "Úloha se spustí podle posledního zaznamenaného času resetu kvóty účtu. Interval automatického obnovení Codexu zůstane stejný.",
       "scheduleQuotaResetSummary": "Spustit po resetu kvóty ({{window}})",
@@ -9504,7 +9507,7 @@
       "run": "Spustit test",
       "running": "Testování…",
       "failed": "Test selhal",
-      "status_available": "Dostupný",
+      "status_available": "Test úspěšný",
       "status_rate_limited": "Omezený",
       "status_error": "Požadavek selhal",
       "status_unknown": "Nepotvrzeno",

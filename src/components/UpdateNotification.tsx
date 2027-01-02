@@ -34,7 +34,7 @@ interface UpdateNotificationProps {
   updateInfo?: UpdateInfo | null;
   checking?: boolean;
   onClose: () => void;
-  onRestartUpdate?: () => Promise<void>;
+  onRestartUpdate?: () => Promise<void | false>;
   actionState?: UpdateActionState;
   actionVersion?: string | null;
   actionProgress?: number;
@@ -87,7 +87,8 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({
     setIsRestarting(true);
     try {
       if (onRestartUpdate) {
-        await onRestartUpdate();
+        // A declined pre-install check leaves this dialog open for manual download.
+        if (await onRestartUpdate() === false) setIsRestarting(false);
       } else {
         await invoke('relaunch_after_update');
       }
