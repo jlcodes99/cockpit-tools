@@ -7779,6 +7779,15 @@
       "cloudflareGatewayError": "Error de la puerta de enlace de Cloudflare (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Modelo informado",
       "responseModelDiffers": "El modelo informado difiere del enviado.",
+      "topPDrift": {
+        "title": "Advertencia de desviación de top_p",
+        "badge": "Desviación top_p {{value}}",
+        "detail": "El cliente omitió top_p, pero el upstream devolvió {{value}}. Posible desviación de parámetros; considere ejecutar una verificación de huella Pelican (solo advertencia; la cuenta no fue desactivada).",
+        "observed": "top_p observado",
+        "clientSent": "El cliente envió top_p",
+        "attemptHint": "Se observó {{value}} sin top_p del cliente; considere verificar con Pelican (solo advertencia, no desactivada).",
+        "accountTooltip": "La última solicitud sin top_p del cliente observó top_p = {{value}} en el upstream. Considere ejecutar una verificación Pelican (solo advertencia; la cuenta no fue desactivada)."
+      },
       "requestSizeTitle": "Tamaño de solicitud",
       "requestSizeHint": "Tamaño del JSON del cliente descomprimido; campos en bytes JSON compactos. Solo se registran tamaños.",
       "requestBytes": "Solicitud",

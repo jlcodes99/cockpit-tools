@@ -7779,6 +7779,15 @@
       "cloudflareGatewayError": "Erreur de passerelle Cloudflare (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Modèle indiqué",
       "responseModelDiffers": "Le modèle indiqué diffère du modèle envoyé.",
+      "topPDrift": {
+        "title": "Avertissement de dérive top_p",
+        "badge": "Dérive top_p {{value}}",
+        "detail": "Le client n'a pas envoyé top_p, mais l'amont a renvoyé {{value}}. Dérive de paramètre possible : lancez une vérification d'empreinte Pelican (avertissement uniquement ; le compte n'a pas été désactivé).",
+        "observed": "top_p observé",
+        "clientSent": "top_p envoyé par le client",
+        "attemptHint": "{{value}} observé sans top_p client ; vérification Pelican recommandée (avertissement uniquement, non désactivé).",
+        "accountTooltip": "La dernière requête sans top_p client a observé top_p = {{value}} en amont. Pensez à relancer une vérification Pelican (avertissement uniquement ; compte non désactivé)."
+      },
       "requestSizeTitle": "Taille de requête",
       "requestSizeHint": "Taille du JSON client décompressé ; champs en octets JSON compacts. Seules les tailles sont enregistrées.",
       "requestBytes": "Requête",

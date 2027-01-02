@@ -7779,6 +7779,15 @@
       "cloudflareGatewayError": "Errore del gateway Cloudflare (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Modello dichiarato",
       "responseModelDiffers": "Il modello dichiarato è diverso da quello inviato.",
+      "topPDrift": {
+        "title": "Avviso di deriva top_p",
+        "badge": "Deriva top_p {{value}}",
+        "detail": "Il client ha omesso top_p, ma l'upstream ha restituito {{value}}. Possibile deriva dei parametri: esegui un ricontrollo impronta Pelican (solo avviso; l'account non è stato disattivato).",
+        "observed": "top_p osservato",
+        "clientSent": "top_p inviato dal client",
+        "attemptHint": "Osservato {{value}} senza top_p dal client; consigliato ricontrollo Pelican (solo avviso, non disattivato).",
+        "accountTooltip": "L'ultima richiesta senza top_p dal client ha osservato top_p = {{value}} dall'upstream. Esegui un ricontrollo Pelican (solo avviso; account non disattivato)."
+      },
       "requestSizeTitle": "Dimensione richiesta",
       "requestSizeHint": "Dimensione del JSON client decompresso; campi in byte JSON compatti. Vengono registrate solo le dimensioni.",
       "requestBytes": "Richiesta",

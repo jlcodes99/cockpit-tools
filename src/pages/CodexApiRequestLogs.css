@@ -368,3 +368,20 @@
 .codex-request-log-threshold input[aria-invalid="true"] {
   border-color: var(--danger);
 }
+
+.codex-request-log-top-p-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--warning, #d97706) 40%, var(--border));
+  background: color-mix(in srgb, var(--warning, #d97706) 12%, transparent);
+  color: var(--warning, #b45309);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.codex-request-log-top-p-warning svg {
+  flex-shrink: 0;
+}

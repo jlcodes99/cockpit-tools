@@ -564,6 +564,33 @@ fn service_tier_adaptation_from_attempts_json(raw: &str) -> Option<crate::models
     crate::modules::codex_request_summary::service_tier_adaptation(raw)
 }
 
+fn top_p_observation_from_attempts_json(raw: &str) -> Option<(bool, Option<f64>, bool)> {
+    if raw.is_empty() || raw.len() > 65536 {
+        return None;
+    }
+    let attempts: Vec<CodexLocalAccessRequestAttempt> = serde_json::from_str(raw).ok()?;
+    let routed: Vec<_> = attempts
+        .into_iter()
+        .take(REQUEST_DIAGNOSTICS_MAX_ATTEMPTS)
+        .filter(|attempt| attempt.transport != "preflight")
+        .collect();
+    let chosen = routed
+        .iter()
+        .rev()
+        .find(|attempt| attempt.observed_top_p.is_some_and(|value| value.is_finite()))
+        .or_else(|| routed.last())?;
+    let observed = chosen.observed_top_p.filter(|value| value.is_finite());
+    let drift = crate::modules::codex_native_api::diagnostics::compute_top_p_drift_warning(
+        chosen.client_sent_top_p,
+        observed,
+    );
+    (chosen.client_sent_top_p || observed.is_some()).then_some((
+        chosen.client_sent_top_p,
+        observed,
+        drift,
+    ))
+}
+
 fn official_stats_account_id(local_account_id: &str) -> Option<String> {
     let local_account_id = local_account_id.trim();
     if local_account_id.is_empty() {
@@ -1741,6 +1768,7 @@ fn usage_event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CodexLocalA
     let authorization_route = row.get::<_, String>("authorization_route").ok()
         .filter(|route| matches!(route.as_str(), "official" | "local_gateway"));
     let attempts = row.get::<_, Option<String>>("authorization_attempts_json").ok().flatten();
+    let top_p_observation = attempts.as_deref().and_then(top_p_observation_from_attempts_json);
     let mut event = CodexLocalAccessUsageEvent {
         local_rejection: false,
         rejection_diagnostics: None,
@@ -1778,6 +1806,9 @@ fn usage_event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CodexLocalA
         ),
         reasoning_effort: normalize_recorded_reasoning_effort(reasoning_effort.as_str())
             .map(str::to_string),
+        client_sent_top_p: top_p_observation.map_or(false, |(sent, _, _)| sent),
+        observed_top_p: top_p_observation.and_then(|(_, observed, _)| observed),
+        top_p_drift_warning: top_p_observation.map_or(false, |(_, _, drift)| drift),
         success: success != 0,
         http_status: http_status.and_then(|value| u16::try_from(value).ok()),
         error_category: row.get("error_category")?,
@@ -2656,6 +2687,9 @@ fn append_usage_event_with_meta(
         reasoning_effort: reasoning_effort
             .and_then(normalize_recorded_reasoning_effort)
             .map(str::to_string),
+        client_sent_top_p: false,
+        observed_top_p: None,
+        top_p_drift_warning: false,
         success,
         http_status,
         error_category: error_category.unwrap_or_default().trim().to_string(),

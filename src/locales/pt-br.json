@@ -7779,6 +7779,15 @@
       "cloudflareGatewayError": "Erro no gateway da Cloudflare (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Modelo informado",
       "responseModelDiffers": "O modelo informado difere do modelo enviado.",
+      "topPDrift": {
+        "title": "Aviso de desvio de top_p",
+        "badge": "Desvio top_p {{value}}",
+        "detail": "O cliente omitiu top_p, mas o upstream retornou {{value}}. Possível desvio de parâmetro — considere executar uma reverificação de impressão digital Pelican (apenas aviso; a conta não foi desativada).",
+        "observed": "top_p observado",
+        "clientSent": "Cliente enviou top_p",
+        "attemptHint": "Observado {{value}} sem top_p do cliente; considere reverificar com Pelican (apenas aviso, não desativada).",
+        "accountTooltip": "A última solicitação sem top_p do cliente observou top_p = {{value}} no upstream. Considere executar uma reverificação Pelican (apenas aviso; a conta não foi desativada)."
+      },
       "requestSizeTitle": "Tamanho da requisição",
       "requestSizeHint": "Tamanho do JSON do cliente descompactado; campos em bytes JSON compactos. Apenas tamanhos são registrados.",
       "requestBytes": "Requisição",

@@ -583,6 +583,9 @@ fn build_account_health_snapshot(runtime: &GatewayRuntime) -> Vec<CodexLocalAcce
                     .and_then(|item| item.sidecar_scheduler_next_retry_at)
                     .filter(|value| *value > now),
                 cooldowns,
+                last_observed_top_p: health.and_then(|item| item.last_observed_top_p),
+                last_observed_top_p_at: health.and_then(|item| item.last_observed_top_p_at),
+                top_p_drift_warning: health.map_or(false, |item| item.top_p_drift_warning),
             }
         })
         .collect();

@@ -1361,6 +1361,27 @@ async fn mark_account_failure(
     }
 }
 
+/// Passive in-memory observation only: records the latest observed upstream `top_p`
+/// when the client omitted `top_p`. Never alters availability, failures, or cooldowns.
+async fn record_account_observed_top_p(
+    account_id: &str,
+    observed_top_p: f64,
+    drift_warning: bool,
+) {
+    let account_id = account_id.trim();
+    if account_id.is_empty() || !observed_top_p.is_finite() {
+        return;
+    }
+    let mut runtime = gateway_runtime().lock().await;
+    let health = runtime
+        .account_health
+        .entry(account_id.to_string())
+        .or_default();
+    health.last_observed_top_p = Some(observed_top_p);
+    health.last_observed_top_p_at = Some(now_ms());
+    health.top_p_drift_warning = drift_warning;
+}
+
 async fn get_model_cooldown_wait(account_id: &str, model_key: &str) -> Option<Duration> {
     let cooldown_key = build_cooldown_key(account_id, model_key)?;
     let mut runtime = gateway_runtime().lock().await;

@@ -7779,6 +7779,15 @@
       "cloudflareGatewayError": "Cloudflare-Gatewayfehler (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Gemeldetes Modell",
       "responseModelDiffers": "Das gemeldete Modell weicht vom gesendeten Modell ab.",
+      "topPDrift": {
+        "title": "top_p-Abweichungswarnung",
+        "badge": "top_p-Abweichung {{value}}",
+        "detail": "Der Client hat kein top_p gesendet, aber der Upstream meldete {{value}}. Mögliche Parameterabweichung – bitte eine Pelican-Fingerabdruck-Nachprüfung ausführen (nur Warnung; Konto wurde nicht deaktiviert).",
+        "observed": "Beobachtetes top_p",
+        "clientSent": "Client hat top_p gesendet",
+        "attemptHint": "{{value}} ohne Client-top_p beobachtet; Pelican-Nachprüfung empfohlen (nur Warnung, nicht deaktiviert).",
+        "accountTooltip": "Bei der letzten Anfrage ohne Client-top_p wurde Upstream top_p = {{value}} beobachtet. Bitte Pelican-Nachprüfung ausführen (nur Warnung; Konto bleibt aktiv)."
+      },
       "requestSizeTitle": "Anfragegröße",
       "requestSizeHint": "Größe des dekomprimierten Client-JSON; Felder in kompakten JSON-Bytes. Nur Größen werden erfasst.",
       "requestBytes": "Anfrage",

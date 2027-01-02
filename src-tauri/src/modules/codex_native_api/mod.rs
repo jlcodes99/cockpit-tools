@@ -70,6 +70,8 @@ mod images;
 pub(crate) mod large_upload;
 #[cfg(test)]
 mod large_upload_http_tests;
+#[cfg(test)]
+mod top_p_observation_tests;
 mod lifecycle;
 mod delivery;
 mod mapping;

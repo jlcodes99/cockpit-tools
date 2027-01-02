@@ -5,10 +5,10 @@ import { buildCodexAccountPresentation } from '../../presentation/platformAccoun
 import { CodexApiServiceAccountLabel } from './CodexApiServiceFields';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Activity, CheckCircle2, ChevronDown, CircleAlert, Clock3, Copy, FileJson, Gauge, Info, Link2Off, RefreshCw, Route, X, XCircle } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, ChevronDown, CircleAlert, Clock3, Copy, FileJson, Gauge, Info, Link2Off, RefreshCw, Route, X, XCircle } from 'lucide-react';
 import type { CodexLocalAccessRequestDetail, CodexLocalAccessUsageEvent, CodexRequestReasoning, CodexResponsesHistoryRejection } from '../../types/codexLocalAccess';
 import { clearCodexLocalAccessRequestAffinity, getCodexLocalAccessRequestDetail } from '../../services/codexLocalAccessService';
-import { accountQueueTimeout, formatRequestDiagnosticError, formatRequestPayloadBody, hasRequestFirstResponse, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestDiagnosticErrorSource, requestDiagnosticPhaseKey, requestedServiceTierLabelKey } from '../../utils/codexRequestDiagnostics';
+import { accountQueueTimeout, formatObservedTopP, formatRequestDiagnosticError, formatRequestPayloadBody, hasRequestFirstResponse, hasTopPDriftWarning, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestDiagnosticErrorSource, requestDiagnosticPhaseKey, requestedServiceTierLabelKey, resolveRequestTopPDrift } from '../../utils/codexRequestDiagnostics';
 import { useEscCloseTopmost } from '../../hooks/useEscClose';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { useModalScrollLock } from '../../hooks/useModalScrollLock';
@@ -182,6 +182,7 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
     && event.responseServiceTier?.trim().toLowerCase() === 'default';
   const hasRecordedRates = event.modelPricingVersion > 0 && (event.cachedInputUsdPerMillion != null
     || event.inputUsdPerMillion > 0 || event.outputUsdPerMillion > 0);
+  const topPDrift = resolveRequestTopPDrift(event, detail);
   const pricingTier = hasRecordedRates
     ? tierLabel(event.serviceTier && event.serviceTier !== 'auto' ? event.serviceTier : 'standard') : '—';
   const priceFormat = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 10 });
@@ -230,6 +231,16 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
             </button>}
           </div>}
           <CodexRequestTimeoutHint event={event} requestBytes={recordedRequestBytes} onOpenSettings={onOpenTimeoutSettings} />
+          {topPDrift && (
+            <div className="codex-request-top-p-warning" role="status">
+              <div className="codex-request-top-p-warning-header">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <strong>{t('codex.requestDiagnostics.topPDrift.title')}</strong>
+                <code>top_p = {topPDrift.formatted}</code>
+              </div>
+              <p>{t('codex.requestDiagnostics.topPDrift.detail', { value: topPDrift.formatted })}</p>
+            </div>
+          )}
         </div>
         <div className="codex-request-detail-id">
           <span>{t('common.requestId')}</span><code>{event.requestId}</code>
@@ -367,6 +378,21 @@ export function CodexRequestDetailModal({ event, accounts, accountDisplayNames =
                       <CircleAlert size={13} aria-hidden="true" /> {t('codex.requestDiagnostics.responseModelDiffers')}
                     </p>}
                   </>}
+                  {(() => {
+                    const observedTopPText = formatObservedTopP(attempt.observedTopP);
+                    if (!observedTopPText) return null;
+                    const drift = hasTopPDriftWarning(attempt);
+                    return <>
+                      <p className="codex-request-attempt-meta">
+                        <span>{t('codex.requestDiagnostics.topPDrift.observed')} <code>{observedTopPText}</code></span>
+                        {attempt.clientSentTopP && <span className="codex-request-transport">{t('codex.requestDiagnostics.topPDrift.clientSent')}</span>}
+                      </p>
+                      {drift && <p className="codex-request-top-p-warning-inline">
+                        <AlertTriangle size={13} aria-hidden="true" />
+                        <span>{t('codex.requestDiagnostics.topPDrift.attemptHint', { value: observedTopPText })}</span>
+                      </p>}
+                    </>;
+                  })()}
                   <CodexAuthorizationFallbackTrace trace={attempt.authorizationFallback} />
                   {recordedServiceTierAdaptation(attempt.serviceTierAdaptation)?.reason === 'official_default_only' && <div className="codex-request-diagnostics-hint">
                     <p>{t('codex.apiService.logs.speedAdjusted', { tier: tierLabel(attempt.serviceTierAdaptation!.requestedTier) })}</p>

@@ -76,6 +76,8 @@ pub struct RequestSize {
     /// HTTP adaptation. Stored on the attempt, not as a byte count.
     #[serde(skip)]
     pub(super) client_reasoning: Option<super::diagnostics::ReasoningSnapshot>,
+    #[serde(skip)]
+    pub(super) client_sent_top_p: bool,
     /// Decoded client JSON bytes, including whitespace. Field sizes use compact JSON.
     pub total_bytes: u64,
     pub input_bytes: u64,
@@ -235,6 +237,7 @@ pub(super) fn measure(body: &Value, total_bytes: usize, path: &str) -> RequestSi
     RequestSize {
         client_reasoning: (path.ends_with("/responses") || path.ends_with("/responses/compact"))
             .then(|| super::diagnostics::ReasoningSnapshot::capture(body)),
+        client_sent_top_p: super::diagnostics::client_sent_top_p(body),
         total_bytes: total_bytes as u64,
         input_bytes: field(body, "input"),
         tools_bytes: field(body, "tools"),

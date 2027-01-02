@@ -471,6 +471,9 @@ pub struct RequestReport {
     pub requested_service_tier: Option<String>,
     pub response_service_tier: Option<String>,
     pub reasoning_effort: Option<String>,
+    pub client_sent_top_p: bool,
+    pub observed_top_p: Option<f64>,
+    pub top_p_drift_warning: bool,
 }
 
 /// A proven pre-output official rejection, or a transport connection failure.

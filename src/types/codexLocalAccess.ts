@@ -412,6 +412,12 @@ export interface CodexLocalAccessUsageEvent {
   responseServiceTier?: string | null;
   /** Request reasoning effort (e.g. low/medium/high/xhigh/max), when present. */
   reasoningEffort?: string | null;
+  /** Whether the original client request explicitly provided a non-null top_p. */
+  clientSentTopP?: boolean;
+  /** Passively observed upstream response.top_p, when echoed. */
+  observedTopP?: number | null;
+  /** Warning-only drift flag when client omitted top_p and observedTopP drifted from 1.0. */
+  topPDriftWarning?: boolean;
   success: boolean;
   httpStatus?: number | null;
   errorCategory: string;
@@ -532,6 +538,9 @@ export interface CodexLocalAccessRequestAttempt {
   authorizationFallback?: CodexAuthorizationFallbackTrace | null;
   upstreamRequestId?: string | null;
   responseModel?: string | null;
+  clientSentTopP?: boolean;
+  observedTopP?: number | null;
+  topPDriftWarning?: boolean;
   sequence: number;
   transportError?: string | null;
   transportPoolRetired?: boolean | null;
@@ -643,6 +652,11 @@ export interface CodexLocalAccessAccountHealth {
   schedulerReason: string | null;
   schedulerNextRetryAt: number | null;
   cooldowns: CodexLocalAccessAccountCooldown[];
+  /** Latest passively observed top_p from a request without client top_p. */
+  lastObservedTopP?: number | null;
+  lastObservedTopPAt?: number | null;
+  /** Warning-only flag; never disables or cools down the account. */
+  topPDriftWarning?: boolean;
 }
 
 export interface CodexLocalAccessAccountPoolHealth {

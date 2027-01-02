@@ -7827,6 +7827,15 @@
       "cloudflareGatewayError": "خطأ في بوابة Cloudflare (HTTP {{status}}، Ray ID {{ray}})",
       "responseModel": "النموذج المُبلّغ عنه",
       "responseModelDiffers": "النموذج المُبلّغ عنه يختلف عن النموذج المرسل.",
+      "topPDrift": {
+        "title": "تحذير انحراف top_p",
+        "badge": "انحراف top_p {{value}}",
+        "detail": "لم يرسل العميل top_p، لكن الخادم المصدر أعاد {{value}}. يُشتبه في انحراف المعامل — يُنصح بإعادة فحص بصمة Pelican (تحذير فقط؛ لم يتم تعطيل الحساب تلقائياً).",
+        "observed": "قيمة top_p المرصودة",
+        "clientSent": "أرسل العميل top_p",
+        "attemptHint": "تم رصد {{value}} بدون إرسال top_p من العميل؛ يُنصح بإعادة فحص Pelican (تحذير فقط دون تعطيل).",
+        "accountTooltip": "رصد آخر طلب بدون top_p من العميل قيمة top_p = {{value}} من الخادم المصدر. يُنصح بإعادة فحص Pelican (تحذير فقط؛ لم يتم تعطيل الحساب)."
+      },
       "requestSizeTitle": "حجم الطلب",
       "requestSizeHint": "حجم JSON للعميل بعد فك الضغط؛ تقاس الحقول ببايتات JSON المختصر. تُسجّل الأحجام فقط.",
       "requestBytes": "الطلب",

@@ -729,12 +729,16 @@ pub(super) struct ResponseObservation {
     pub retry_after: Option<std::time::Duration>,
     pub http_status: Option<u16>,
     pub service_tier: Option<String>,
+    pub observed_top_p: Option<f64>,
 }
 
 impl ResponseObservation {
     pub(super) fn observe(&mut self, event: &Value) {
         if self.terminal {
             return;
+        }
+        if let Some(top_p) = super::diagnostics::extract_observed_top_p(event) {
+            self.observed_top_p = Some(top_p);
         }
         if let Some(usage) = event
             .pointer("/response/usage")

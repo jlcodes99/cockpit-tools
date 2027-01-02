@@ -1433,6 +1433,7 @@ async fn run(
                                 tracker.capture_request_fault(observation.request_scoped);
                                 tracker.capture_transient_rate_limit(observation.transient_rate_limit);
                                 tracker.response_tier(observation.service_tier.as_deref());
+                                tracker.observe_top_p(observation.observed_top_p);
                                 tracker.capture_usage(&observation.usage);
                                 let wire_changed = super::replay_wire::instructions(&prepared.source_body, &mut event) | wire.stamp_event(&mut event);
                                 if !upstream_local && super::response_wire::visible(&event, super::output_error::is_codex_client(&client_headers)) {

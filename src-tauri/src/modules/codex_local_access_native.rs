@@ -1846,6 +1846,17 @@ impl native_contract::Host for NativeHostBridge {
                 self.record_failure_cooldown(&report);
                 self.record_soft_binding_result(&report).await;
             }
+            // Issue #4172: passive observation only — never cools, pauses, or disables the account.
+            if !report.client_sent_top_p && !report.account_id.is_empty() {
+                if let Some(observed_top_p) = report.observed_top_p.filter(|value| value.is_finite()) {
+                    record_account_observed_top_p(
+                        &report.account_id,
+                        observed_top_p,
+                        report.top_p_drift_warning,
+                    )
+                    .await;
+                }
+            }
             let diagnostics = report.diagnostics.as_ref();
             let proxy_route = diagnostics
                 .and_then(|d| d.proxy_route.clone())
