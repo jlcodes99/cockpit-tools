@@ -1,4 +1,5 @@
-import { parseModelAliasText, serializeModelAliases } from "../utils/codexServiceModelAliases";
+import { serializeModelAliases } from "../utils/codexServiceModelAliases";
+import { changedModelRules, withModelRulesTimeout } from "../utils/codexCompactionModel";
 import { useCodexLocalAccessPortRecovery } from "../components/codex/CodexLocalAccessPortRecovery";
 import { CODEX_REQUEST_LOGS_NAVIGATION, takeCodexRequestLogsNavigation } from "../utils/codexRequestLogsNavigation";
 import { useRefreshSafeDraft, useRefreshSafeRecordDraft } from "../hooks/useRefreshSafeDraft";
@@ -675,6 +676,7 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   const [expandedApiKeyPolicyIds, setExpandedApiKeyPolicyIds] = useState<
     Set<string>
   >(() => new Set());
+  const [compactionModel, setCompactionModel] = useRefreshSafeDraft(collection?.compactionModel ?? "");
   const [modelAliasesText, setModelAliasesText] = useRefreshSafeDraft(serializeModelAliases(collection?.modelAliases));
   const [excludedModelsText, setExcludedModelsText] = useRefreshSafeDraft(serializeModelRules(collection?.excludedModels));
   const [accountModelRulesOpen, setAccountModelRulesOpen] = useState(false);
@@ -2362,14 +2364,20 @@ export function useCodexApiServicePageController(pageActive: boolean) {
   };
 
   const handleSaveModelRules = async () => {
+    if (!collection) return;
+    const patch = changedModelRules(collection, modelAliasesText, excludedModelsText, compactionModel);
     await runAction(
       async () => {
-        const next =
-          await codexLocalAccessService.updateCodexLocalAccessModelRules(
-            parseModelAliasText(modelAliasesText),
-            parseModelRuleText(excludedModelsText),
-          );
+        const next = await withModelRulesTimeout(
+          codexLocalAccessService.updateCodexLocalAccessModelRules(patch),
+          t("common.configSaveTimeout"),
+        );
         setState(next);
+        if (next.collection) {
+          setModelAliasesText(serializeModelAliases(next.collection.modelAliases));
+          setExcludedModelsText(serializeModelRules(next.collection.excludedModels));
+          setCompactionModel(next.collection.compactionModel ?? "");
+        }
       },
       t("codex.apiService.models.rulesSaved", "模型规则已保存"),
     );
@@ -3774,6 +3782,8 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     memberIds,
     memberModalOpen,
     memberView,
+    compactionModel,
+    setCompactionModel,
     modelAliasesText,
     modelIds,
     normalizeAddressKind,

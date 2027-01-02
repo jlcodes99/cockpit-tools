@@ -321,7 +321,7 @@ async fn parity22_runtime_wrapped_quota_preserves_go_reset_and_scope_before_fail
 
 struct RetryHost {
     bases: [String; 2],
-    policy: ExecutionPolicy,
+    policy: Mutex<ExecutionPolicy>,
     selections: Mutex<Vec<RouteRequest>>,
     failures: Mutex<Vec<(String, u16, Option<Duration>)>>,
     failure_scopes: Mutex<Vec<bool>>,
@@ -460,7 +460,7 @@ impl Host for RetryHost {
         Box::pin(async { Ok(self.passthrough.load(Ordering::Acquire)) })
     }
     fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
-        Box::pin(async { Ok(self.policy.clone()) })
+        Box::pin(async { Ok(self.policy.lock().unwrap().clone()) })
     }
     fn reasoning_ceiling<'a>(
         &'a self,
@@ -584,7 +584,7 @@ impl Fixture {
         };
         let host = Arc::new(RetryHost {
             bases: [first_base, format!("http://{address}/b")],
-            policy,
+            policy: Mutex::new(policy),
             selections: Mutex::new(Vec::new()),
             failures: Mutex::new(Vec::new()),
             failure_scopes: Mutex::new(Vec::new()),

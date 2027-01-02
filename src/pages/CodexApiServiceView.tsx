@@ -57,6 +57,7 @@ import { SingleSelectDropdown } from "../components/SingleSelectDropdown";
 import { CodexLocalAccessModal } from "../components/CodexLocalAccessModal";
 import { CodexApiServiceTestDialog } from "../components/codex/CodexApiServiceTestDialog";
 import { CodexImageForwardConfig } from "../components/CodexImageForwardConfig";
+import { CodexCompactionModelSelect } from "../components/codex/CodexCompactionModel";
 import { CodexImageModelSelect } from "../components/CodexImageModelConfig";
 import { CodexAccountPoolHealthModal } from "../components/CodexAccountPoolHealthModal";
 import { CodexNamedAccountPools } from "../components/codex/CodexNamedAccountPools";
@@ -200,6 +201,8 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
     memberIds,
     memberModalOpen,
     memberView,
+    compactionModel,
+    setCompactionModel,
     modelAliasesText,
     modelIds,
     normalizeAddressKind,
@@ -2004,6 +2007,22 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                   </button>
                 </div>
               </div>
+              {collection?.gatewayMode === "native" && (
+                <div className="codex-service-compaction">
+                  <div className="codex-service-compaction-field">
+                    <span title={t("codex.apiService.models.compactionModel")}>
+                      {t("codex.apiService.models.compactionModel")}
+                    </span>
+                    <CodexCompactionModelSelect
+                      ids={modelIds}
+                      value={compactionModel}
+                      disabled={busy}
+                      onChange={setCompactionModel}
+                    />
+                  </div>
+                  <p>{t("codex.apiService.models.compactionHint")}</p>
+                </div>
+              )}
               <div className="codex-api-service-policy-grid model-rules">
                 <label>
                   <span>

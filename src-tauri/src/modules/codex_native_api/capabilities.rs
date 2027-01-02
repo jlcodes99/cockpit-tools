@@ -56,6 +56,15 @@ fn tool_id(tool: &Value) -> &str {
     }
 }
 
+/// An inline v2 trigger is a remote compaction even on /responses.
+/// An earlier trigger in replayed history does not mark the current turn.
+pub(super) fn is_remote_compaction(body: &Value, compact: bool) -> bool {
+    compact || body["input"]
+        .as_array()
+        .and_then(|items| items.last())
+        .is_some_and(|item| item["type"] == "compaction_trigger")
+}
+
 pub(super) fn collect(body: &Value, compact: bool) -> Vec<String> {
     fn tools(value: Option<&Value>, ids: &mut BTreeSet<String>, depth: usize) {
         let Some(value) = value else { return };
@@ -197,7 +206,7 @@ pub(super) fn collect(body: &Value, compact: bool) -> Vec<String> {
             item(value, &mut ids, 0);
         }
     }
-    if compact {
+    if is_remote_compaction(body, compact) {
         ids.insert("compact".into());
     }
     ids.into_iter().collect()

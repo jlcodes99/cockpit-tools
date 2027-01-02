@@ -12,6 +12,7 @@
 
 ### 新增
 
+- Codex 原生 API 服务可单独指定自动压缩和 `/compact` 使用的模型，默认跟随对话模型。启动预览和模型规则页共享设置，对该服务的所有密钥生效。普通对话继续使用原模型。 [#4301](https://github.com/jlcodes99/cockpit-tools/pull/4301)
 - Codex API 账号池的成员详情可查看已获取的 ChatGPT Skydive 额度和重置时间。 [#4276](https://github.com/jlcodes99/cockpit-tools/pull/4276)
 - Codex 测智支持按账号定时检查模型指纹，默认连续 3 次有效异常后提醒。可分别开启自动切号排除和暂停 API 派发，原有绑定和保底设置保留，排除可手动解除。 [#4193](https://github.com/jlcodes99/cockpit-tools/issues/4193) [#4208](https://github.com/jlcodes99/cockpit-tools/pull/4208)
 - Codex API 账号卡片可分别查看 Kimi Code 的 5 小时、周、会员月度和 Code 月度额度。账号池成员还可查看本地网关用量和按额度采样时点折算的整窗估值。 [#4222](https://github.com/jlcodes99/cockpit-tools/pull/4222) [#4221](https://github.com/jlcodes99/cockpit-tools/issues/4221)

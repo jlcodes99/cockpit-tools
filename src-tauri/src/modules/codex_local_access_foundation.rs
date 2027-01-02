@@ -1958,6 +1958,7 @@ fn preserve_runtime_collection_fields(
     current: &CodexLocalAccessCollection,
 ) {
     // Only the dedicated settings command changes this field after initial load.
+    collection.compaction_model = current.compaction_model.clone();
     collection.request_payload_logging = current.request_payload_logging;
     collection.capability_fallback = current.capability_fallback.clone();
     collection.multi_agent = current.multi_agent.clone();

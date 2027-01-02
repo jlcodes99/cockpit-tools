@@ -831,6 +831,12 @@
   border-radius: 8px;
 }
 
+.codex-launch-preview-tool-row .codex-compaction-select {
+  flex: 0 0 auto;
+  width: min(210px, 36%);
+  --compact-select-height: 32px;
+}
+
 .codex-launch-preview-dirty,
 .codex-launch-preview-notice {
   display: flex;
@@ -1127,6 +1133,7 @@
     flex-wrap: wrap;
   }
 
+  .codex-launch-preview-tool-row .codex-compaction-select,
   .codex-launch-preview-tool-row .codex-launch-preview-tool-action {
     width: calc(100% - 45px);
     margin-inline-start: 45px;

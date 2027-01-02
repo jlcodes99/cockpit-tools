@@ -2900,6 +2900,7 @@ async fn refresh_rebuild_policy(
                 "Execution policy lookup timed out",
             )
         })??;
+    policy.compaction_model = current.compaction_model;
     policy.account_switch_rebuild = current.account_switch_rebuild;
     policy.continuous_overload_retry = current.continuous_overload_retry;
     Ok(())

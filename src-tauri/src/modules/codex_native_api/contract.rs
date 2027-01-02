@@ -89,6 +89,7 @@ pub struct RoutingIdentity {
 
 #[derive(Clone, Debug)]
 pub struct ExecutionPolicy {
+    pub compaction_model: Option<String>,
     /// Internal host capability. The application always enables it; legacy
     /// capability injection remains available for migration and isolation tests.
     pub account_switch_rebuild: bool,
@@ -128,6 +129,7 @@ pub struct ExecutionPolicy {
 impl Default for ExecutionPolicy {
     fn default() -> Self {
         Self {
+            compaction_model: None,
             account_switch_rebuild: true,
             open_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(180),
@@ -655,6 +657,15 @@ pub trait Host: Send + Sync + 'static {
         route: &'a Route,
     ) -> BoxFuture<'a, Result<bool, ServiceError>> {
         Box::pin(async move { Ok(route.wire_api == WireApi::Responses) })
+    }
+    /// Resolve a service-wide model ID in the authenticated caller's namespace.
+    fn scope_compaction_model<'a>(
+        &'a self,
+        _caller: &'a Caller,
+        _requested: &'a str,
+        target: &'a str,
+    ) -> BoxFuture<'a, Result<String, ServiceError>> {
+        Box::pin(async move { Ok(target.to_owned()) })
     }
     fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
         Box::pin(async { Ok(ExecutionPolicy::default()) })

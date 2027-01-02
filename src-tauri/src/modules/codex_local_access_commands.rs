@@ -44,6 +44,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         account_speeds: HashMap::new(),
         account_concurrency_limits: HashMap::new(),
         model_aliases: Vec::new(),
+        compaction_model: None,
         suppress_oauth_model_alias: false,
         model_pricing_version: DEFAULT_MODEL_PRICING_VERSION,
         model_pricings: Vec::new(),
@@ -512,33 +513,82 @@ pub async fn update_local_access_account_concurrency_limit(
     snapshot_state_without_gateway_reload().await
 }
 
+// The launch preview and model rules editor can be open at the same time.
+// Only patch submitted fields, under the same path lock as other collection writers.
+fn persist_model_rules_at_path(
+    path: &Path,
+    model_aliases: Option<Vec<CodexLocalAccessModelAlias>>,
+    excluded_models: Option<Vec<String>>,
+    compaction_model: Option<String>,
+) -> Result<CodexLocalAccessCollection, String> {
+    let mut published = None;
+    update_string_atomic(path, |current| {
+        let mut fields: serde_json::Map<String, Value> =
+            serde_json::from_str(current.ok_or("本地接入集合尚未创建")?)
+                .map_err(|error| error.to_string())?;
+        if let Some(aliases) = model_aliases {
+            fields.insert("modelAliases".into(), json!(normalize_model_aliases(aliases)));
+        }
+        if let Some(excluded) = excluded_models {
+            fields.insert("excludedModels".into(), json!(normalize_model_rule_list(excluded)));
+        }
+        // Missing keeps the current choice. An explicit empty ID restores inheritance.
+        if let Some(model) = compaction_model {
+            let model = model.trim();
+            if model.is_empty() {
+                fields.remove("compactionModel");
+            } else {
+                fields.insert("compactionModel".into(), json!(model));
+            }
+        }
+        let updated = fields.get("updatedAt").and_then(Value::as_i64).unwrap_or_default();
+        fields.insert("updatedAt".into(), json!(updated.max(now_ms())));
+        let content = serde_json::to_string_pretty(&fields).map_err(|error| error.to_string())?;
+        published = Some(serde_json::from_value(Value::Object(fields))
+            .map_err(|error| error.to_string())?);
+        Ok(content)
+    })?;
+    published.ok_or_else(|| "本地接入集合尚未创建".to_string())
+}
+
 pub async fn update_local_access_model_rules(
-    model_aliases: Vec<CodexLocalAccessModelAlias>,
-    excluded_models: Vec<String>,
+    model_aliases: Option<Vec<CodexLocalAccessModelAlias>>,
+    excluded_models: Option<Vec<String>>,
+    compaction_model: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
     ensure_runtime_loaded_without_start().await?;
-
-    let maybe_collection = {
-        let runtime = gateway_runtime().lock().await;
-        runtime.collection.clone()
-    };
-
-    let Some(mut collection) = maybe_collection else {
-        return Err("本地接入集合尚未创建".to_string());
-    };
-
-    collection.model_aliases = normalize_model_aliases(model_aliases);
-    collection.excluded_models = normalize_model_rule_list(excluded_models);
-    collection.updated_at = now_ms();
-    save_collection_to_disk(&collection)?;
-
+    let aliases_changed = model_aliases.is_some();
+    let exclusions_changed = excluded_models.is_some();
+    let compaction_changed = compaction_model.is_some();
     {
+        // Serialize disk publication and in-memory publication, never hold the
+        // gateway runtime lock across file I/O.
+        let _update = image_configuration_update_lock().lock().await;
+        let published = tokio::task::spawn_blocking(move || {
+            persist_model_rules_at_path(
+                &local_access_file_path()?, model_aliases, excluded_models, compaction_model,
+            )
+        }).await.map_err(|error| error.to_string())??;
         let mut runtime = gateway_runtime().lock().await;
-        sync_runtime_collection(&mut runtime, collection);
+        let current = runtime.collection.as_mut().ok_or("本地接入集合尚未创建")?;
+        if aliases_changed {
+            current.model_aliases = published.model_aliases;
+        }
+        if exclusions_changed {
+            current.excluded_models = published.excluded_models;
+        }
+        if compaction_changed {
+            current.compaction_model = published.compaction_model;
+        }
+        current.updated_at = current.updated_at.max(published.updated_at);
     }
-
-    ensure_gateway_matches_runtime().await?;
-    snapshot_state().await
+    emit_local_access_state_updated();
+    // Native requests take a fresh execution policy. Changing only the
+    // compaction model does not require restarting or starting the gateway.
+    if aliases_changed || exclusions_changed {
+        ensure_gateway_matches_runtime().await?;
+    }
+    snapshot_state_without_gateway_reload().await
 }
 
 pub async fn update_local_access_model_pricings(

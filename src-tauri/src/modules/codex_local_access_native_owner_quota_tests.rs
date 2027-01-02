@@ -97,6 +97,52 @@ fn set_owner_usable(host: &mut NativeHostBridge) {
         .hourly_percentage = 60;
 }
 
+#[tokio::test]
+async fn compaction_model_respects_key_prefix_alias_and_model_permissions() {
+    use native_contract::Host;
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    let upstream = request.model.clone();
+    let pool = host.collection_override.as_mut().unwrap();
+    normalize_collection_api_keys(pool);
+    let key = &mut pool.api_keys[0];
+    key.model_prefix = Some("team/".into());
+    key.allowed_models = vec!["main".into(), "relay/summary".into()];
+    let scoped = native_contract::Caller { id: key.id.clone(), label: "team".into() };
+    pool.model_aliases.push(CodexLocalAccessModelAlias {
+        source_model: upstream.clone(), alias: "relay/summary".into(), fork: true,
+    });
+    let target = host.scope_compaction_model(&scoped, "team/main", "relay/summary").await.unwrap();
+    assert_eq!(target, "team/relay/summary");
+    request.model = target;
+    let route = host.route(&scoped, request.clone()).await.unwrap();
+    assert_eq!(route.model, upstream);
+    drop(route);
+
+    for invalid in ["main", "other/main", "team/forbidden"] {
+        let err = host.scope_compaction_model(&scoped, invalid, "relay/summary").await.unwrap_err();
+        assert_eq!(err.code, "model_not_allowed");
+    }
+    request.model = host.scope_compaction_model(&scoped, "team/main", "forbidden").await.unwrap();
+    let err = host.route(&scoped, request).await.err().unwrap();
+    assert_eq!(err.code, "model_not_allowed");
+}
+
+#[tokio::test]
+async fn remote_compaction_skips_deepseek_even_when_its_catalog_advertises_the_model() {
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    host.account_overrides.get_mut("pool-b").unwrap().api_base_url =
+        Some("https://api.deepseek.com/v1".into());
+    request.preferred_account_id = None;
+    request.required_capabilities.push("compact".into());
+    let route = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(route.account_id, "pool-a");
+    drop(route);
+    request.excluded_account_ids.push("pool-a".into());
+    assert!(native_contract::Host::route(&host, &caller(), request).await.is_err());
+}
+
 #[test]
 fn api_oauth_pool_distinguishes_refresh_outage_from_reauthorization() {
     for reason in [

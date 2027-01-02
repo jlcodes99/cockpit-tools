@@ -1214,6 +1214,68 @@ async fn composer_predictions_skip_denied_origin_and_target_without_upstream_or_
 }
 
 #[tokio::test]
+async fn compaction_model_applies_to_standalone_compact() {
+    let fixture = Fixture::start_capturing(
+        ExecutionPolicy { compaction_model: Some("gpt-6-luna".into()), ..policy() },
+        false,
+        |_, _| Reply::Json {
+            status: 200,
+            body: json!({"id":"cmp_1","object":"response.compaction","output":[
+                {"type":"compaction","encrypted_content":"fixture"}
+            ]}),
+            delay: Duration::ZERO,
+        },
+    ).await;
+    let response = reqwest::Client::builder().no_proxy().timeout(WATCHDOG).build().unwrap()
+        .post(format!("http://{}/v1/responses/compact", fixture.handle.addr))
+        .bearer_auth("synthetic-fixture")
+        .json(&json!({"model":"gpt-6.3-astra","input":[{"role":"user","content":"history"}]}))
+        .send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let _ = response.bytes().await.unwrap();
+    fixture.wait_idle().await;
+    assert_eq!(fixture.captured.lock().unwrap()[0].as_ref().unwrap()["model"], "gpt-6-luna");
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn compaction_model_changes_only_summary_requests_on_the_wire() {
+    for target in [Some("gpt-6-luna"), Some("other-small"), None] {
+        let fixture = Fixture::start_capturing(
+            ExecutionPolicy { compaction_model: target.map(str::to_owned), ..policy() },
+            false,
+            |_, _| success(),
+        ).await;
+        let main = "gpt-6.3-astra";
+        for kind in ["turn", "auto", "manual", "v2", "turn"] {
+            let mut body = json!({
+                "model":main,
+                "input":[{"role":"user","content":"Summarize this conversation."}],
+                "stream":false
+            });
+            if kind == "v2" {
+                body["input"].as_array_mut().unwrap().push(json!({"type":"compaction_trigger"}));
+            } else {
+                body["client_metadata"] = json!({"x-codex-turn-metadata":json!({
+                    "request_kind":if kind == "turn" { "turn" } else { "compaction" },
+                    "compaction_trigger":kind
+                }).to_string()});
+            }
+            let (status, response) = fixture.request_with_body(body, WATCHDOG).await;
+            assert_eq!(status, 200, "{kind}: {response}");
+        }
+        fixture.wait_idle().await;
+        let captured = fixture.captured.lock().unwrap().clone();
+        let summary = target.unwrap_or(main);
+        assert_eq!(captured.len(), 5);
+        for (request, expected) in captured.iter().zip([main, summary, summary, summary, main]) {
+            assert_eq!(request.as_ref().unwrap()["model"], expected);
+        }
+        fixture.finish().await;
+    }
+}
+
+#[tokio::test]
 async fn local_compaction_restores_tools_from_the_same_session() {
     let fixture = Fixture::start_capturing(policy(), false, |_, _| success()).await;
     let tools = json!([{"type":"function","name":"search","parameters":{"type":"object"}}]);

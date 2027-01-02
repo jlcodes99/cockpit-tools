@@ -246,16 +246,29 @@ async fn prepare_excluding_inner(
 ) -> Result<Prepared, ServiceError> {
     body = super::request_compat::ingress(body)?;
     apply_request_image_policy(incoming, &mut body);
-    let model = body
+    let mut model = body
         .get("model")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|model| !model.is_empty())
         .ok_or_else(|| ServiceError::new(400, "model_required", "A model is required"))?
         .to_string();
+    let execution = super::execution::current_or_new(state).await?;
+    // Select the public model before account selection, so normal key scope,
+    // catalog checks, retry and replay policies also apply to summaries.
+    let remote_compaction = super::capabilities::is_remote_compaction(&body, compact);
+    if let Some(target) = execution.policy.compaction_model.as_deref().map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        if remote_compaction || super::identity::is_summary_request(incoming, &body)? {
+            model = super::execution::within(
+                state, state.host.scope_compaction_model(caller, &model, target),
+            ).await?;
+            body["model"] = Value::String(model.clone());
+        }
+    }
     let (prepared_body, boundary_tools_prepared) = super::multi_agent_transport::ingress(state, caller, incoming, body, &model).await?;
     body = prepared_body;
-    let execution = super::execution::current_or_new(state).await?;
     let requested_rebuild = execution.policy.account_switch_rebuild;
     let mut context =
         inspect_mode(state, caller, incoming, &body, requested_rebuild || compact).await?;
@@ -354,7 +367,7 @@ async fn prepare_excluding_inner(
         image_input: image_input(&body),
         excluded_account_ids,
         requires_permit: true,
-        required_capabilities: super::capabilities::collect(&body, compact),
+        required_capabilities: super::capabilities::collect(&body, remote_compaction),
         capability_fallback_from,
         auxiliary: websocket.then(|| "responses.websocket".to_owned()),
     };
@@ -1342,7 +1355,10 @@ fn prepare_rebuilt<'a>(
             image_input: image_input(&plan.body),
             excluded_account_ids: excluded,
             requires_permit: true,
-            required_capabilities: super::capabilities::collect(&plan.body, compact),
+            required_capabilities: super::capabilities::collect(
+                &plan.body,
+                super::capabilities::is_remote_compaction(original_body, compact),
+            ),
             capability_fallback_from,
             auxiliary: websocket.then(|| "responses.websocket".to_owned()),
         };
@@ -2273,6 +2289,7 @@ mod quota_reserved_logging_tests {
         fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
             Box::pin(async {
                 Ok(ExecutionPolicy {
+                    compaction_model: Some("gpt-6.1-terra".into()),
                     account_switch_rebuild: true,
                     ..ExecutionPolicy::default()
                 })
@@ -2387,6 +2404,38 @@ mod quota_reserved_logging_tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn compaction_v2_keeps_the_capability_and_model_after_owner_reselection() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FixtureHost::default());
+        let (state, _stop) =
+            AppState::test_state(host.clone(), dir.path().join("identity.sqlite")).await;
+        let session = "compaction-rebuild";
+        seed_completed_turn(
+            &state, session, "resp_before_compaction",
+            json!([{"type": "input_text", "text": "before"}]),
+        ).await;
+        host.calls.lock().unwrap().clear();
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_before_compaction",
+            "input": [{"type": "compaction_trigger"}],
+            "stream": false,
+        });
+        let next = prepare(&state, &caller(), &session_headers(session), body, None)
+            .await.unwrap();
+        assert!(next.rebuild_applied);
+        assert_eq!(next.route.account_id, "acct-b");
+        assert!(!next.compact, "v2 still uses the ordinary Responses endpoint");
+        let calls = host.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        for call in calls.iter() {
+            assert_eq!(call.model, "gpt-6.1-terra");
+            assert!(call.required_capabilities.iter().any(|id| id == "compact"));
+        }
     }
 
     #[tokio::test]

@@ -414,10 +414,13 @@ pub async fn release_codex_local_access_acp_idle() -> Result<CodexAcpStatus, Str
 
 #[tauri::command]
 pub async fn codex_local_access_update_model_rules(
-    model_aliases: Vec<CodexLocalAccessModelAlias>,
-    excluded_models: Vec<String>,
+    model_aliases: Option<Vec<CodexLocalAccessModelAlias>>,
+    excluded_models: Option<Vec<String>>,
+    compaction_model: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
-    codex_local_access::update_local_access_model_rules(model_aliases, excluded_models).await
+    codex_local_access::update_local_access_model_rules(
+        model_aliases, excluded_models, compaction_model,
+    ).await
 }
 
 #[tauri::command]

@@ -332,6 +332,9 @@ fn save_collection_to_path(
                                 .map_err(|error| format!("读取最新生图型号目录失败: {}", error))?;
                         copy_image_model_catalog_fields(&mut next, &latest);
                     }
+                    // A stale full snapshot cannot undo a newer selection or restore a cleared ID.
+                    next.compaction_model = current.get("compactionModel")
+                        .and_then(Value::as_str).map(str::to_owned);
                     // Only the dedicated image settings transaction changes this field.
                     // Normalize the newest disk value, not an older stats snapshot.
                     next.image_generation_main_model = normalize_image_generation_main_model(
@@ -2311,6 +2314,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 account_speeds: HashMap::new(),
                 account_concurrency_limits: HashMap::new(),
                 model_aliases: Vec::new(),
+                compaction_model: None,
                 suppress_oauth_model_alias: false,
                 model_pricing_version: DEFAULT_MODEL_PRICING_VERSION,
                 model_pricings: Vec::new(),

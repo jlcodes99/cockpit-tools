@@ -957,6 +957,41 @@ fn select_for_thread(fixture: &Fixture, thread: &str, account: &str) {
 }
 
 #[tokio::test]
+async fn websocket_compaction_model_changes_and_clears_on_the_same_connection() {
+    let fixture = Fixture::start(
+        Behavior::Continuation {
+            error: invalid_previous(), delayed: false, business: None, always: false,
+        },
+        policy(),
+        false,
+    ).await;
+    let mut socket = connect(&fixture).await;
+    let thread = uuid::Uuid::new_v4().to_string();
+    let main = "gpt-6.3-astra";
+    for (setting, kind, expected) in [
+        (None, "turn", main),
+        (Some("gpt-6.1-terra"), "compaction", "gpt-6.1-terra"),
+        (Some("gpt-6.1-terra"), "turn", main),
+        (Some("gpt-6-luna"), "compaction", "gpt-6-luna"),
+        (None, "compaction", main),
+    ] {
+        fixture.host.policy.lock().unwrap().compaction_model = setting.map(str::to_owned);
+        let mut body = root();
+        body["model"] = json!(main);
+        body["client_metadata"] = json!({
+            "x-codex-turn-metadata": json!({"thread_id": thread, "request_kind": kind}).to_string()
+        });
+        socket.send(ClientMessage::Text(body.to_string().into())).await.unwrap();
+        let events = terminal(&mut socket).await;
+        assert_eq!(events.last().unwrap()["type"], "response.completed", "{events:?}");
+        assert_eq!(fixture.first.requests.lock().unwrap().last().unwrap().1["model"], expected);
+    }
+    assert_eq!(fixture.first.requests.lock().unwrap().len(), 5);
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn websocket_local_compaction_inherits_only_this_threads_tools_on_fresh_and_reused_sockets() {
     for reconnect in [false, true] {
         let fixture = Fixture::start(
