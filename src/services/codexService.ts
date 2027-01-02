@@ -908,6 +908,13 @@ export async function updateCodexAccountPinned(
   return await invoke('update_codex_account_pinned', { accountId, pinned });
 }
 
+export async function updateCodexAccountFrozen(
+  accountId: string,
+  frozen: boolean,
+): Promise<CodexAccount> {
+  return await invoke('update_codex_account_frozen', { accountId, frozen });
+}
+
 export async function updateCodexAccountEgressProxy(
   accountId: string,
   egressProxyUrl: string | null,

@@ -159,6 +159,9 @@ fn follower_gate(q: &CodexQuota, updated: i64, now: i64) -> ItemGate {
 }
 
 fn stagger_account_gate(account: &CodexAccount, pos: u32, now: i64) -> ItemGate {
+    if account.frozen {
+        return ItemGate::Skip("skipped_account_frozen");
+    }
     if codex_account::is_account_background_auth_blocked(account) {
         return ItemGate::Skip("skipped_auth_required");
     }
@@ -554,7 +557,7 @@ fn claim_one(
         ItemGate::Ready => {}
         ItemGate::Defer => return Ok(None),
         ItemGate::Skip(code) => {
-            if pos > 0 || code == "skipped_auth_required" {
+            if pos > 0 || code == "skipped_auth_required" || code == "skipped_account_frozen" {
                 db.execute(
                     "UPDATE stagger_items SET status='skipped',result_code=?3
                             WHERE round_id=?1 AND position=?2 AND status='pending'",
@@ -585,7 +588,10 @@ fn claim_due_account(
     anchor: Option<&CodexAccount>,
     now: i64,
 ) -> Result<Option<Claim>, String> {
-    if let Some(quota) = anchor.and_then(|account| account.quota.as_ref()) {
+    if let Some(quota) = anchor
+        .filter(|account| !account.frozen)
+        .and_then(|account| account.quota.as_ref())
+    {
         advance_anchor(db, task, quota, now).map_err(error)?;
     }
     claim_one(db, task, now, |pos, id| {

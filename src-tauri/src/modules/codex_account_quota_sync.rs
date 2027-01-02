@@ -117,6 +117,9 @@ async fn refresh_reset_credit_details(id: &str, started: Instant) -> bool {
             return false;
         }
     };
+    if account.frozen {
+        return false;
+    }
     let scope = ResetCreditScope::for_account(&account);
     let current = RESET_CREDIT_OBSERVATIONS.lock().is_ok_and(|cache| {
         cache.get(id).is_some_and(|entry| entry.started == started && scope.as_ref() == Some(&entry.scope))
@@ -377,7 +380,8 @@ pub(crate) fn save_refreshed_quota(
     if early_reset {
         crate::modules::codex_wakeup_scheduler::notify_early_reset();
     }
-    let query_enabled = current.quota.as_ref().is_some_and(|quota| {
+    let query_enabled = !current.frozen
+        && current.quota.as_ref().is_some_and(|quota| {
         quota.reset_credits_available.is_some_and(|n| n > 0)
             && quota.reset_credits.is_empty() && quota.reset_credits_next_expires_at.is_none()
     }) && reset_credit_order_enabled(&current.id, &crate::modules::config::get_user_config());

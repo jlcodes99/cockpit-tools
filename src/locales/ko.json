@@ -4165,6 +4165,14 @@
     "switch": "전환",
     "switched": "{{email}}(으)로 전환했습니다",
     "switchFailed": "전환 실패: {{error}}",
+    "freeze": {
+      "action": "동결",
+      "unfreeze": "동결 해제",
+      "badge": "동결됨",
+      "tooltip": "동결됨: 자동 할당량 조회, 예약 깨우기, 예약 벤치마크, 자동 전환 및 풀 분배를 일시 중지하며 그룹, 풀 멤버십, 바인딩 및 하한 설정은 유지합니다",
+      "backgroundSkipped": "계정이 동결되어 자동 작업이 건너뛰어졌습니다",
+      "noAvailableAccount": "사용 가능한 계정이 없습니다: 계정이 동결되어 있으며 해제 시 기존 설정으로 복구됩니다"
+    },
     "authError": {
       "refreshFailed": "Token 새로 고침 실패: {{error}}",
       "badge": "인증 문제",

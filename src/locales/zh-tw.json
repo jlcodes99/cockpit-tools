@@ -4165,6 +4165,14 @@
     "switch": "切換",
     "switched": "已切換至 {{email}}",
     "switchFailed": "切換失敗: {{error}}",
+    "freeze": {
+      "action": "靜置",
+      "unfreeze": "解除靜置",
+      "badge": "已靜置",
+      "tooltip": "已靜置：暫停自動查額、定時喚醒、定時測智、自動切號與派發；保留分組、池成員、綁定與保底設定",
+      "backgroundSkipped": "帳號已靜置，已略過自動操作",
+      "noAvailableAccount": "暫無可用帳號：帳號已靜置，解除靜置後將按原設定恢復"
+    },
     "authError": {
       "refreshFailed": "Token 重新整理失敗：{{error}}",
       "badge": "授權異常",

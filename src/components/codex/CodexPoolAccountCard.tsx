@@ -33,7 +33,12 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
   const email = info.email !== displayName ? info.email : undefined;
   const tags = info.tags?.join(' · ');
   const health = page.healthByAccountId.get(account.id);
-  const status = poolStatus(t, !!collection?.pausedAccountIds?.includes(account.id), health);
+  const status = poolStatus(
+    t,
+    !!collection?.pausedAccountIds?.includes(account.id),
+    health,
+    !!account.frozen,
+  );
   const ready = !!page.selectedStatsWindow;
   const requests = usage?.requestCount ?? 0;
   const tokens = usage?.totalTokens ?? 0;
@@ -58,7 +63,13 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
     <article className="codex-pool-card" aria-label={displayName}>
       <div className="codex-pool-card-heading">
         <CodexApiServiceAccountLabel presentation={presentation} mask={mask} />
-        <span className="codex-pool-card-status" data-tone={status.tone} title={status.text}>
+        <span
+          className="codex-pool-card-status"
+          data-tone={status.tone}
+          title={account.frozen && !collection?.pausedAccountIds?.includes(account.id)
+            ? t('codex.freeze.tooltip')
+            : status.text}
+        >
           <span>{status.text}</span>
         </span>
         <div className="codex-pool-card-subtitle">

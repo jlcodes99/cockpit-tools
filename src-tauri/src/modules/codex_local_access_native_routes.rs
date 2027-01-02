@@ -1169,6 +1169,9 @@ async fn native_select_route_once<'a>(
                 ));
             }
             let (source, _) = matches[0];
+            if codex_account::is_account_frozen(source) {
+                return Err(native_frozen_no_available_account_error());
+            }
             let association_valid = if !plan.provider
                 && native_official_fallback_operation(host, caller, &request)
             {
@@ -1204,6 +1207,14 @@ async fn native_select_route_once<'a>(
             "service_member_paused",
             "This API service member is paused",
         ));
+    }
+    if caller.id != NATIVE_INTERNAL_CALLER
+        && request
+            .preferred_account_id
+            .as_deref()
+            .is_some_and(codex_account::is_account_frozen)
+    {
+        return Err(native_frozen_no_available_account_error());
     }
     let model = plan.model.clone();
     let ids = if caller.id == NATIVE_INTERNAL_CALLER {
@@ -1256,6 +1267,21 @@ async fn native_select_route_once<'a>(
         &mut accounts,
     )
     .await;
+    let frozen_accounts = if caller.id != NATIVE_INTERNAL_CALLER {
+        let mut frozen = Vec::new();
+        let mut active = Vec::with_capacity(accounts.len());
+        for account in accounts {
+            if account.frozen {
+                frozen.push(account);
+            } else {
+                active.push(account);
+            }
+        }
+        accounts = active;
+        frozen
+    } else {
+        Vec::new()
+    };
     if request
         .auxiliary
         .as_deref()
@@ -1284,9 +1310,8 @@ async fn native_select_route_once<'a>(
         return Err(native_error(409, "thread_account_unavailable", &message)
             .with_upstream_not_sent(true));
     }
-    let requires_mapping = native_plan_requires_account_mapping(&plan, &accounts);
     let remote_compaction = request.required_capabilities.iter().any(|id| id == "compact");
-    accounts.retain(|account| {
+    let candidate_compatible = |account: &CodexAccount, requires_mapping: bool| {
         native_eligible(account)
             && (!requires_mapping || native_account_mapped_model(account, &plan.model).is_some())
             && native_auxiliary_eligible(account, request.auxiliary.as_deref())
@@ -1317,7 +1342,11 @@ async fn native_select_route_once<'a>(
                                 || native_excluded(&rule.excluded_models, &upstream))
                     })
             })
-    });
+    };
+    let requires_mapping = native_plan_requires_account_mapping(&plan, &accounts);
+    let frozen_requires_mapping =
+        requires_mapping || native_plan_requires_account_mapping(&plan, &frozen_accounts);
+    accounts.retain(|account| candidate_compatible(account, requires_mapping));
     native_filter_capability_backups(&collection, &plan, &request, &mut accounts)?;
     // A continuation bound to a specific credential cannot move to another account.
     if request.image_input && plan.automatic && request.preferred_account_id.is_none()
@@ -1332,6 +1361,10 @@ async fn native_select_route_once<'a>(
         });
     }
     let had_compatible_candidates = !accounts.is_empty();
+    let had_frozen_compatible_candidates = !had_compatible_candidates
+        && frozen_accounts
+            .iter()
+            .any(|account| candidate_compatible(account, frozen_requires_mapping));
     // Quota reservation uses a separate coordinator lock. Resolve quota readiness
     // first, then combine it with in-memory cooldowns without nesting those locks.
     let mut reserved_owner_error = None;
@@ -1505,6 +1538,9 @@ async fn native_select_route_once<'a>(
                 "No compatible account is available within this API key's model scope",
             )
             .with_retry_after(closest_cooldown));
+        }
+        if had_frozen_compatible_candidates && !had_compatible_candidates {
+            return Err(native_frozen_no_available_account_error());
         }
         return Err(native_no_available_account_error(
             had_compatible_candidates,
@@ -1990,6 +2026,12 @@ async fn native_select_route_once<'a>(
         }
         None
     })))
+}
+
+fn native_frozen_no_available_account_error() -> native_contract::ServiceError {
+    let lang = crate::modules::config::get_user_config().language;
+    let message = crate::modules::i18n::translate(&lang, "codex.freeze.noAvailableAccount", &[]);
+    native_error(503, "no_available_account", &message)
 }
 
 // Keep genuine service/model-scope failures separate from a pool whose
@@ -2834,7 +2876,7 @@ fn native_append_image_models(
     };
     for account in accounts
         .iter()
-        .filter(|account| !service_account_paused(collection, &account.id))
+        .filter(|account| !service_account_paused(collection, &account.id) && !account.frozen)
         .filter(|account| image_ids.contains(&account.id) && native_eligible(account))
     {
         let family = &collection.image_generation_model;

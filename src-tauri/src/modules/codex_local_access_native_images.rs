@@ -126,7 +126,7 @@ async fn native_image_route_once(
             catalog_ids.push(id);
         }
     }
-    let mut accounts = host.load_routing_accounts(catalog_ids, false).await?;
+    let accounts = host.load_routing_accounts(catalog_ids, false).await?;
     let use_configured_main = acp_image || request.responses_model.is_none()
         || !matches!(
             collection.image_generation_model.trim(),
@@ -145,19 +145,29 @@ async fn native_image_route_once(
     } else {
         native_image_selection_model(&collection, &model)
     };
-    accounts.retain(|account| {
-        ids.contains(&account.id)
-            && (caller.id == NATIVE_INTERNAL_CALLER || !service_account_paused(&collection, &account.id))
+    let mut frozen_compatible = false;
+    let mut active_compatible = false;
+    let mut retained = Vec::with_capacity(accounts.len());
+    for account in accounts {
+        let paused = caller.id != NATIVE_INTERNAL_CALLER
+            && service_account_paused(&collection, &account.id);
+        let frozen = caller.id != NATIVE_INTERNAL_CALLER && account.frozen;
+        let compatible = ids.contains(&account.id)
+            && !paused
+            && request
+                .preferred_account_id
+                .as_ref()
+                .is_none_or(|id| id == &account.id)
             && !account.is_web_session_auth()
             && !request.excluded_account_ids.contains(&account.id)
             && !account.is_agent_identity_auth()
-            && codex_account::api_account_auth_allows_routing(account)
-            && native_quota_allows(&collection, account)
-            && native_image_source_allowed(&collection, account, selection)
+            && codex_account::api_account_auth_allows_routing(&account)
+            && native_quota_allows(&collection, &account)
+            && native_image_source_allowed(&collection, &account, selection)
             && native_image_model_allowed_for_selection(
                 &collection,
                 key,
-                account,
+                &account,
                 &model,
                 selection,
             )
@@ -167,20 +177,30 @@ async fn native_image_route_once(
             })
             && (account.is_api_key_auth()
                 || (request.responses_model.is_none()
-                    && native_image_source_model(&collection, account, selection).is_some_and(
+                    && native_image_source_model(&collection, &account, selection).is_some_and(
                         |model| crate::models::codex_local_access::is_codex_oauth_image_model(&model),
                     ))
                 || native_image_main_model_allowed(
                     &collection,
                     key,
-                    account,
+                    &account,
                     &native_image_main_model(
                         &collection,
                         responses_model.as_deref(),
                         use_configured_main,
                     ),
-                ))
-    });
+                ));
+        if !compatible {
+            continue;
+        }
+        if frozen {
+            frozen_compatible = true;
+        } else {
+            active_compatible = true;
+            retained.push(account);
+        }
+    }
+    let mut accounts = retained;
     let mut closest_cooldown = None;
     {
         let cooldowns = host.cooldowns.lock().map_err(|_| {
@@ -213,10 +233,10 @@ async fn native_image_route_once(
     let routing_namespace =
         native_routing_namespace(caller, &model, &ids, request.target_account_id.as_deref());
     native_sort_accounts_scoped(host, &mut accounts, &collection, key, &routing_namespace);
-    if let Some(preferred) = &request.preferred_account_id {
-        accounts.retain(|account| &account.id == preferred);
-    }
     if accounts.is_empty() {
+        if frozen_compatible && !active_compatible {
+            return Err(native_frozen_no_available_account_error());
+        }
         *cooldown = closest_cooldown;
         return Err(native_error(
             404,
@@ -535,6 +555,7 @@ fn native_prepare_image_body(
         let dedicated_image_available = !collection.image_generation_account_ids.is_empty()
             && collection.image_generation_account_ids.iter().any(|id| {
                 !service_account_paused(collection, id)
+                    && !codex_account::is_account_frozen(id)
                     && collection.image_generation_account_policies.get(id)
                         != Some(&CodexLocalAccessImageGenerationPolicy::Disabled)
             });

@@ -41,6 +41,7 @@ import {
   readCodexLaunchPreviewLastInstanceId,
 } from "../utils/codexLaunchPreviewInstancePreference";
  import { canShowCodexProviderBalance, isApiKeyFunUsageAccount, isDeepSeekAccount, isKimiCodeUrl, isMoonshotBalanceUrl, isCodexApiKeyUsageQueryEligible, resolveCodexProviderBindAccountId } from "../utils/codexDeepSeekAccess";
+import { canAutoRefreshCodexApiKeyUsage, selectAutoPollRemoteCodexApiKeyAccounts } from "../utils/codexApiKeyAutoUsage";
 import { contextWindowDraftsFromRecord, parseContextWindowDrafts } from "../utils/codexModelContextWindows";
 import type { CodexAccount } from "../types/codex";
 import type { CodexAccountRefreshOutcome } from "../utils/codexQuotaRefreshFeedback";
@@ -3092,7 +3093,11 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
 
     const shouldAutoRefreshApiKeyUsage = useCallback(
       (account: CodexAccount, provider?: CodexModelProvider | null): boolean => {
-        if (isImportedCodexUsagePending(account) || !canRefreshApiKeyUsage(account, provider)) {
+        if (
+          !canAutoRefreshCodexApiKeyUsage(account) ||
+          isImportedCodexUsagePending(account) ||
+          !canRefreshApiKeyUsage(account, provider)
+        ) {
           return false;
         }
         const state = apiKeyUsageMap[account.id];
@@ -3159,7 +3164,7 @@ export function useCodexAccountsAccessController(context: CodexAccountsAccessCon
         running = true;
         try {
           const cache = readCodexApiKeyUsageCache();
-          const remoteAccounts = accounts.filter(account => cache[account.id]?.summary?.cockpit);
+          const remoteAccounts = selectAutoPollRemoteCodexApiKeyAccounts(accounts, cache);
           let index = 0;
           await Promise.all(Array.from({ length: 2 }, async () => {
             while (canContinue() && index < remoteAccounts.length) {

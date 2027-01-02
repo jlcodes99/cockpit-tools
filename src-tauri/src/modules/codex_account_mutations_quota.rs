@@ -686,6 +686,31 @@ pub fn update_account_pinned(account_id: &str, pinned: bool) -> Result<CodexAcco
     Ok(account)
 }
 
+pub fn update_account_frozen(account_id: &str, frozen: bool) -> Result<CodexAccount, String> {
+    let _guard = CODEX_ACCOUNT_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "Codex 账号写入锁已损坏".to_string())?;
+    if account_id.is_empty() || account_id.contains(['/', '\\', ':']) {
+        return Err("账号 ID 无效".into());
+    }
+    let mut account = load_account_with_unprojected_catalog(account_id, None)?
+        .ok_or_else(|| format!("账号不存在: {account_id}"))?;
+    if account.id != account_id {
+        return Err("账号详情与索引不一致".into());
+    }
+    if account.frozen != frozen {
+        account.frozen = frozen;
+        save_account_with_tombstone_guard(&account)?;
+        logger::log_info(&format!(
+            "[Codex Freeze] 已{}账号: account_id={}",
+            if frozen { "静置" } else { "解除静置" },
+            account_id
+        ));
+    }
+    hide_stale_workbuddy_model_catalog(&mut account);
+    Ok(account)
+}
+
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CodexAccountNoteUpdate {
     pub note: Option<String>,
@@ -1580,7 +1605,10 @@ pub(crate) fn quota_switch_resets(source: &str, now: i64) -> Vec<(i64, String)> 
         &cfg.codex_auto_switch_selected_account_ids,
         &accounts,
     );
-    if !ids.contains(source) || resolve_current_account_id(&accounts).as_deref() != Some(source) {
+    if !ids.contains(source)
+        || resolve_current_account_id(&accounts).as_deref() != Some(source)
+        || accounts.iter().any(|a| a.id == source && a.frozen)
+    {
         return vec![];
     }
     let excluded = crate::modules::codex_pelican::monitor::auto_switch_exclusions();
@@ -1624,6 +1652,7 @@ pub(crate) fn quota_switch_target_allowed(source: &str, target: &str) -> bool {
     );
     ids.contains(source)
         && ids.contains(target)
+        && !accounts.iter().any(|a| (a.id == source || a.id == target) && a.frozen)
         && !crate::modules::codex_pelican::monitor::auto_switch_exclusions().contains(target)
         && crate::modules::codex_quota_sync::is_eligible(target)
         && resolve_current_account_id(&accounts).as_deref() == Some(target)
@@ -1689,6 +1718,13 @@ pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwit
             Some(account) => account,
             None => return Ok(None),
         };
+        if current.frozen {
+            logger::log_info(&format!(
+                "[AutoSwitch][Codex] 当前账号已静置，跳过自动切号: account_id={}",
+                current_id
+            ));
+            return Ok(None);
+        }
 
         let global = (primary_threshold, secondary_threshold);
         let (primary_threshold, secondary_threshold) = switch_order::limits(current, global);
@@ -1707,6 +1743,7 @@ pub(crate) fn pick_auto_switch_target_if_needed() -> Result<Option<CodexAutoSwit
 
         let blocked = crate::modules::codex_pelican::monitor::auto_switch_exclusions();
         exclude_fingerprint_targets(&mut monitored_account_ids, &current_id, &blocked);
+        monitored_account_ids.retain(|id| accounts.iter().any(|a| a.id == *id && !a.frozen));
         let (candidates, excluded) = switch_order::candidates(
             &accounts, &current_id, &monitored_account_ids, global,
         );

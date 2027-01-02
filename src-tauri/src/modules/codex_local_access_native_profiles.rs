@@ -55,6 +55,7 @@ impl NativeHostBridge {
             let collection = self.collection().await?;
             if !collection.account_ids.contains(&route.account_id)
                 || service_account_paused(&collection, &route.account_id)
+                || codex_account::is_account_frozen(&route.account_id)
                 || collection.official_account_bindings.get(&route.account_id) != Some(registration)
             {
                 return Err(native_error(

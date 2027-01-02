@@ -340,6 +340,257 @@ async fn api_key_image_routing_stays_isolated_to_bound_account_pool() {
     assert_eq!(route_profile.route.account_id, "pool-b");
 }
 
+#[tokio::test]
+async fn api_key_image_routing_reports_freeze_only_when_sole_reason() {
+    let (_root, mut host, _request) = fixture(None);
+    set_owner_usable(&mut host);
+    host.account_overrides
+        .get_mut("pool-a")
+        .unwrap()
+        .tokens
+        .refresh_token = Some("fixture-refresh".into());
+    let mut pool_b_account = host.account_overrides["pool-a"].clone();
+    pool_b_account.id = "pool-b".into();
+    pool_b_account.email = "pool-b@example.invalid".into();
+    host.account_overrides.insert("pool-b".into(), pool_b_account);
+
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_ids = vec!["pool-a".into(), "pool-b".into()];
+    collection.image_generation_mode = CodexLocalAccessImageGenerationMode::Enabled;
+    collection.image_generation_model = "gpt-image-2".into();
+    collection.image_generation_account_ids = vec!["pool-a".into(), "pool-b".into()];
+    collection.api_keys = serde_json::from_value(json!([
+        {
+            "id": "key-a",
+            "key": "fixture-key-a",
+            "label": "Key A",
+            "enabled": true,
+            "inheritAccountPool": false,
+            "accountIds": ["pool-a"]
+        },
+        {
+            "id": "key-b",
+            "key": "fixture-key-b",
+            "label": "Key B",
+            "enabled": true,
+            "inheritAccountPool": false,
+            "accountIds": ["pool-b"]
+        }
+    ]))
+    .unwrap();
+    // Shared gateway mode
+    host.profile_dir.take();
+
+    let caller_a = native_contract::Caller {
+        id: "key-a".into(),
+        label: "Key A".into(),
+    };
+    let caller_b = native_contract::Caller {
+        id: "key-b".into(),
+        label: "Key B".into(),
+    };
+    let image_req = native_contract::ImageRouteRequest {
+        model: Some("gpt-image-2".into()),
+        responses_model: None,
+        edit: false,
+        target_account_id: None,
+        force_refresh: false,
+        preferred_account_id: None,
+        excluded_account_ids: vec![],
+    };
+    let lang = crate::modules::config::get_user_config().language;
+    let frozen_msg =
+        crate::modules::i18n::translate(&lang, "codex.freeze.noAvailableAccount", &[]);
+    let frozen_zh =
+        crate::modules::i18n::translate("zh-CN", "codex.freeze.noAvailableAccount", &[]);
+    assert!(frozen_zh.contains("暂无可用账号"), "unexpected zh-CN text: {frozen_zh}");
+
+    // 1) Sole compatible pool-a frozen (paused_account_ids empty) -> 503 no_available_account
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = true;
+    let err = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .expect("frozen-only image source must return an error");
+    assert_eq!((err.status, err.code), (503, "no_available_account"));
+    assert_eq!(err.message, frozen_msg);
+    assert!(err.retry_after.is_none());
+
+    // select_initial_source forwards the same 503 freeze error when no earlier error occurred
+    let mut initial_req = image_req.clone();
+    let initial_err = initial_req
+        .select_initial_source(&host, &caller_a, true)
+        .await
+        .err()
+        .expect("select_initial_source must forward frozen 503");
+    assert_eq!((initial_err.status, initial_err.code), (503, "no_available_account"));
+    assert_eq!(initial_err.message, frozen_msg);
+
+    // 2) key-b bound to unfrozen pool-b keeps routing normally
+    let route_b = native_image_route(&host, &caller_b, image_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(route_b.route.account_id, "pool-b");
+    drop(route_b);
+
+    // 3) Unfreezing pool-a restores key-a image routing
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = false;
+    let route_a = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(route_a.route.account_id, "pool-a");
+    drop(route_a);
+
+    // 4) Preserve paused and incompatible-model 404 image_source_unavailable semantics
+    host.collection_override.as_mut().unwrap().paused_account_ids = vec!["pool-a".into()];
+    let paused_err = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((paused_err.status, paused_err.code), (404, "image_source_unavailable"));
+    host.collection_override.as_mut().unwrap().paused_account_ids.clear();
+
+    let mut unsupported_req = image_req.clone();
+    unsupported_req.model = Some("gpt-image-unavailable".into());
+    let unsupported_err = native_image_route(&host, &caller_a, unsupported_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((unsupported_err.status, unsupported_err.code), (404, "image_source_unavailable"));
+
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = true;
+    let frozen_unsupported = native_image_route(&host, &caller_a, unsupported_req)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((frozen_unsupported.status, frozen_unsupported.code), (404, "image_source_unavailable"));
+
+    host.collection_override
+        .as_mut()
+        .unwrap()
+        .account_model_rules = vec![CodexLocalAccessAccountModelRule {
+        account_id: "pool-a".into(),
+        excluded_models: vec!["gpt-image-2".into()],
+    }];
+    let frozen_excluded = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((frozen_excluded.status, frozen_excluded.code), (404, "image_source_unavailable"));
+
+    // 5a) Same account both paused and frozen -> paused takes precedence (404)
+    host.collection_override
+        .as_mut()
+        .unwrap()
+        .account_model_rules
+        .clear();
+    host.collection_override.as_mut().unwrap().paused_account_ids = vec!["pool-a".into()];
+    let paused_and_frozen = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((paused_and_frozen.status, paused_and_frozen.code), (404, "image_source_unavailable"));
+
+    // 5b) Mixed key-a pool: pool-a frozen & compatible + pool-b unfrozen & disabled -> 503 frozen
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.paused_account_ids.clear();
+    collection.api_keys[0].account_ids = vec!["pool-a".into(), "pool-b".into()];
+    collection.image_generation_account_policies.insert(
+        "pool-b".into(),
+        CodexLocalAccessImageGenerationPolicy::Disabled,
+    );
+    let mixed_frozen_sole = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((mixed_frozen_sole.status, mixed_frozen_sole.code), (503, "no_available_account"));
+    assert_eq!(mixed_frozen_sole.message, frozen_msg);
+
+    // 5c) Mixed key-a pool: pool-a frozen & excluded + pool-b unfrozen & disabled -> 404
+    host.collection_override
+        .as_mut()
+        .unwrap()
+        .account_model_rules = vec![CodexLocalAccessAccountModelRule {
+        account_id: "pool-a".into(),
+        excluded_models: vec!["gpt-image-2".into()],
+    }];
+    let mixed_incompatible = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((mixed_incompatible.status, mixed_incompatible.code), (404, "image_source_unavailable"));
+
+    // 5d) Mixed key-a pool: pool-a frozen & compatible + pool-b paused & compatible -> 503 frozen
+    // (paused members are outside the active scoped pool, matching text routing)
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.account_model_rules.clear();
+    collection.image_generation_account_policies.clear();
+    collection.paused_account_ids = vec!["pool-b".into()];
+    let mixed_with_paused = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((mixed_with_paused.status, mixed_with_paused.code), (503, "no_available_account"));
+    assert_eq!(mixed_with_paused.message, frozen_msg);
+
+    // 5e) Mixed key-a pool: pool-a frozen & compatible + pool-b unfrozen, compatible & cooling -> 404 with retry_after
+    host.collection_override.as_mut().unwrap().paused_account_ids.clear();
+    native_upsert_cooldown(
+        &mut host.cooldowns.lock().unwrap(),
+        "pool-b",
+        "gpt-image-2",
+        429,
+        Some(Duration::from_secs(60)),
+        false,
+        Instant::now(),
+    );
+    let cooling_err = native_image_route(&host, &caller_a, image_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((cooling_err.status, cooling_err.code), (404, "image_source_unavailable"));
+    assert!(cooling_err.retry_after.is_some());
+    host.cooldowns.lock().unwrap().clear();
+
+    // 5f) Pinned preferred_account_id honors freeze when sole constraint, not when also paused
+    let mut pinned_req = image_req.clone();
+    pinned_req.preferred_account_id = Some("pool-a".into());
+    let pinned_frozen = native_image_route(&host, &caller_a, pinned_req.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!((pinned_frozen.status, pinned_frozen.code), (503, "no_available_account"));
+    assert_eq!(pinned_frozen.message, frozen_msg);
+
+    host.collection_override.as_mut().unwrap().paused_account_ids = vec!["pool-a".into()];
+    let pinned_paused_and_frozen = native_image_route(&host, &caller_a, pinned_req)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        (pinned_paused_and_frozen.status, pinned_paused_and_frozen.code),
+        (404, "image_source_unavailable")
+    );
+
+    // 5g) select_initial_source keeps first credential failure when only remaining source is frozen
+    let collection = host.collection_override.as_mut().unwrap();
+    collection.paused_account_ids.clear();
+    collection.custom_routing_rules = serde_json::from_value(json!([{
+        "accountId": "pool-a", "priority": 0, "weight": 1, "isPreferred": true
+    }]))
+    .unwrap();
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = false;
+    host.account_overrides.get_mut("pool-a").unwrap().account_id = Some("bad\nheader".into());
+    host.account_overrides.get_mut("pool-b").unwrap().frozen = true;
+    let mut reselect_req = image_req;
+    let reselect_err = reselect_req
+        .select_initial_source(&host, &caller_a, true)
+        .await
+        .err()
+        .expect("reselect must preserve initial credential error");
+    assert_eq!(reselect_err.code, "credentials_unavailable");
+    assert_eq!(reselect_req.excluded_account_ids, vec!["pool-a".to_string()]);
+}
+
 fn assert_terminal_owner(error: &native_contract::ServiceError, known_reset: Option<i64>) {
     assert_eq!((error.status, error.code), (429, "usage_limit_reached"));
     let details = error
@@ -2538,6 +2789,98 @@ async fn astra_audio_rejected_candidate_keeps_cursor_and_session_until_accepted(
     assert!(commit.unwrap().await.is_some());
     assert_eq!(host.bindings.lock().await.entries[key.as_str()].account, "pool-b");
     assert_eq!(host.routing_cursors.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn frozen_pool_member_is_skipped_and_only_frozen_member_returns_no_available_account() {
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    request.preferred_account_id = None;
+    request.session_id = None;
+    request.thread_id = None;
+
+    // 1) Two members, one frozen: skips frozen member, keeps pool membership intact.
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = true;
+    let routed = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(routed.account_id, "pool-b");
+    assert_eq!(
+        host.collection_override.as_ref().unwrap().account_ids,
+        vec!["pool-a".to_string(), "pool-b".to_string()]
+    );
+
+    // 2) Only remaining pool member is frozen: returns explicit 503 no_available_account.
+    host.collection_override.as_mut().unwrap().account_ids = vec!["pool-a".to_string()];
+    let Err(error) = native_contract::Host::route(&host, &caller(), request.clone()).await else {
+        panic!("expected frozen-only pool member to return an error");
+    };
+    assert_eq!(error.status, 503);
+    assert_eq!(error.code, "no_available_account");
+    let expected_zh =
+        crate::modules::i18n::translate("zh-CN", "codex.freeze.noAvailableAccount", &[]);
+    assert!(expected_zh.contains("暂无可用账号"), "unexpected zh-CN text: {expected_zh}");
+    let lang = crate::modules::config::get_user_config().language;
+    assert_eq!(
+        error.message,
+        crate::modules::i18n::translate(&lang, "codex.freeze.noAvailableAccount", &[])
+    );
+
+    // 3) Frozen-only pool member excluded for the requested model must NOT report the freeze error.
+    let frozen_msg =
+        crate::modules::i18n::translate(&lang, "codex.freeze.noAvailableAccount", &[]);
+    host.collection_override
+        .as_mut()
+        .unwrap()
+        .account_model_rules = vec![CodexLocalAccessAccountModelRule {
+        account_id: "pool-a".into(),
+        excluded_models: vec![request.model.clone()],
+    }];
+    let Err(incompatible_only) =
+        native_contract::Host::route(&host, &caller(), request.clone()).await
+    else {
+        panic!("expected excluded frozen-only pool member to return an error");
+    };
+    assert_eq!(incompatible_only.status, 503);
+    assert_eq!(incompatible_only.code, "no_available_account");
+    assert_ne!(incompatible_only.message, frozen_msg);
+    assert_eq!(
+        incompatible_only.message,
+        "No compatible account is available for this model"
+    );
+
+    // 4) Mixed pool (frozen OAuth excluded for model + unfrozen API key lacking model) must NOT report the freeze error.
+    host.collection_override.as_mut().unwrap().account_ids =
+        vec!["pool-a".to_string(), "pool-b".to_string()];
+    host.account_overrides
+        .get_mut("pool-b")
+        .unwrap()
+        .api_model_catalog = vec!["other-fixture-model".into()];
+    let Err(incompatible_mixed) =
+        native_contract::Host::route(&host, &caller(), request.clone()).await
+    else {
+        panic!("expected mixed incompatible pool to return an error");
+    };
+    assert_eq!(incompatible_mixed.status, 503);
+    assert_eq!(incompatible_mixed.code, "no_available_account");
+    assert_ne!(incompatible_mixed.message, frozen_msg);
+    assert_eq!(
+        incompatible_mixed.message,
+        "No compatible account is available for this model"
+    );
+
+    // 5) Unfreezing restores dispatch with original pool membership.
+    host.collection_override.as_mut().unwrap().account_ids = vec!["pool-a".to_string()];
+    host.collection_override
+        .as_mut()
+        .unwrap()
+        .account_model_rules
+        .clear();
+    host.account_overrides.get_mut("pool-a").unwrap().frozen = false;
+    let restored = native_contract::Host::route(&host, &caller(), request)
+        .await
+        .unwrap();
+    assert_eq!(restored.account_id, "pool-a");
 }
 
 #[path = "codex_pool_quota_floor_tests.rs"]

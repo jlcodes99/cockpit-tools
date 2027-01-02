@@ -2843,6 +2843,17 @@ async fn refresh_quotas_for_account_ids_with_options_and_runtime_snapshot(
             .collect()
     };
 
+    let effective_ids: Vec<String> = if priority
+        == crate::modules::codex_quota_refresh_scheduler::RefreshPriority::Background
+    {
+        let ids = effective_ids;
+        tokio::task::spawn_blocking(move || codex_account::filter_unfrozen_account_ids(&ids))
+            .await
+            .map_err(|error| error.to_string())?
+    } else {
+        effective_ids
+    };
+
     // 去重并保持输入顺序，避免重复刷新同一账号
     let mut seen = HashSet::new();
     let unique_ids: Vec<String> = effective_ids
@@ -2957,6 +2968,10 @@ async fn refresh_all_quotas_with_options(
     let account_ids: Vec<String> = codex_account::list_accounts()
         .into_iter()
         .filter(|account| supports_quota_refresh_for_priority(account, priority))
+        .filter(|account| {
+            priority != crate::modules::codex_quota_refresh_scheduler::RefreshPriority::Background
+                || !account.frozen
+        })
         .filter(|account| !disabled.contains(&account.id))
         .filter(|account| !running_oauth_account_ids.contains(&account.id))
         .map(|account| account.id)

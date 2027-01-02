@@ -4165,6 +4165,14 @@
     "switch": "Cambiar",
     "switched": "Cambiado a {{email}}",
     "switchFailed": "Error al cambiar: {{error}}",
+    "freeze": {
+      "action": "Congelar",
+      "unfreeze": "Descongelar",
+      "badge": "Congelado",
+      "tooltip": "Congelado: pausa la actualización automática de cuota, activación programada, evaluación programada, cambio automático y reparto del grupo; conserva grupos, membresía, vínculos y mínimos",
+      "backgroundSkipped": "La cuenta está congelada; acción automática omitida",
+      "noAvailableAccount": "No hay cuentas disponibles: la cuenta está congelada y se reanudará con su configuración original al descongelarla"
+    },
     "authError": {
       "refreshFailed": "Error al renovar el Token: {{error}}",
       "badge": "Problema de autorización",

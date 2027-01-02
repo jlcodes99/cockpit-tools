@@ -215,6 +215,7 @@ interface CodexAccountState {
   ) => Promise<CodexAccount>;
   updateAccountTags: (accountId: string, tags: string[], options?: { deferRefresh?: boolean }) => Promise<CodexAccount>;
   updateAccountPinned: (accountId: string, pinned: boolean) => Promise<CodexAccount>;
+  updateAccountFrozen: (accountId: string, frozen: boolean) => Promise<CodexAccount>;
   updateAccountEgressProxy: (
     accountId: string,
     egressProxyUrl: string | null,
@@ -612,6 +613,14 @@ export const useCodexAccountStore = create<CodexAccountState>((set, get) => ({
     // A pin response may predate a concurrent edit or deletion.
     const latest = get().accounts.find((item) => item.id === accountId);
     if (latest) get().applyAccountSnapshot({ ...latest, pinned: account.pinned });
+    return account;
+  },
+
+  updateAccountFrozen: async (accountId: string, frozen: boolean) => {
+    const account = await codexService.updateCodexAccountFrozen(accountId, frozen);
+    // A freeze response may predate a concurrent edit or deletion.
+    const latest = get().accounts.find((item) => item.id === accountId);
+    if (latest) get().applyAccountSnapshot({ ...latest, frozen: account.frozen });
     return account;
   },
 

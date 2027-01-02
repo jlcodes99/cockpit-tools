@@ -49,6 +49,33 @@ test('pin completion keeps newer profile fields and never recreates a removed ac
   assert.equal(store.getState().currentAccount, null);
 });
 
+test('freeze completion keeps newer profile fields and never recreates a removed account', async (t) => {
+  const store = await setupStore(t);
+  const before = { id: 'freeze', email: 'freeze@example.invalid', frozen: false, tags: ['old'] } as CodexAccount;
+  const after = { ...before, tags: ['new'] };
+  store.setState({ accounts: [before], accountsLoaded: true, currentAccount: before });
+  const saved = deferred<CodexAccount>();
+  mockIPC((command) => {
+    assert.equal(command, 'update_codex_account_frozen');
+    return saved.promise;
+  });
+  const freeze = store.getState().updateAccountFrozen(before.id, true);
+  store.setState({ accounts: [after], currentAccount: after });
+  saved.resolve({ ...before, frozen: true });
+  await freeze;
+  assert.deepEqual(store.getState().accounts, [{ ...after, frozen: true }]);
+  assert.deepEqual(store.getState().currentAccount, { ...after, frozen: true });
+
+  const removed = deferred<CodexAccount>();
+  mockIPC(() => removed.promise);
+  const unfreeze = store.getState().updateAccountFrozen(before.id, false);
+  store.setState({ accounts: [], currentAccount: null });
+  removed.resolve(before);
+  await unfreeze;
+  assert.deepEqual(store.getState().accounts, []);
+  assert.equal(store.getState().currentAccount, null);
+});
+
 test('a saved Codex account releases the list spinner and cannot be replaced by a stale read', async (t) => {
   const store = await setupStore(t);
   const previous = { id: 'fixture', email: 'fixture@example.invalid', token_generation: 1 } as CodexAccount;

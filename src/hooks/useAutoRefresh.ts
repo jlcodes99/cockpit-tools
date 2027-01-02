@@ -474,7 +474,7 @@ export function useAutoRefresh() {
 
           // Provider balances have their own API, but follow the same group schedule.
           const refreshBalances = async (members: CodexAccount[], minutes?: number) => {
-            const keys = members.filter(a => isCodexApiKeyAccount(a) && !isCodexNewApiAccount(a));
+            const keys = members.filter(a => !a.frozen && isCodexApiKeyAccount(a) && !isCodexNewApiAccount(a));
             if (!keys.length) return;
             const ids = new Set(minutes === undefined
               ? await getCodexInheritPlatformQuotaRefreshAccountIds(keys.map(a => a.id))
@@ -521,13 +521,14 @@ export function useAutoRefresh() {
                 // 首次加载或切号会重建任务，旧任务不能套用之前的刷新间隔。
                 const currentId = useCodexAccountStore.getState().currentAccount?.id;
                 if (!currentId || currentId !== codexCurrentAccountId) return;
+                if (useCodexAccountStore.getState().currentAccount?.frozen) return;
                 try {
                   await invoke('refresh_current_codex_quota', { background: true });
                   await fetchCodexAccounts();
                   await fetchCurrentCodexAccount();
                 } finally {
                   const currentAccount = useCodexAccountStore.getState().currentAccount;
-                  if (currentAccount?.id === currentId && isCodexApiKeyAccount(currentAccount)
+                  if (currentAccount?.id === currentId && !currentAccount.frozen && isCodexApiKeyAccount(currentAccount)
                     && !(await getCodexQuotaRefreshDisabledAccountIds()).has(currentId)) {
                     await refreshCodexApiKeyUsageForAccounts([currentAccount]).catch((error) => {
                       console.error('[AutoRefresh] Codex API Key usage refresh failed:', error);

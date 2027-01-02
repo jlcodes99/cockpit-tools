@@ -14,3 +14,15 @@ test('pending Codex accounts skip all quota refreshes until login, then honor au
   assert.equal(plus(saved), true);
   assert.equal(free(saved), false);
 });
+
+test('frozen Codex accounts skip automatic quota refresh while remaining supported for manual refresh', () => {
+  const plus = createCodexAutomaticQuotaRefreshPredicate(['plus']);
+  const frozen = {
+    plan_type: 'plus',
+    frozen: true,
+    tokens: { access_token: 'access', refresh_token: 'refresh' },
+  } as CodexAccount;
+  assert.equal(supportsCodexQuotaRefresh(frozen), true);
+  assert.equal(plus(frozen), false);
+  assert.equal(plus({ ...frozen, frozen: false }), true);
+});

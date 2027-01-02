@@ -113,7 +113,7 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
     let include_secondary =
         quota_reset_window == "either" || quota_reset_window == "secondary_window";
 
-    let accounts = if task.use_api_service_pool {
+    let mut accounts = if task.use_api_service_pool {
         codex_account::load_accounts_for_routing(account_ids)
             .filter(codex_wakeup::is_pool_wakeup_account)
             .collect::<Vec<_>>()
@@ -123,6 +123,7 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
             .filter(|account| !codex_account::is_account_background_auth_blocked(account))
             .collect()
     };
+    accounts.retain(|account| !account.frozen);
     let after = task.last_run_at.unwrap_or(task.created_at);
     // Compare each scheduled event with the last exhausted window, even on a late tick.
     for account in &accounts {
@@ -416,6 +417,7 @@ async fn refresh_after_wakeup(
 enum RunOutcome {
     Completed(codex_wakeup::CodexWakeupBatchResult),
     SkippedAuth,
+    SkippedFrozen,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -507,6 +509,23 @@ fn finalize_task_outcome(
             if let Err(err) = codex_wakeup::mark_task_run_skipped_auth(completed) {
                 logger::log_warn(&format!(
                     "[CodexWakeup] 记录唤醒鉴权跳过状态失败: task_id={}, error={}",
+                    completed.id, err
+                ));
+            }
+            Ok(None)
+        }
+        Ok(RunOutcome::SkippedFrozen) => {
+            if let Some(claim) = stagger_claim {
+                if let Err(err) = stagger::skip_claim(&claim, "skipped_account_frozen") {
+                    logger::log_warn(&format!(
+                        "[CodexWakeup] 更新错位唤醒静置跳过状态失败: task_id={}, error={}",
+                        completed.id, err
+                    ));
+                }
+            }
+            if let Err(err) = codex_wakeup::mark_task_run_skipped_frozen(completed) {
+                logger::log_warn(&format!(
+                    "[CodexWakeup] 记录唤醒静置跳过状态失败: task_id={}, error={}",
                     completed.id, err
                 ));
             }
@@ -672,6 +691,21 @@ async fn run_task(
             Some(ids) => batch_task.account_ids = ids,
             None => return Ok(RunOutcome::SkippedAuth),
         }
+        if require_enabled {
+            let before_freeze = batch_task.account_ids.len();
+            let candidate_ids = batch_task.account_ids.clone();
+            batch_task.account_ids = codex_wakeup::run_state_task(move || {
+                Ok(codex_account::filter_unfrozen_account_ids(&candidate_ids))
+            })
+            .await?;
+            if before_freeze > 0 && batch_task.account_ids.is_empty() {
+                logger::log_info(&format!(
+                    "[CodexWakeup] 目标账号均已静置，跳过本次定时唤醒: task_id={}",
+                    task.id
+                ));
+                return Ok(RunOutcome::SkippedFrozen);
+            }
+        }
         Box::pin(crate::modules::codex_wakeup_confirmation::dispatch(
             app, &batch_task, require_enabled, cancel_flag, async {
                 let mut ids = batch_task.account_ids.clone();
@@ -684,6 +718,21 @@ async fn run_task(
                         TaskAuthOutcome::SkippedAuth => return Ok(RunOutcome::SkippedAuth),
                         TaskAuthOutcome::PoolEmpty => return Err("CODEX_WAKEUP_POOL_EMPTY".into()),
                     };
+                }
+                if require_enabled {
+                    let before_freeze = ids.len();
+                    let candidate_ids = ids;
+                    ids = codex_wakeup::run_state_task(move || {
+                        Ok(codex_account::filter_unfrozen_account_ids(&candidate_ids))
+                    })
+                    .await?;
+                    if before_freeze > 0 && ids.is_empty() {
+                        logger::log_info(&format!(
+                            "[CodexWakeup] 确认前目标账号均已静置，跳过本次定时唤醒: task_id={}",
+                            task.id
+                        ));
+                        return Ok(RunOutcome::SkippedFrozen);
+                    }
                 }
                 let expected = task.clone();
                 codex_wakeup::run_state_task(move || {

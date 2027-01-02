@@ -4213,6 +4213,14 @@
     "switch": "Ganti",
     "switched": "Beralih ke {{email}}",
     "switchFailed": "Penggantian gagal: {{error}}",
+    "freeze": {
+      "action": "Bekukan",
+      "unfreeze": "Aktifkan kembali",
+      "badge": "Dibekukan",
+      "tooltip": "Dibekukan: menjeda penyegaran kuota otomatis, bangun terjadwal, tolok ukur terjadwal, pindah otomatis, dan distribusi pool sambil mempertahankan grup, anggota pool, ikatan, dan batas minimum",
+      "backgroundSkipped": "Akun dibekukan; tindakan otomatis dilewati",
+      "noAvailableAccount": "Tidak ada akun tersedia: akun sedang dibekukan dan akan kembali ke konfigurasi semula setelah diaktifkan kembali"
+    },
     "authError": {
       "refreshFailed": "Penyegaran Token gagal: {{error}}",
       "badge": "Masalah Otorisasi",

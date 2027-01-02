@@ -1015,6 +1015,17 @@ async fn commit_observation(
 
 async fn run(app: &AppHandle, job: Schedule, at: i64) -> Result<(), String> {
     let settings = &job.settings;
+    let account_id = settings.account_id.clone();
+    let frozen = tokio::task::spawn_blocking(move || codex_account::is_account_frozen(&account_id))
+        .await
+        .unwrap_or(false);
+    if frozen {
+        logger::log_info(&format!(
+            "[Pelican] 账号已静置，跳过本次定时测智: account_id={}",
+            settings.account_id
+        ));
+        return Ok(());
+    }
     let mut request = Box::pin(observe(settings, at));
     let observed = loop {
         tokio::select! {

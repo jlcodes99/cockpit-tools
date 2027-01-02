@@ -4165,6 +4165,14 @@
     "switch": "Przełącz",
     "switched": "Przełączono na {{email}}",
     "switchFailed": "Nie udało się przełączyć: {{error}}",
+    "freeze": {
+      "action": "Zamroź",
+      "unfreeze": "Odmroź",
+      "badge": "Zamrożone",
+      "tooltip": "Zamrożone: wstrzymuje automatyczne odświeżanie limitu, zaplanowane wybudzanie, zaplanowany test, automatyczne przełączanie i przydzielanie z puli przy zachowaniu grup, członkostwa, powiązań i progów",
+      "backgroundSkipped": "Konto jest zamrożone; pominięto akcję automatyczną",
+      "noAvailableAccount": "Brak dostępnego konta: konto jest zamrożone i wróci do pierwotnej konfiguracji po odmrożeniu"
+    },
     "authError": {
       "refreshFailed": "Nie udało się odświeżyć Tokenu: {{error}}",
       "badge": "Problem z autoryzacją",

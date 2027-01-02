@@ -95,6 +95,7 @@ fn native_local_fallback_model(
     if plan.provider
         || !plan.account_ids.contains(&account.id)
         || service_account_paused(collection, &account.id)
+        || account.frozen
         || request.excluded_account_ids.contains(&account.id)
     {
         return Err(native_error(
@@ -174,6 +175,7 @@ impl NativeHostBridge {
         self.profile_dir.is_none()
             && collection.account_ids.contains(&account.to_string())
             && !service_account_paused(&collection, account)
+            && !codex_account::is_account_frozen(account)
             && collection
                 .official_account_bindings
                 .get(account)
