@@ -475,6 +475,9 @@ pub struct CodexQuota {
     /// 主窗口是否存在（接口返回）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hourly_window_present: Option<bool>,
+    /// 主窗口百分比的观测时刻 (Unix 秒)；部分更新只推进被观测窗口。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hourly_observed_at: Option<i64>,
     /// 周配额百分比 (0-100)
     pub weekly_percentage: i32,
     /// 周配额重置时间 (Unix timestamp)
@@ -485,6 +488,9 @@ pub struct CodexQuota {
     /// 次窗口是否存在（接口返回）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_window_present: Option<bool>,
+    /// 次窗口百分比的观测时刻 (Unix 秒)；部分更新只推进被观测窗口。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_observed_at: Option<i64>,
     /// 主动重置次数（rate-limit reset credits）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits_available: Option<i64>,
@@ -767,8 +773,14 @@ impl CodexAccount {
         });
     }
 
-    pub fn replace_quota_preserving_team_history(&mut self, quota: CodexQuota, observed_at: i64) {
+    pub fn replace_quota_preserving_team_history(
+        &mut self,
+        mut quota: CodexQuota,
+        observed_at: i64,
+    ) {
         self.remember_team_quota();
+        quota.hourly_observed_at = Some(observed_at);
+        quota.weekly_observed_at = Some(observed_at);
         self.quota = Some(quota);
         self.usage_updated_at = Some(observed_at);
         self.remember_team_quota();

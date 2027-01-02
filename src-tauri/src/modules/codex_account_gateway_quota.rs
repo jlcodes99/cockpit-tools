@@ -27,7 +27,7 @@ fn merge_gateway_quota(
 ) -> bool {
     let mut changed = false;
     let legacy = quota.hourly_window_present.is_none() && quota.weekly_window_present.is_none();
-    for (window, key, percent, reset, minutes, present) in [
+    for (window, key, percent, reset, minutes, present, observed) in [
         (
             snapshot.primary,
             "primary_window",
@@ -35,6 +35,7 @@ fn merge_gateway_quota(
             &mut quota.hourly_reset_time,
             &mut quota.hourly_window_minutes,
             &mut quota.hourly_window_present,
+            &mut quota.hourly_observed_at,
         ),
         (
             snapshot.secondary,
@@ -43,6 +44,7 @@ fn merge_gateway_quota(
             &mut quota.weekly_reset_time,
             &mut quota.weekly_window_minutes,
             &mut quota.weekly_window_present,
+            &mut quota.weekly_observed_at,
         ),
     ] {
         let Some(window) = window else { continue };
@@ -73,6 +75,7 @@ fn merge_gateway_quota(
             continue;
         }
         *percent = display;
+        *observed = Some(now);
         *reset = Some(deadline);
         *minutes = duration;
         *present = Some(true);
@@ -128,7 +131,16 @@ pub(crate) fn save_gateway_quota(
     if !merge_gateway_quota(&mut quota, snapshot, now) {
         return Ok(());
     }
+    // A partial header observation only advances the windows it contained;
+    // restoring the merged per-window times keeps the sibling percentage
+    // paired with the cutoff at which it was actually observed.
+    let hourly_observed_at = quota.hourly_observed_at;
+    let weekly_observed_at = quota.weekly_observed_at;
     current.replace_quota_preserving_team_history(quota, now);
+    if let Some(quota) = current.quota.as_mut() {
+        quota.hourly_observed_at = hourly_observed_at;
+        quota.weekly_observed_at = weekly_observed_at;
+    }
     save_account_with_tombstone_guard(&current)?;
     // A partial observation must never supersede a full usage query, mark
     // reserve checks verified, or trigger another network request.
@@ -161,6 +173,7 @@ mod gateway_quota_merge_tests {
         quota.hourly_window_present = Some(true);
         quota.hourly_reset_time = Some(500);
         quota.weekly_percentage = 74;
+        quota.weekly_observed_at = Some(50);
         quota.weekly_window_present = Some(true);
         quota.weekly_reset_time = Some(900);
         quota.reset_credits_available = Some(2);
@@ -176,6 +189,8 @@ mod gateway_quota_merge_tests {
         assert_eq!(quota.hourly_percentage, 11);
         assert_eq!(quota.hourly_reset_time, Some(500));
         assert_eq!(quota.weekly_percentage, 74);
+        assert_eq!(quota.hourly_observed_at, Some(100));
+        assert_eq!(quota.weekly_observed_at, Some(50));
         assert_eq!(quota.weekly_reset_time, Some(900));
         assert_eq!(quota.reset_credits_available, Some(2));
         let raw = quota.raw_data.as_ref().unwrap();

@@ -263,10 +263,12 @@ fn parse_quota_from_usage(usage: &UsageResponse, raw_body: &str) -> Result<Codex
         hourly_reset_time,
         hourly_window_minutes,
         hourly_window_present: Some(primary_window.is_some()),
+        hourly_observed_at: None,
         weekly_percentage,
         weekly_reset_time,
         weekly_window_minutes,
         weekly_window_present: Some(secondary_window.is_some()),
+        weekly_observed_at: None,
         raw_data,
     })
 }
@@ -345,9 +347,13 @@ async fn refresh_account_quota_once(account_id: &str) -> Result<CodexQuota, Stri
         sync_plan_type_from_token(&mut account, result.plan_type);
     }
 
-    account.quota = Some(result.quota.clone());
+    let observed_at = chrono::Utc::now().timestamp();
+    let mut quota = result.quota.clone();
+    quota.hourly_observed_at = Some(observed_at);
+    quota.weekly_observed_at = Some(observed_at);
+    account.quota = Some(quota);
     account.quota_error = None;
-    account.usage_updated_at = Some(chrono::Utc::now().timestamp());
+    account.usage_updated_at = Some(observed_at);
     codex_account::save_account(&account)?;
 
     Ok(result.quota)

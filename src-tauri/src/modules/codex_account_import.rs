@@ -3405,6 +3405,12 @@ pub fn confirm_codex_batch_import(
                     .replace_quota_preserving_team_history(quota, chrono::Utc::now().timestamp());
                 account.quota_error = None;
                 account.usage_updated_at = Some(chrono::Utc::now().timestamp());
+                // The cached quota was probed during preview at an unknown
+                // time; do not pair its percentages with the import moment.
+                if let Some(quota) = account.quota.as_mut() {
+                    quota.hourly_observed_at = None;
+                    quota.weekly_observed_at = None;
+                }
                 save_account(&account)?;
             }
             if apply_portable_account_metadata(&mut account, &cached.metadata) {

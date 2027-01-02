@@ -1,5 +1,5 @@
 import type { CodexApiKeyUsageState } from '../services/codexApiKeyUsageRefreshService';
-import { getCodexQuotaWindows, type CodexAccount } from '../types/codex';
+import { getCodexQuotaWindows, isCodexApiKeyAccount, isCodexChatgptPlanAccount, type CodexAccount } from '../types/codex';
 import type { CodexLocalAccessAccountWindowQuery, CodexLocalAccessAccountWindowStats } from '../types/codexLocalAccess';
 import { buildCodexAccountWindowStatQueries, CODEX_WINDOW_FALLBACK_MINUTES, type CodexWindowStats } from './codexWindowStats';
 
@@ -60,11 +60,25 @@ export function buildCodexAccountWindowStatsScope(
     const summary = state?.summary;
     // A failed refresh can retain the last summary and update the attempt timestamp.
     const sampleAt = !state?.unavailable && !state?.error ? state?.updatedAt ?? null : null;
+    // Each official window carries the time its percentage was observed
+    // (Unix seconds); partial gateway updates advance only the windows
+    // they contained. API key and ChatGPT plan accounts display quota
+    // from another source, so their estimate stays hidden. Without an
+    // observation time the estimate also stays hidden instead of
+    // dividing live cost by a stale percentage.
+    const ownQuota = !isCodexApiKeyAccount(account) && !isCodexChatgptPlanAccount(account);
+    const sampleAtFor = (observedAt: number | null) => ownQuota
+      && typeof observedAt === 'number' && Number.isSafeInteger(observedAt) && observedAt > 0
+      ? observedAt * 1000 : null;
     const windows: Window[] = summary?.mode === 'token_plan' && summary.planName === 'Kimi Code'
       ? kimiWindows(summary.details ?? [], nowSeconds, sampleAt)
       : getCodexQuotaWindows(account.quota)
       .filter((window) => window.id === 'primary' || window.id === 'secondary')
-      .map((window) => ({ id: window.id, resetTime: finiteOrNull(window.resetTime), windowMinutes: finiteOrNull(window.windowMinutes) }));
+      .map((window) => ({
+        id: window.id, resetTime: finiteOrNull(window.resetTime),
+        windowMinutes: finiteOrNull(window.windowMinutes),
+        sampleAt: sampleAtFor(window.observedAt), remainingPercent: window.remainingPercent,
+      }));
     return windows.length ? [{ id, windows }] : [];
   });
   if (!members.length) return null;

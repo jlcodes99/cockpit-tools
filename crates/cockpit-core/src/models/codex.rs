@@ -167,6 +167,9 @@ pub struct CodexQuota {
     /// 主窗口是否存在（接口返回）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hourly_window_present: Option<bool>,
+    /// 主窗口百分比的观测时刻 (Unix 秒)；部分更新只推进被观测窗口。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hourly_observed_at: Option<i64>,
     /// 周配额百分比 (0-100)
     pub weekly_percentage: i32,
     /// 周配额重置时间 (Unix timestamp)
@@ -177,6 +180,9 @@ pub struct CodexQuota {
     /// 次窗口是否存在（接口返回）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_window_present: Option<bool>,
+    /// 次窗口百分比的观测时刻 (Unix 秒)；部分更新只推进被观测窗口。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_observed_at: Option<i64>,
     /// 原始响应数据
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_data: Option<serde_json::Value>,

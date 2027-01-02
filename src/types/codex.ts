@@ -276,6 +276,8 @@ export interface CodexQuota {
   hourly_window_minutes?: number;
   /** 主窗口是否存在（接口返回） */
   hourly_window_present?: boolean;
+  /** 主窗口百分比的观测时刻 (Unix 秒)；部分更新只推进被观测窗口 */
+  hourly_observed_at?: number | null;
   /** 周配额百分比 (0-100) */
   weekly_percentage: number;
   /** 周配额重置时间 (Unix timestamp) */
@@ -284,6 +286,8 @@ export interface CodexQuota {
   weekly_window_minutes?: number;
   /** 次窗口是否存在（接口返回） */
   weekly_window_present?: boolean;
+  /** 次窗口百分比的观测时刻 (Unix 秒)；部分更新只推进被观测窗口 */
+  weekly_observed_at?: number | null;
   /** 主动重置次数（rate-limit reset credits） */
   reset_credits_available?: number;
   /** 主动重置明细（rate-limit reset credits） */
@@ -1605,6 +1609,8 @@ export interface CodexQuotaWindow {
   percentage: number;
   /** 账号快照中本窗口的剩余比例，未应用前端取整或周额度限制。 */
   remainingPercent: number | null;
+  /** 本窗口百分比的观测时刻 (Unix 秒)，未知时为 null。 */
+  observedAt: number | null;
   resetTime?: number;
   windowMinutes?: number;
 }
@@ -1705,6 +1711,7 @@ export function getCodexQuotaWindows(
       label: getCodexQuotaWindowLabel(quota.hourly_window_minutes, "hourly"),
       percentage: Math.round(effective.hourly ?? 0),
       remainingPercent: effective.hourly == null ? null : quota.hourly_percentage,
+      observedAt: quota.hourly_observed_at ?? null,
       resetTime: quota.hourly_reset_time,
       windowMinutes: quota.hourly_window_minutes,
     });
@@ -1716,6 +1723,7 @@ export function getCodexQuotaWindows(
       label: getCodexQuotaWindowLabel(quota.weekly_window_minutes, "weekly"),
       percentage: Math.round(effective.weekly ?? 0),
       remainingPercent: effective.weekly,
+      observedAt: quota.weekly_observed_at ?? null,
       resetTime: quota.weekly_reset_time,
       windowMinutes: quota.weekly_window_minutes,
     });
