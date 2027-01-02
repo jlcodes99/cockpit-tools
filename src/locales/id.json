@@ -6298,6 +6298,7 @@
         "capabilityDesc": "gpt-image-2 ditampilkan atau disembunyikan otomatis berdasarkan sakelar layanan, paket akun, dan status kemampuan gambar yang tercatat.",
         "compactionModel": "Model kompresi konteks",
         "compactionPlaceholder": "Kosongkan untuk memakai model percakapan",
+        "compactionFollow": "Model percakapan",
         "compactionHint": "Berlaku untuk kompresi otomatis dan /compact pada semua kunci. Pilih model yang tersedia dan mendukung panjang konteks saat ini, seperti gpt-6-luna. Akun lain dapat memproses riwayat.",
         "rulesTitle": "Aturan Model",
         "claudeCodePreset": "Prasetel Claude Code",

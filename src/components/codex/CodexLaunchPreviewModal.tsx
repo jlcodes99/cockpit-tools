@@ -1,3 +1,4 @@
+import { getCodexLocalAccessState, updateCodexLocalAccessModelRules } from "../../services/codexLocalAccessService";
 import { QuickActions } from "../quick-actions/QuickActions";
 import { CodexAccountPlanBadge } from "./CodexAccountPlanBadge";
 import { CodexConfigMaintenance } from './CodexConfigMaintenance';
@@ -23,6 +24,7 @@ import {
   ChevronDown,
   CircleAlert,
   ImagePlus,
+  Minimize2,
   KeyRound,
   Link2,
   Play,
@@ -428,6 +430,43 @@ export function CodexLaunchPreviewModal({
     (!configLoadError || configLoadError === "CODEX_LAUNCH_PREVIEW_CONFIG_CHANGED") && loadedConfig !== null;
   const usesServiceCatalog = mode === "apiService" ||
     (mode === "instance" && selectedInstance?.bindAccountId === CODEX_API_SERVICE_BIND_ID);
+  const [compaction, setCompaction] = useState<{ model: string; ids: string[] } | null>(null);
+  const [compactionSaving, setCompactionSaving] = useState(false);
+  useEffect(() => {
+    setCompaction(null);
+    if (!usesServiceCatalog) return;
+    let active = true;
+    void getCodexLocalAccessState().then(({ collection, modelIds }) => {
+      if (active && collection?.gatewayMode === "native") {
+        setCompaction({ model: collection.compactionModel ?? "", ids: modelIds });
+      }
+    }).catch((cause) => {
+      if (active) setError(String(cause));
+    });
+    return () => { active = false; };
+  }, [usesServiceCatalog, setError]);
+
+  async function saveCompactionModel(model: string) {
+    setCompactionSaving(true);
+    setError(null);
+    try {
+      // Read the latest rules at save time, including edits made in the API service panel.
+      const { collection } = await getCodexLocalAccessState();
+      if (collection?.gatewayMode !== "native") {
+        setCompaction(null);
+        return;
+      }
+      const saved = await updateCodexLocalAccessModelRules(
+        collection.modelAliases, collection.excludedModels, model,
+      );
+      setCompaction({ model: saved.collection?.compactionModel ?? "", ids: saved.modelIds });
+      setNotice(t("codex.apiService.models.rulesSaved"));
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setCompactionSaving(false);
+    }
+  }
   const effectiveLaunchAccount = account ?? currentAccount;
   // A retained route must not project over an API Service or API key preview.
   const routingEnabledForSave = Boolean(
@@ -495,6 +534,7 @@ export function CodexLaunchPreviewModal({
       .filter((group) => group.models.length > 0 || group.discovery);
   }, [account, accounts, routingRoutes, routingEnabledForSave]);
   const busy =
+    compactionSaving ||
     speedSaving ||
     saving ||
     changingInstance ||
@@ -2299,6 +2339,38 @@ export function CodexLaunchPreviewModal({
                     : t("codex.contextOverride.adjust", "调整上下文")}
                 </button>
               </section>
+              {usesServiceCatalog && compaction && (
+                <section className="codex-launch-preview-tool-row">
+                  <div className="codex-launch-preview-tool-icon">
+                    <Minimize2 size={16} />
+                  </div>
+                  <div className="codex-launch-preview-tool-copy">
+                    <h3>{t("codex.apiService.models.compactionModel")}</h3>
+                    <p>{t("codex.apiService.models.compactionHint")}</p>
+                  </div>
+                  <SingleSelectDropdown
+                    className="codex-compaction-select"
+                    variant="compact"
+                    ariaLabel={t("codex.apiService.models.compactionModel")}
+                    disabled={configBusy}
+                    value={compaction.model}
+                    placeholder={compaction.model}
+                    onChange={(model) => void saveCompactionModel(model)}
+                    search={{
+                      label: t("workspaceUi.searchModels"),
+                      emptyLabel: t("workspaceUi.noMatches"),
+                    }}
+                    menuWidth={276}
+                    menuMaxHeight={280}
+                    options={[
+                      { value: "", label: t("codex.apiService.models.compactionFollow") },
+                      ...Array.from(new Set(["gpt-6-luna", compaction.model, ...compaction.ids]))
+                        .filter((id) => id && !/(?:^|\/)(?:gpt-image-|grok-imagine-|codex-auto-review$)/i.test(id))
+                        .map((id) => ({ value: id, label: id })),
+                    ]}
+                  />
+                </section>
+              )}
               {!isDeepSeekSubject && (
                 <section className="codex-launch-preview-tool-row">
                   <div className="codex-launch-preview-tool-icon">

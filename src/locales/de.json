@@ -6250,6 +6250,7 @@
         "capabilityDesc": "gpt-image-2 wird je nach Dienstschalter, Kontotarif und aufgezeichnetem Bildfähigkeitsstatus automatisch angezeigt oder ausgeblendet.",
         "compactionModel": "Modell für Kontextkomprimierung",
         "compactionPlaceholder": "Leer lassen, um das Konversationsmodell zu verwenden",
+        "compactionFollow": "Konversationsmodell",
         "compactionHint": "Gilt für automatische Komprimierung und /compact für alle Schlüssel. Wähle ein verfügbares Modell, das die aktuelle Kontextlänge unterstützt, etwa gpt-6-luna. Ein anderes Konto kann den Verlauf verarbeiten.",
         "rulesTitle": "Modellregeln",
         "claudeCodePreset": "Claude-Code-Vorlage",

@@ -6553,6 +6553,7 @@
         "capabilityDesc": "gpt-image-2 is shown or hidden automatically based on the service switch, account plan, and recorded image capability state.",
         "compactionModel": "Context compaction model",
         "compactionPlaceholder": "Leave blank to use the conversation model",
+        "compactionFollow": "Use conversation model",
         "compactionHint": "Applies to auto-compaction and /compact for all keys. Choose an available model that fits the context, such as gpt-6-luna. Another account may process the history.",
         "rulesTitle": "Model Rules",
         "claudeCodePreset": "Claude Code preset",

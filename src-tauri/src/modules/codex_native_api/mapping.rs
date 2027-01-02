@@ -259,9 +259,8 @@ async fn prepare_excluding_inner(
     let remote_compaction = compact || body["input"].as_array()
         .and_then(|items| items.last())
         .is_some_and(|item| item["type"] == "compaction_trigger");
-    let summary_request = remote_compaction || super::identity::is_summary_request(incoming, &body)?;
     if let Some(target) = execution.policy.compaction_model.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if summary_request {
+        if remote_compaction || super::identity::is_summary_request(incoming, &body)? {
             model = target.to_owned();
             body["model"] = Value::String(model.clone());
         }
@@ -366,7 +365,7 @@ async fn prepare_excluding_inner(
         image_input: image_input(&body),
         excluded_account_ids,
         requires_permit: true,
-        required_capabilities: super::capabilities::collect(&body, summary_request),
+        required_capabilities: super::capabilities::collect(&body, remote_compaction),
         capability_fallback_from,
         auxiliary: websocket.then(|| "responses.websocket".to_owned()),
     };

@@ -6250,6 +6250,7 @@
         "capabilityDesc": "gpt-image-2 viene mostrato o nascosto automaticamente in base all’interruttore del servizio, al piano account e allo stato registrato della capacità immagini.",
         "compactionModel": "Modello per la compattazione del contesto",
         "compactionPlaceholder": "Lascia vuoto per usare il modello della conversazione",
+        "compactionFollow": "Modello della conversazione",
         "compactionHint": "Si applica alla compattazione automatica e a /compact per tutte le chiavi. Scegli un modello disponibile che supporti la lunghezza del contesto corrente, ad esempio gpt-6-luna. Un altro account può elaborare la cronologia.",
         "rulesTitle": "Regole modelli",
         "claudeCodePreset": "Preset Claude Code",

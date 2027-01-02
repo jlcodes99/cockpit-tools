@@ -6553,6 +6553,7 @@
         "capabilityDesc": "gpt-image-2 会根据服务开关、账号套餐和已记录的图片能力状态自动暴露或隐藏。",
         "compactionModel": "上下文压缩模型",
         "compactionPlaceholder": "留空跟随对话模型",
+        "compactionFollow": "跟随对话模型",
         "compactionHint": "适用于所有密钥的自动压缩和 /compact。请选择密钥可用且支持当前上下文长度的模型，例如 gpt-6-luna。压缩可能由其他账号处理。",
         "rulesTitle": "模型规则",
         "claudeCodePreset": "Claude Code 预设",

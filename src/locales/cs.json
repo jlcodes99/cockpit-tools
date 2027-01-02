@@ -6250,6 +6250,7 @@
         "capabilityDesc": "gpt-image-2 se automaticky zobrazí nebo skryje podle přepínače služby, tarifu účtu a zaznamenaného stavu obrazových schopností.",
         "compactionModel": "Model pro kompresi kontextu",
         "compactionPlaceholder": "Prázdné pole použije model konverzace",
+        "compactionFollow": "Použít model konverzace",
         "compactionHint": "Platí pro automatickou kompresi i /compact u všech klíčů. Vyberte dostupný model podporující aktuální velikost kontextu, například gpt-6-luna. Historii může zpracovat jiný účet.",
         "rulesTitle": "Pravidla modelů",
         "claudeCodePreset": "Předvolba Claude Code",

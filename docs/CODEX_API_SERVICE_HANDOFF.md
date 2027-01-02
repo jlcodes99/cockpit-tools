@@ -12,24 +12,30 @@ The repository was imported from `jlcodes99/cockpit-tools` at commit
 ## Context compaction model
 
 The native API service can route Codex context compaction to a separate public
-model ID while leaving the conversation model unchanged. Configure the
-compaction_model in the local access collection, or set Context compaction
-model in API Service > Model Rules. An empty setting inherits the conversation
-model. Existing collections load with the setting empty, so upgrades preserve
-their previous behavior.
+model ID while leaving the conversation model unchanged. In Codex Launch
+Preview for API Service, choose **Context compaction model** to save immediately.
+Alternatively, enter a public model ID in **API Service > Model Rules** and
+save the rules. Both edit the same service-wide `compactionModel` field.
+Existing collections omit this optional field. Clear it to use the client
+model again. Choose a model with enough context for the entire summary input.
 
-Automatic compaction, the Responses v2 trigger, and /v1/responses/compact
+Automatic and manual Codex summaries, the Responses v2 trigger, and `/v1/responses/compact`
 share this setting. The configured model is resolved inside the requesting API
 key's scope, so its ordinary model rules, mappings, account catalog, and usage
 logging still apply. Remote compaction excludes accounts and model mappings
 identified as DeepSeek because they cannot implement Codex's remote compaction
-protocol. If no compatible account supports the chosen model, routing fails
-without sending a compaction request upstream.
+protocol. The override adds no fallback to the conversation model. Existing
+model mappings still apply. A different eligible account may receive the history.
 
-On a mixed pool, Codex's local compaction fallback is determined by the
-official Codex profile's remote_compaction_v2 capability. The independent
-model setting also covers remote v2 compaction and manual endpoint requests.
-It does not turn that profile-wide capability on for a mixed pool.
+Mixed pools can keep local compaction. The gateway recognizes Codex's
+`request_kind=compaction` metadata on ordinary Responses requests and the
+known stock prompt on older clients. A custom prompt without metadata may
+be indistinguishable from a normal turn. The setting does not enable
+`remote_compaction_v2` or change the provider's advertised capabilities.
+
+To verify, send a normal turn, run `/compact`, then send another turn. Compare
+`requestedModel` and `upstreamModel` in the API Service request log. The
+client's session record alone can still show the conversation model.
 
 ## Architecture
 

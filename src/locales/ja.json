@@ -6250,6 +6250,7 @@
         "capabilityDesc": "gpt-image-2 は、サービススイッチ、アカウントプラン、記録された画像機能状態に基づいて自動的に表示または非表示になります。",
         "compactionModel": "コンテキスト圧縮モデル",
         "compactionPlaceholder": "空欄の場合は会話モデルを使用",
+        "compactionFollow": "会話モデルを使用",
         "compactionHint": "すべてのキーの自動圧縮と /compact に適用されます。現在のコンテキスト長に対応する利用可能なモデル（gpt-6-luna など）を選んでください。別のアカウントで履歴を処理する場合があります。",
         "rulesTitle": "モデルルール",
         "claudeCodePreset": "Claude Code プリセット",

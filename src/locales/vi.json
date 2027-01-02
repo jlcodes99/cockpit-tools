@@ -6250,6 +6250,7 @@
         "capabilityDesc": "gpt-image-2 được tự động hiển thị hoặc ẩn theo công tắc dịch vụ, gói tài khoản và trạng thái năng lực ảnh đã ghi nhận.",
         "compactionModel": "Mô hình nén ngữ cảnh",
         "compactionPlaceholder": "Để trống để dùng mô hình hội thoại",
+        "compactionFollow": "Mô hình hội thoại",
         "compactionHint": "Áp dụng cho tính năng nén tự động và /compact trên mọi khóa. Hãy chọn mô hình có sẵn hỗ trợ độ dài ngữ cảnh hiện tại, chẳng hạn gpt-6-luna. Tài khoản khác có thể xử lý lịch sử.",
         "rulesTitle": "Quy tắc mô hình",
         "claudeCodePreset": "Mẫu Claude Code",
