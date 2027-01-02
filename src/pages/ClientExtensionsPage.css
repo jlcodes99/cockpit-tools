@@ -283,7 +283,9 @@
   min-height: 110px;
   flex: 1;
   overflow: auto;
-  overscroll-behavior: contain;
+  /* Keep horizontal overscroll contained without trapping vertical wheel events
+     when .main-wrapper owns the vertical scrollbar (short windows/lists). */
+  overscroll-behavior-inline: contain;
 }
 .cx-matrix {
   table-layout: fixed;
