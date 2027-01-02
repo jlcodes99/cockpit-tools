@@ -436,8 +436,12 @@ pub(super) fn rewrite_input(body: &mut Value, enabled: bool, compat: bool) {
     }
 }
 
+pub(super) fn is_parallel_subagent(headers: &HeaderMap) -> bool {
+    header(headers, "x-openai-subagent").eq_ignore_ascii_case("collab_spawn")
+}
+
 fn rewrite_orphans(headers: &HeaderMap, body: &mut Value, enabled: bool) {
-    if !enabled || !header(headers, "x-openai-subagent").eq_ignore_ascii_case("collab_spawn") {
+    if !enabled || !is_parallel_subagent(headers) {
         return;
     }
     let Some(input) = body.get_mut("input").and_then(Value::as_array_mut) else {
@@ -926,5 +930,24 @@ mod choice_tests {
         prepare(&codex_headers(), &mut body, Options { optimize:true, ..Options::default() }, &[]);
         assert_eq!(body["tool_choice"], before["tool_choice"]);
         assert_eq!(body["input"], before["input"]);
+    }
+
+    #[test]
+    fn parallel_subagent_detection_matches_collab_spawn_only() {
+        for (value, expected) in [
+            (Some("collab_spawn"), true),
+            (Some(" Collab_Spawn "), true),
+            (Some("compact"), false),
+            (Some("memory_consolidation"), false),
+            (Some("review"), false),
+            (Some(""), false),
+            (None, false),
+        ] {
+            let mut headers = HeaderMap::new();
+            if let Some(value) = value {
+                headers.insert("x-openai-subagent", HeaderValue::from_str(value).unwrap());
+            }
+            assert_eq!(is_parallel_subagent(&headers), expected, "{value:?}");
+        }
     }
 }

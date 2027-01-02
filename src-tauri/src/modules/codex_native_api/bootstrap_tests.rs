@@ -544,7 +544,7 @@ async fn final_local_rejection_preserves_actual_attempt_and_records_client_statu
     tracker.context("POST","/v1/responses",&HeaderMap::new(),false);
     let caller = host.authorize("fixture").await.unwrap();
     let route = host.route(&caller,RouteRequest {
-        model:"model".into(),session_id:None,thread_id:None,parent_thread_id:None,
+        model:"model".into(),session_id:None,thread_id:None,parent_thread_id:None,explicit_subagent:false,
         preferred_account_id:None,soft_preferred_account_id:None,target_account_id:None,
         force_refresh:false,image_generation_requested:false,image_input:false,
         excluded_account_ids:vec![],requires_permit:false,auxiliary:None,

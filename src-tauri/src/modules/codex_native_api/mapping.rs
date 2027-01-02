@@ -344,6 +344,7 @@ async fn prepare_excluding_inner(
         session_id: context.session_id.clone(),
         thread_id: context.thread_id.clone(),
         parent_thread_id: context.parent_thread_id.clone(),
+        explicit_subagent: super::multi_agent_compat::is_parallel_subagent(incoming),
         preferred_account_id: selected_account.map(str::to_owned)
             .or_else(|| context.state_account_id.clone())
             .or_else(|| preferred.map(str::to_string)),
@@ -731,6 +732,7 @@ async fn prepare_selected_inner(
         session_id: context.session_id.clone(),
         thread_id: context.thread_id.clone(),
         parent_thread_id: context.parent_thread_id.clone(),
+        explicit_subagent: false,
         preferred_account_id: context.state_account_id.clone(),
         soft_preferred_account_id: None,
         target_account_id: target_account(incoming),
@@ -1271,6 +1273,7 @@ fn prepare_rebuilt<'a>(
             session_id: context.session_id.clone(),
             thread_id: context.thread_id.clone(),
             parent_thread_id: context.parent_thread_id.clone(),
+            explicit_subagent: super::multi_agent_compat::is_parallel_subagent(&plan.headers),
             preferred_account_id: execution.selected_account().map(str::to_owned),
             soft_preferred_account_id: None,
             target_account_id: target_account(original_headers),

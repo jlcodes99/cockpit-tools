@@ -81,6 +81,7 @@ pub struct RequestIdentity {
     rebuild_base_revision: Option<i64>,
     rebuild_new_generation: bool,
     portable_body: bool,
+    implicit_parent: bool,
     detached_parent: bool,
     detached_turn_states: Vec<OpaqueRef>,
     unregistered_blobs: std::collections::HashSet<String>,
@@ -593,7 +594,7 @@ impl IdentityStore {
             canonical.and_then(|v| v.get("thread_id")),
             flat.and_then(|v| v.get("thread_id")), headers, "thread-id",
         )?;
-        let parent_thread_id = request_parent(headers, body, canonical)?;
+        let mut parent_thread_id = request_parent(headers, body, canonical)?;
         let explicit_thread = thread_id.is_some();
         let turn_id = if let Some(canonical) = canonical {
             identity_value(canonical.get("turn_id"))?
@@ -671,6 +672,24 @@ impl IdentityStore {
             (Some(session), None) => thread_id = Some(session.clone()),
             (None, Some(thread)) => session_id = Some(thread.clone()),
             (Some(_), Some(_)) => {}
+        }
+        // Serial child tasks (e.g. compaction/summary/memory) may carry the root
+        // session in HTTP headers while placing the child thread ID in both
+        // client_metadata.session_id and thread_id with no explicit parent header.
+        // Treat that distinct header root as an implicit soft parent only.
+        let mut implicit_parent = false;
+        if parent_thread_id.is_none() {
+            let header_session = match header_identity(headers, "session-id")? {
+                Some(value) => Some(value),
+                None => header_identity(headers, "session_id")?,
+            };
+            if let Some(root) = header_session.filter(|root| {
+                thread_id.as_deref() != Some(root.as_str())
+                    && session_id.as_deref() != Some(root.as_str())
+            }) {
+                parent_thread_id = Some(root);
+                implicit_parent = true;
+            }
         }
         for value in [
             header_identity(headers, "x-codex-turn-state")?,
@@ -921,7 +940,8 @@ impl IdentityStore {
         // caller/model-scoped TTL routing cache or its user-controlled switch.
         // A generated or session-only ID is not proof of a child thread.
         let prediction = canonical.or(flat).is_some_and(thread_choice::is_prediction);
-        let origin = thread_choice::origin(parent_thread_id.as_deref(), canonical.or(flat.filter(|_| prediction)));
+        let explicit_parent = parent_thread_id.as_deref().filter(|_| !implicit_parent);
+        let origin = thread_choice::origin(explicit_parent, canonical.or(flat.filter(|_| prediction)));
         let thread_choice = if generated_session {
             None
         } else {
@@ -950,6 +970,7 @@ impl IdentityStore {
             rebuild_base_revision: None,
             rebuild_new_generation: false,
             portable_body,
+            implicit_parent,
             detached_parent,
             detached_turn_states,
             unregistered_blobs,
@@ -1955,4 +1976,263 @@ fn observation_shares_history_until_a_retry_repairs_it() {
     retry.abort_rebuild();
     assert!(before.cancelled.load(Ordering::Acquire));
     assert!(original.steering_scope().generation.is_none());
+}
+
+#[cfg(test)]
+mod implicit_parent_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn affinity_rows(path: &std::path::Path, caller: &str) -> Vec<(String, String, String)> {
+        let conn = Connection::open(path).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT kind, original, account FROM native_affinity_v1
+                 WHERE caller=?1 ORDER BY kind, original",
+            )
+            .unwrap();
+        stmt.query_map([caller], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    #[test]
+    fn serial_child_with_distinct_header_session_infers_implicit_parent_without_polluting_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let store = IdentityStore::open(path.clone()).unwrap();
+        let root = uuid::Uuid::new_v4().to_string();
+        let child = uuid::Uuid::new_v4().to_string();
+
+        // Seed parent session/thread affinity on account-a.
+        let mut parent_headers = HeaderMap::new();
+        parent_headers.insert("session-id", root.parse().unwrap());
+        parent_headers.insert("thread-id", root.parse().unwrap());
+        let mut parent_body = json!({
+            "model": "gpt-5",
+            "input": [{"role": "user", "content": "parent"}],
+            "client_metadata": {
+                "session_id": root,
+                "thread_id": root,
+                "x-codex-turn-metadata": json!({"session_id": root, "thread_id": root}).to_string()
+            }
+        });
+        let parent_ctx = store
+            .inspect_for_forwarding("caller", &parent_headers, &parent_body, true)
+            .unwrap();
+        assert_eq!(parent_ctx.parent_thread_id, None);
+        assert!(!parent_ctx.implicit_parent);
+        store
+            .rewrite(&parent_ctx, "account-a", "owner-a", &mut parent_headers, &mut parent_body)
+            .unwrap();
+
+        // Seed manual pin and rebuild row on parent to confirm implicit parent stays soft.
+        {
+            let mut db = Connection::open(&path).unwrap();
+            thread_choice::set(&mut db, "caller", &root, 0, Some("account-a")).unwrap();
+            db.execute(
+                "INSERT INTO native_rebuild_active_v1(caller,thread,account,owner,generation,revision)
+                 VALUES('caller',?1,'account-a','owner-a','gen-parent',1)",
+                [&root],
+            )
+            .unwrap();
+        }
+
+        for (header_name, empty_canonical) in [
+            ("session-id", false),
+            ("Session-Id", false),
+            ("session_id", false),
+            ("session_id", true),
+        ] {
+            let child_id = uuid::Uuid::new_v4().to_string();
+            let mut child_headers = HeaderMap::new();
+            child_headers.insert(
+                axum::http::header::HeaderName::from_bytes(header_name.as_bytes()).unwrap(),
+                root.parse().unwrap(),
+            );
+            child_headers.insert("thread-id", child_id.parse().unwrap());
+            let canonical_json = if empty_canonical {
+                json!({"request_kind": "memory"})
+            } else {
+                json!({"session_id": child_id, "thread_id": child_id})
+            };
+            let mut child_body = json!({
+                "model": "gpt-5",
+                "input": [{"role": "user", "content": "serial child"}],
+                "client_metadata": {
+                    "session_id": child_id,
+                    "thread_id": child_id,
+                    "x-codex-turn-metadata": canonical_json.to_string()
+                }
+            });
+            let mut ctx = store
+                .inspect_for_forwarding("caller", &child_headers, &child_body, true)
+                .unwrap();
+            assert_eq!(ctx.session_id.as_deref(), Some(child_id.as_str()));
+            assert_eq!(ctx.thread_id.as_deref(), Some(child_id.as_str()));
+            assert_eq!(ctx.parent_thread_id.as_deref(), Some(root.as_str()));
+            assert!(ctx.implicit_parent);
+            assert!(ctx.thread_choice.is_none());
+
+            // Implicit parent stays soft under protect_unrebuildable and still allows plain rebuild.
+            store.protect_unrebuildable(&mut ctx).unwrap();
+            assert_eq!(ctx.state_account_id, None);
+            assert_eq!(ctx.preferred_account_id, None);
+            let plan = store
+                .configure_rebuild(&mut ctx, &child_headers, &child_body, true)
+                .unwrap();
+            assert!(plan.is_some());
+
+            // Rewriting child on overflow account-b defers thread affinity until
+            // completion (activate = true), never overwrites parent's session
+            // affinity, and never fabricates x-codex-parent-thread-id on the wire.
+            let binding = store
+                .rewrite(&ctx, "account-b", "owner-b", &mut child_headers, &mut child_body)
+                .unwrap();
+            assert!(!child_headers.contains_key("x-codex-parent-thread-id"));
+            assert_eq!(binding.generation.as_ref().map(|g| g.activate), Some(true));
+            let before_complete = affinity_rows(&path, "caller");
+            assert!(!before_complete.iter().any(|(_, orig, _)| orig == &child_id));
+            store
+                .observe_event(
+                    &binding,
+                    &json!({
+                        "type": "response.completed",
+                        "response": {
+                            "id": format!("resp-{child_id}"),
+                            "status": "completed",
+                            "output": []
+                        }
+                    }),
+                )
+                .unwrap();
+            let rows = affinity_rows(&path, "caller");
+            assert!(rows.contains(&("session".into(), root.clone(), "account-a".into())));
+            assert!(rows.contains(&("thread".into(), root.clone(), "account-a".into())));
+            assert!(rows.contains(&("thread".into(), child_id.clone(), "account-b".into())));
+            assert!(!rows.iter().any(|(kind, orig, _)| kind == "session" && orig == &child_id));
+        }
+
+        // Same-owner implicit child must not inherit the parent's rebuild generation.
+        let same_owner_child = uuid::Uuid::new_v4().to_string();
+        let mut same_owner_headers = HeaderMap::new();
+        same_owner_headers.insert("session-id", root.parse().unwrap());
+        same_owner_headers.insert("thread-id", same_owner_child.parse().unwrap());
+        let mut same_owner_body = json!({
+            "model": "gpt-5",
+            "input": [{"role": "user", "content": "same owner serial child"}],
+            "client_metadata": {
+                "session_id": same_owner_child,
+                "thread_id": same_owner_child,
+                "x-codex-turn-metadata": json!({
+                    "session_id": same_owner_child,
+                    "thread_id": same_owner_child
+                }).to_string()
+            }
+        });
+        let mut same_ctx = store
+            .inspect_for_forwarding("caller", &same_owner_headers, &same_owner_body, true)
+            .unwrap();
+        assert!(same_ctx.implicit_parent);
+        assert!(store
+            .configure_rebuild(&mut same_ctx, &same_owner_headers, &same_owner_body, true)
+            .unwrap()
+            .is_some());
+        let same_binding = store
+            .rewrite(&same_ctx, "account-a", "owner-a", &mut same_owner_headers, &mut same_owner_body)
+            .unwrap();
+        assert_eq!(
+            same_binding.generation.as_ref().map(|g| g.id.as_str()),
+            Some("")
+        );
+
+        // Empty canonical `session-id` header falls back to underscore `session_id` header.
+        let mut fallback_headers = HeaderMap::new();
+        fallback_headers.insert("session-id", "".parse().unwrap());
+        fallback_headers.insert("session_id", root.parse().unwrap());
+        fallback_headers.insert("thread-id", child.parse().unwrap());
+        let fallback_body = json!({
+            "model": "gpt-5",
+            "input": [{"role": "user", "content": "legacy fallback"}],
+            "client_metadata": {"session_id": child, "thread_id": child}
+        });
+        let ctx = store
+            .inspect_for_forwarding("caller", &fallback_headers, &fallback_body, true)
+            .unwrap();
+        assert_eq!(ctx.parent_thread_id.as_deref(), Some(root.as_str()));
+        assert!(ctx.implicit_parent);
+    }
+
+    #[test]
+    fn independent_sessions_and_explicit_parents_keep_existing_identity_behavior() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.sqlite");
+        let store = IdentityStore::open(path.clone()).unwrap();
+        let root = uuid::Uuid::new_v4().to_string();
+        let explicit = uuid::Uuid::new_v4().to_string();
+        let child = uuid::Uuid::new_v4().to_string();
+        {
+            let mut db = Connection::open(&path).unwrap();
+            thread_choice::set(&mut db, "caller", &explicit, 0, Some("account-x")).unwrap();
+        }
+
+        // 1. No session header.
+        let body = json!({
+            "model": "gpt-5",
+            "input": [],
+            "client_metadata": {"session_id": child, "thread_id": child}
+        });
+        let ctx = store.inspect_for_forwarding("caller", &HeaderMap::new(), &body, true).unwrap();
+        assert_eq!(ctx.parent_thread_id, None);
+        assert!(!ctx.implicit_parent);
+
+        // 2. Header session equals resolved thread/session.
+        let mut same_headers = HeaderMap::new();
+        same_headers.insert("session-id", child.parse().unwrap());
+        same_headers.insert("thread-id", child.parse().unwrap());
+        let ctx = store.inspect_for_forwarding("caller", &same_headers, &body, true).unwrap();
+        assert_eq!(ctx.parent_thread_id, None);
+        assert!(!ctx.implicit_parent);
+
+        // 3. Header session provides resolved session_id (legacy alias, no client_metadata.session_id).
+        let mut alias_headers = HeaderMap::new();
+        alias_headers.insert("session-id", root.parse().unwrap());
+        alias_headers.insert("thread-id", child.parse().unwrap());
+        let alias_body = json!({"model": "gpt-5", "input": []});
+        let ctx = store.inspect_for_forwarding("caller", &alias_headers, &alias_body, true).unwrap();
+        assert_eq!(ctx.session_id.as_deref(), Some(root.as_str()));
+        assert_eq!(ctx.thread_id.as_deref(), Some(child.as_str()));
+        assert_eq!(ctx.parent_thread_id, None);
+        assert!(!ctx.implicit_parent);
+
+        // 4. Explicit parent_thread_id in canonical metadata wins over header session-id.
+        let mut explicit_headers = HeaderMap::new();
+        explicit_headers.insert("session-id", root.parse().unwrap());
+        explicit_headers.insert("thread-id", child.parse().unwrap());
+        let explicit_body = json!({
+            "model": "gpt-5",
+            "input": [],
+            "client_metadata": {
+                "session_id": child,
+                "thread_id": child,
+                "x-codex-turn-metadata": json!({
+                    "session_id": child,
+                    "thread_id": child,
+                    "parent_thread_id": explicit
+                }).to_string()
+            }
+        });
+        let ctx = store.inspect_for_forwarding("caller", &explicit_headers, &explicit_body, true).unwrap();
+        assert_eq!(ctx.parent_thread_id.as_deref(), Some(explicit.as_str()));
+        assert!(!ctx.implicit_parent);
+        assert!(ctx.thread_choice.is_some());
+
+        // 5. Explicit x-codex-parent-thread-id header wins when canonical metadata is absent.
+        explicit_headers.insert("x-codex-parent-thread-id", explicit.parse().unwrap());
+        let ctx = store.inspect_for_forwarding("caller", &explicit_headers, &body, true).unwrap();
+        assert_eq!(ctx.parent_thread_id.as_deref(), Some(explicit.as_str()));
+        assert!(!ctx.implicit_parent);
+        assert!(ctx.thread_choice.is_some());
+    }
 }

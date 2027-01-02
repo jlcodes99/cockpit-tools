@@ -1577,6 +1577,14 @@ async fn native_select_route_once<'a>(
             .take_while(|a| (first.2).0 <= 0 && ranks[&a.id] == first)
             .count()
     } else { 0 };
+    let spread_ranks = (!soft_fallback
+        && request.explicit_subagent
+        && matches!(
+            collection.routing_strategy,
+            CodexLocalAccessRoutingStrategy::QuotaHighFirst
+                | CodexLocalAccessRoutingStrategy::Auto
+        ))
+    .then(|| ranks.clone());
     drop(ranks);
     if !soft_fallback && !plan.provider && request.model == "gpt-6.3-astra"
         && request.preferred_account_id.is_none() && request.target_account_id.is_none()
@@ -1662,10 +1670,84 @@ async fn native_select_route_once<'a>(
         .then(|| accounts[..equal_leaders].iter().map(|account| {
             (account.id.clone(), bindings.live_sessions.get(&account.id).copied().unwrap_or(0))
         }).collect::<HashMap<_, _>>());
+    let spread_load = (request.explicit_subagent
+        && from_parent
+        && collection.routing_strategy == CodexLocalAccessRoutingStrategy::QuotaHighFirst
+        && spread_ranks.is_some())
+    .then(|| {
+        accounts[..leading_transport]
+            .iter()
+            .map(|account| {
+                (
+                    account.id.clone(),
+                    bindings.live_sessions.get(&account.id).copied().unwrap_or(0),
+                )
+            })
+            .collect::<HashMap<_, _>>()
+    });
     drop(bindings);
     if let Some(load) = cold_load {
         accounts[..equal_leaders].sort_by_key(|account| load[&account.id]);
     }
+    let mut spread_ids: Vec<String> = if request.explicit_subagent
+        && from_parent
+        && !soft_fallback
+        && !confirmed_quota_failover
+        && collection.session_affinity
+        && affinity_enabled
+        && request.requires_permit
+        && request.preferred_account_id.is_none()
+        && request.target_account_id.is_none()
+        && request.soft_preferred_account_id.is_none()
+        && request.capability_fallback_from.is_none()
+        && request
+            .auxiliary
+            .as_deref()
+            .is_none_or(|op| op == "responses.websocket")
+        && !native_api::execution::has_thread_choice()
+        && accounts.len() > 1
+    {
+        if let (Some(ranks), Some(parent_id)) = (spread_ranks.as_ref(), preferred.as_deref()) {
+            let parent_pos = accounts
+                .iter()
+                .position(|account| account.id == parent_id);
+            if let Some(parent_pos) = parent_pos.filter(|pos| {
+                *pos < leading_transport
+                    && effective_account_concurrency_limit(&collection, parent_id) == 1
+                    && ranks.get(parent_id).map(|rank| rank.0)
+                        == ranks.get(&accounts[0].id).map(|rank| rank.0)
+            }) {
+                let parent_rank = &ranks[&accounts[parent_pos].id];
+                let mut peers: Vec<(NativeAccountRank, String)> = accounts[..leading_transport]
+                    .iter()
+                    .filter(|account| account.id != parent_id)
+                    .filter_map(|account| {
+                        let rank = ranks.get(&account.id)?;
+                        native_same_spread_tier(collection.routing_strategy, parent_rank, rank)
+                            .then(|| (*rank, account.id.clone()))
+                    })
+                    .collect();
+                if let Some(load) = spread_load.as_ref() {
+                    // Break equal-rank ties by fewer live sessions, keeping cursor order otherwise.
+                    peers.sort_by_key(|(rank, id)| {
+                        let active = if (rank.2).0 <= 0 {
+                            load.get(id).copied().unwrap_or(0)
+                        } else {
+                            0
+                        };
+                        (*rank, active)
+                    });
+                }
+                peers.into_iter().map(|(_, id)| id).collect()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
     if let Some(preferred) = preferred.as_ref() {
         if let Some(position) = accounts.iter().position(|account| &account.id == preferred) {
             // A hard opaque/recovery pin overrides scheduling. A soft cached
@@ -1692,7 +1774,30 @@ async fn native_select_route_once<'a>(
     let mut use_affinity = soft_affinity_selected;
     let (account, upstream_model, permit) = loop {
         let settings = admission_settings.as_ref().unwrap_or(&collection);
-        let (position, permit, queued) = if use_affinity && accounts.len() > 1 {
+        let (position, permit, queued) = if !spread_ids.is_empty() {
+            match Box::pin(native_acquire_child_spread_permit(
+                host,
+                settings,
+                &accounts,
+                &spread_ids,
+                request.requires_permit,
+            ))
+            .await?
+            {
+                Some((position, permit)) => (position, permit, false),
+                None => {
+                    spread_ids.clear();
+                    let (position, permit) = Box::pin(native_acquire_affinity_permit(
+                        host,
+                        settings,
+                        &accounts,
+                        request.requires_permit,
+                    ))
+                    .await?;
+                    (position, permit, false)
+                }
+            }
+        } else if use_affinity && accounts.len() > 1 {
             let (position, permit) = Box::pin(native_acquire_affinity_permit(
                 host,
                 settings,
@@ -1800,6 +1905,7 @@ async fn native_select_route_once<'a>(
         };
         drop(permit);
         let rejected = accounts.remove(position);
+        spread_ids.retain(|id| id != &rejected.id);
         if let Some(index) = recovered {
             accounts.insert(0, soft_candidates.swap_remove(index).1);
         }
@@ -2288,6 +2394,52 @@ fn native_acquire_account_permit<'a>(
             .await
             .map(|(index, permit, _)| (index, permit))
     })
+}
+
+fn native_same_spread_tier(
+    strategy: CodexLocalAccessRoutingStrategy,
+    parent_rank: &NativeAccountRank,
+    candidate_rank: &NativeAccountRank,
+) -> bool {
+    if candidate_rank.0 != parent_rank.0 || candidate_rank.1 != parent_rank.1 {
+        return false;
+    }
+    match strategy {
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst => true,
+        CodexLocalAccessRoutingStrategy::Auto => (candidate_rank.2).0 == (parent_rank.2).0,
+        _ => false,
+    }
+}
+
+// Probe eligible same-tier peers without waiting so explicit parallel subagents
+// avoid occupying a concurrency=1 parent slot when a peer is idle.
+async fn native_acquire_child_spread_permit(
+    host: &NativeHostBridge,
+    collection: &CodexLocalAccessCollection,
+    accounts: &[CodexAccount],
+    spread_ids: &[String],
+    reserve_permit: bool,
+) -> Result<Option<(usize, Option<Arc<dyn Send + Sync>>)>, native_contract::ServiceError> {
+    let mut immediate = collection.clone();
+    immediate.account_concurrency_wait_ms = 0;
+    for id in spread_ids {
+        let Some(position) = accounts.iter().position(|account| account.id == *id) else {
+            continue;
+        };
+        match native_acquire_account_permit(
+            host,
+            &immediate,
+            &accounts[position..position + 1],
+            reserve_permit,
+        )
+        .await
+        {
+            Ok((_, permit)) => return Ok(Some((position, permit))),
+            Err(error) if matches!(error.code, "account_busy" | "quota_reserved") => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
 }
 
 // Probe affinity first, then queue across the pool only when all slots are busy.

@@ -54,6 +54,8 @@ pub struct RouteRequest {
     pub session_id: Option<String>,
     pub thread_id: Option<String>,
     pub parent_thread_id: Option<String>,
+    /// True only for explicit parallel subagent spawns (e.g. x-openai-subagent: collab_spawn).
+    pub explicit_subagent: bool,
     pub preferred_account_id: Option<String>,
     pub soft_preferred_account_id: Option<String>,
     /// Host-only target; public callers must not acquire broader scope through this header.

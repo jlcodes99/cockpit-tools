@@ -917,3 +917,232 @@ async fn auto_continuations_preserve_turn_counter_for_cold_sessions() {
         Some(("c".into(), 3))
     );
 }
+
+#[tokio::test]
+async fn ordinary_child_stays_on_idle_parent_and_overflows_when_parent_busy() {
+    let (_root, host, mut request) = equal_plus_pool(
+        &[("a", 90, 90), ("b", 90, 90)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    let s1_key = native_soft_binding_key(&caller().id, &request.model, "s1");
+    host.bindings.lock().await.publish(
+        &host,
+        vec![s1_key.clone()],
+        "a",
+        CodexAffinitySource::Assigned,
+        now_ms(),
+    );
+
+    request.session_id = Some("s1".into());
+    request.thread_id = Some("s1".into());
+    let parent_route = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(parent_route.account_id, "a");
+
+    // Parent slot is occupied -> ordinary child overflows to idle peer b.
+    let mut busy_child = request.clone();
+    busy_child.session_id = Some("child-busy".into());
+    busy_child.thread_id = Some("child-busy".into());
+    busy_child.parent_thread_id = Some("s1".into());
+    busy_child.explicit_subagent = false;
+    let overflow = native_contract::Host::route(&host, &caller(), busy_child)
+        .await
+        .unwrap();
+    assert_eq!(overflow.account_id, "b");
+    assert_eq!(overflow.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(host.bindings.lock().await.entries[s1_key.as_str()].account, "a");
+    drop(overflow);
+    drop(parent_route);
+
+    // Parent slot is idle -> ordinary child stays on parent a (prompt cache hit).
+    let mut idle_child = request;
+    idle_child.session_id = Some("child-idle".into());
+    idle_child.thread_id = Some("child-idle".into());
+    idle_child.parent_thread_id = Some("s1".into());
+    idle_child.explicit_subagent = false;
+    let kept = native_contract::Host::route(&host, &caller(), idle_child)
+        .await
+        .unwrap();
+    assert_eq!(kept.account_id, "a");
+    assert_eq!(kept.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+}
+
+#[tokio::test]
+async fn explicit_parallel_subagent_spreads_from_idle_parent_and_falls_back_when_peers_busy() {
+    let (_root, host, mut request) = equal_plus_pool(
+        &[("a", 98, 98), ("b", 98, 98), ("c", 98, 98)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    let s1_key = native_soft_binding_key(&caller().id, &request.model, "s1");
+    host.bindings.lock().await.publish(
+        &host,
+        vec![s1_key.clone()],
+        "a",
+        CodexAffinitySource::Assigned,
+        now_ms(),
+    );
+    // Give b an existing live session so equal-rank tie-breaking picks idle c first.
+    let other_key = native_soft_binding_key(&caller().id, &request.model, "other");
+    host.bindings.lock().await.publish(
+        &host,
+        vec![other_key],
+        "b",
+        CodexAffinitySource::Assigned,
+        now_ms(),
+    );
+
+    request.parent_thread_id = Some("s1".into());
+    request.explicit_subagent = true;
+
+    // 1. Parent a is idle, equal-rank peer c has fewer live sessions than b -> picks c.
+    let mut sub1 = request.clone();
+    sub1.session_id = Some("sub-1".into());
+    sub1.thread_id = Some("sub-1".into());
+    let r1 = native_contract::Host::route(&host, &caller(), sub1.clone())
+        .await
+        .unwrap();
+    assert_eq!(r1.account_id, "c");
+    assert_eq!(r1.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(host.bindings.lock().await.entries[s1_key.as_str()].account, "a");
+
+    // 2. Follow-up turn of warm sub-1 sticks to c (Reused), never re-spreads.
+    drop(r1);
+    let r1_warm = native_contract::Host::route(&host, &caller(), sub1)
+        .await
+        .unwrap();
+    assert_eq!(r1_warm.account_id, "c");
+    assert_eq!(r1_warm.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+
+    // 3. Second parallel subagent spreads to remaining idle peer b (still holding c).
+    let mut sub2 = request.clone();
+    sub2.session_id = Some("sub-2".into());
+    sub2.thread_id = Some("sub-2".into());
+    sub2.auxiliary = Some("responses.websocket".into());
+    let r2 = native_contract::Host::route(&host, &caller(), sub2)
+        .await
+        .unwrap();
+    assert_eq!(r2.account_id, "b");
+    assert_eq!(r2.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+
+    // 4. Both peers b and c are busy while parent a is idle -> falls back to parent a.
+    let mut sub3 = request;
+    sub3.session_id = Some("sub-3".into());
+    sub3.thread_id = Some("sub-3".into());
+    let r3 = native_contract::Host::route(&host, &caller(), sub3)
+        .await
+        .unwrap();
+    assert_eq!(r3.account_id, "a");
+    assert_eq!(r3.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+}
+
+#[tokio::test]
+async fn explicit_parallel_subagent_respects_concurrency_tier_and_strategy_boundaries() {
+    // 1. concurrency > 1 keeps parent inheritance even for explicit parallel subagents.
+    {
+        let (_root, host, mut req) = equal_plus_pool(
+            &[("a", 90, 90), ("b", 90, 90)],
+            CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+            2,
+        );
+        let pkey = native_soft_binding_key(&caller().id, &req.model, "p1");
+        host.bindings.lock().await.publish(&host, vec![pkey], "a", CodexAffinitySource::Assigned, now_ms());
+        req.session_id = Some("sub".into());
+        req.thread_id = Some("sub".into());
+        req.parent_thread_id = Some("p1".into());
+        req.explicit_subagent = true;
+        let route = native_contract::Host::route(&host, &caller(), req).await.unwrap();
+        assert_eq!(route.account_id, "a");
+        assert_eq!(route.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    }
+
+    // 2. Auto strategy keeps pro parent (rank 500) when only lower-plan plus peers (rank 300)
+    //    are idle, but spreads across same-tier plus peers.
+    {
+        let (_root, mut host, mut req) = equal_plus_pool(
+            &[("pro-a", 80, 80), ("plus-b", 90, 90), ("plus-c", 85, 85)],
+            CodexLocalAccessRoutingStrategy::Auto,
+            1,
+        );
+        host.account_overrides.get_mut("pro-a").unwrap().plan_type = Some("pro".into());
+        let pro_key = native_soft_binding_key(&caller().id, &req.model, "pro-p");
+        let plus_key = native_soft_binding_key(&caller().id, &req.model, "plus-p");
+        {
+            let mut bindings = host.bindings.lock().await;
+            bindings.publish(&host, vec![pro_key], "pro-a", CodexAffinitySource::Assigned, now_ms());
+            bindings.publish(&host, vec![plus_key], "plus-b", CodexAffinitySource::Assigned, now_ms());
+        }
+        req.explicit_subagent = true;
+        req.session_id = Some("sub-pro".into());
+        req.thread_id = Some("sub-pro".into());
+        req.parent_thread_id = Some("pro-p".into());
+        let pro_sub = native_contract::Host::route(&host, &caller(), req.clone()).await.unwrap();
+        assert_eq!(pro_sub.account_id, "pro-a");
+        assert_eq!(pro_sub.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+        drop(pro_sub);
+
+        req.session_id = Some("sub-plus".into());
+        req.thread_id = Some("sub-plus".into());
+        req.parent_thread_id = Some("plus-p".into());
+        let plus_sub = native_contract::Host::route(&host, &caller(), req).await.unwrap();
+        assert_eq!(plus_sub.account_id, "plus-c");
+        assert_eq!(plus_sub.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    }
+
+    // 3. Preferred tier never spills to Normal tier while Preferred parent is idle.
+    {
+        let (_root, mut host, mut req) = equal_plus_pool(
+            &[("pref-a", 90, 90), ("norm-b", 95, 95)],
+            CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+            1,
+        );
+        host.collection_override.as_mut().unwrap().custom_routing_rules = serde_json::from_value(json!([
+            {"accountId": "pref-a", "priority": 0, "weight": 1, "isPreferred": true}
+        ])).unwrap();
+        let pkey = native_soft_binding_key(&caller().id, &req.model, "pref-p");
+        host.bindings.lock().await.publish(&host, vec![pkey], "pref-a", CodexAffinitySource::Assigned, now_ms());
+        req.session_id = Some("sub-pref".into());
+        req.thread_id = Some("sub-pref".into());
+        req.parent_thread_id = Some("pref-p".into());
+        req.explicit_subagent = true;
+        let route = native_contract::Host::route(&host, &caller(), req).await.unwrap();
+        assert_eq!(route.account_id, "pref-a");
+        assert_eq!(route.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    }
+
+    // 4. PlanHighFirst strategy and single-account pools stay on parent.
+    {
+        let (_root, host, mut req) = equal_plus_pool(
+            &[("a", 90, 90), ("b", 90, 90)],
+            CodexLocalAccessRoutingStrategy::PlanHighFirst,
+            1,
+        );
+        let pkey = native_soft_binding_key(&caller().id, &req.model, "plan-p");
+        host.bindings.lock().await.publish(&host, vec![pkey], "a", CodexAffinitySource::Assigned, now_ms());
+        req.session_id = Some("sub-plan".into());
+        req.thread_id = Some("sub-plan".into());
+        req.parent_thread_id = Some("plan-p".into());
+        req.explicit_subagent = true;
+        let route = native_contract::Host::route(&host, &caller(), req).await.unwrap();
+        assert_eq!(route.account_id, "a");
+        assert_eq!(route.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    }
+    {
+        let (_root, host, mut req) = equal_plus_pool(
+            &[("solo", 90, 90)],
+            CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+            1,
+        );
+        let pkey = native_soft_binding_key(&caller().id, &req.model, "solo-p");
+        host.bindings.lock().await.publish(&host, vec![pkey], "solo", CodexAffinitySource::Assigned, now_ms());
+        req.session_id = Some("sub-solo".into());
+        req.thread_id = Some("sub-solo".into());
+        req.parent_thread_id = Some("solo-p".into());
+        req.explicit_subagent = true;
+        let route = native_contract::Host::route(&host, &caller(), req).await.unwrap();
+        assert_eq!(route.account_id, "solo");
+        assert_eq!(route.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    }
+}

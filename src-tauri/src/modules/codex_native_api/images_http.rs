@@ -1172,6 +1172,7 @@ impl Execution {
             session_id: None,
             thread_id: None,
             parent_thread_id: None,
+            explicit_subagent: false,
             preferred_account_id: self.route_request.preferred_account_id.clone(),
             soft_preferred_account_id: None,
             target_account_id: self.route_request.target_account_id.clone(),
