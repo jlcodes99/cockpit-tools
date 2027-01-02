@@ -415,75 +415,214 @@ fn default_profile_uses_keepalive_token(profile: &Path, refresh_token: &str) -> 
             == Some(refresh_token)
 }
 
+async fn keepalive_managed_account_locked<Load, Refresh, RefreshFut>(
+    account_id: &str,
+    reason: &str,
+    load: Load,
+    refresh: Refresh,
+) -> Result<CodexKeepaliveOutcome, String>
+where
+    Load: FnOnce(&str) -> Option<CodexAccount>,
+    Refresh: FnOnce(CodexAccount, String) -> RefreshFut,
+    RefreshFut: std::future::Future<Output = Result<CodexKeepaliveOutcome, String>>,
+{
+    let lock = codex_token_lock_for(account_id);
+    let _guard = lock.lock().await;
+    let account = load(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
+    if account.is_api_key_auth() || account.is_agent_identity_auth() || account.frozen {
+        return Ok(CodexKeepaliveOutcome::Unchanged);
+    }
+    if !is_managed_auth_refresh_due(&account) {
+        return Ok(CodexKeepaliveOutcome::Unchanged);
+    }
+    refresh(account, reason.to_string()).await
+}
+
 pub(crate) async fn keepalive_managed_account(
     account_id: &str,
     reason: &str,
 ) -> Result<CodexKeepaliveOutcome, String> {
-    let lock = codex_token_lock_for(account_id);
-    let _guard = lock.lock().await;
-    let mut account =
-        load_account(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
-    if account.is_api_key_auth() || account.is_agent_identity_auth() {
-        return Ok(CodexKeepaliveOutcome::Unchanged);
-    }
-    if !is_managed_auth_refresh_due(&account) {
-        return Ok(CodexKeepaliveOutcome::Unchanged);
-    }
-    let Some(_file_guard) = try_acquire_codex_token_refresh_file_lock(account_id, reason).await?
-    else {
-        return Ok(CodexKeepaliveOutcome::Unchanged);
-    };
-    let official_runtime_has_account = running_codex_oauth_account_ids()
-        .map(|account_ids| account_ids.contains(&account.id))
-        .unwrap_or(false);
-    let sync_result = if official_runtime_has_account {
-        sync_account_from_live_authority_sources(&mut account)
-    } else {
-        sync_account_from_authority_sources(&mut account)
-    };
-    let synced = sync_result.unwrap_or_else(|err| {
-        logger::log_warn(&format!(
-            "Codex 保活同步官方凭证失败，继续使用账号库: account_id={}, error={}",
-            account.id, err
-        ));
-        false
-    });
-    clear_refresh_token_reused_state(&mut account)?;
-    if let Err(err) = clear_stale_missing_refresh_token_reauth(&mut account) {
-        logger::log_warn(&format!(
-            "Codex 保活清理缺失 refresh_token 的过期重登标记失败，继续处理: account_id={}, error={}",
-            account.id, err
-        ));
-    }
-    if account.requires_reauth {
-        return Err(account
-            .reauth_reason
-            .clone()
-            .unwrap_or_else(|| "账号需要重新登录".to_string()));
-    }
-    if !is_managed_auth_refresh_due(&account) {
-        return Ok(if synced {
-            CodexKeepaliveOutcome::Updated(account)
+    keepalive_managed_account_locked(account_id, reason, load_account, |mut account, reason| async move {
+        let Some(_file_guard) =
+            try_acquire_codex_token_refresh_file_lock(&account.id, &reason).await?
+        else {
+            return Ok(CodexKeepaliveOutcome::Unchanged);
+        };
+        let official_runtime_has_account = running_codex_oauth_account_ids()
+            .map(|account_ids| account_ids.contains(&account.id))
+            .unwrap_or(false);
+        let sync_result = if official_runtime_has_account {
+            sync_account_from_live_authority_sources(&mut account)
         } else {
-            CodexKeepaliveOutcome::Unchanged
+            sync_account_from_authority_sources(&mut account)
+        };
+        let synced = sync_result.unwrap_or_else(|err| {
+            logger::log_warn(&format!(
+                "Codex 保活同步官方凭证失败，继续使用账号库: account_id={}, error={}",
+                account.id, err
+            ));
+            false
         });
-    }
+        clear_refresh_token_reused_state(&mut account)?;
+        if let Err(err) = clear_stale_missing_refresh_token_reauth(&mut account) {
+            logger::log_warn(&format!(
+                "Codex 保活清理缺失 refresh_token 的过期重登标记失败，继续处理: account_id={}, error={}",
+                account.id, err
+            ));
+        }
+        if account.requires_reauth {
+            return Err(account
+                .reauth_reason
+                .clone()
+                .unwrap_or_else(|| "账号需要重新登录".to_string()));
+        }
+        if !is_managed_auth_refresh_due(&account) {
+            return Ok(if synced {
+                CodexKeepaliveOutcome::Updated(account)
+            } else {
+                CodexKeepaliveOutcome::Unchanged
+            });
+        }
 
-    // The default CLI/app-server may start after this job and reuse the token
-    // still in its auth store. Give that client ownership of the shared chain.
-    let refresh_token = account.tokens.refresh_token.clone().unwrap_or_default();
-    let default_profile_owns_token = tauri::async_runtime::spawn_blocking(move || {
-        default_profile_uses_keepalive_token(&get_codex_home(), &refresh_token)
+        // The default CLI/app-server may start after this job and reuse the token
+        // still in its auth store. Give that client ownership of the shared chain.
+        let refresh_token = account.tokens.refresh_token.clone().unwrap_or_default();
+        let default_profile_owns_token = tauri::async_runtime::spawn_blocking(move || {
+            default_profile_uses_keepalive_token(&get_codex_home(), &refresh_token)
+        })
+        .await
+        .map_err(|err| format!("读取 Codex 默认配置凭据任务失败: {}", err))?;
+        if default_profile_owns_token {
+            return Ok(CodexKeepaliveOutcome::DeferredToDefaultProfile);
+        }
+
+        perform_managed_token_refresh(account, &reason, false, false)
+            .await
+            .map(CodexKeepaliveOutcome::Updated)
     })
     .await
-    .map_err(|err| format!("读取 Codex 默认配置凭据任务失败: {}", err))?;
-    if default_profile_owns_token {
-        return Ok(CodexKeepaliveOutcome::DeferredToDefaultProfile);
+}
+
+#[cfg(test)]
+mod keepalive_freeze_tests {
+    use super::*;
+    use std::future::Future;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex as StdMutex;
+    use std::task::{Context, Poll, Wake, Waker};
+
+    struct NoopWaker;
+
+    impl Wake for NoopWaker {
+        fn wake(self: Arc<Self>) {}
     }
 
-    perform_managed_token_refresh(account, reason, false, false)
+    fn due_oauth_account(id: &str) -> CodexAccount {
+        let mut account = CodexAccount::new(
+            id.into(),
+            "fixture@example.invalid".into(),
+            crate::models::codex::CodexTokens {
+                id_token: "fixture-id".into(),
+                access_token: "fixture-access".into(),
+                refresh_token: Some("fixture-refresh".into()),
+            },
+        );
+        account.token_updated_at = Some(0);
+        account
+    }
+
+    #[tokio::test]
+    async fn keepalive_skips_when_frozen_while_waiting_for_token_lock_and_recovers() {
+        let account_id = "fixture-keepalive-frozen-wait";
+        let state = Arc::new(StdMutex::new(due_oauth_account(account_id)));
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        let lock = codex_token_lock_for(account_id);
+        let guard = lock.lock().await;
+
+        let state_for_load = state.clone();
+        let calls_for_refresh = calls.clone();
+        let mut future = Box::pin(keepalive_managed_account_locked(
+            account_id,
+            "fixture",
+            move |_| Some(state_for_load.lock().unwrap().clone()),
+            move |account, _| {
+                let calls = calls_for_refresh.clone();
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(CodexKeepaliveOutcome::Updated(account))
+                }
+            },
+        ));
+
+        let waker = Waker::from(Arc::new(NoopWaker));
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(future.as_mut().poll(&mut cx), Poll::Pending));
+
+        // Simulate setting frozen under the separate mutation lock while keepalive waits.
+        state.lock().unwrap().frozen = true;
+        drop(guard);
+
+        let outcome = future.await.unwrap();
+        assert!(matches!(outcome, CodexKeepaliveOutcome::Unchanged));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+        // Unfreezing resumes keepalive on the next attempt.
+        state.lock().unwrap().frozen = false;
+        let state_for_load = state.clone();
+        let calls_for_refresh = calls.clone();
+        let restored = keepalive_managed_account_locked(
+            account_id,
+            "fixture",
+            move |_| Some(state_for_load.lock().unwrap().clone()),
+            move |account, _| {
+                let calls = calls_for_refresh.clone();
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(CodexKeepaliveOutcome::Updated(account))
+                }
+            },
+        )
         .await
-        .map(CodexKeepaliveOutcome::Updated)
+        .unwrap();
+        assert!(matches!(restored, CodexKeepaliveOutcome::Updated(_)));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn keepalive_refreshes_when_unfrozen_after_waiting_for_token_lock() {
+        let account_id = "fixture-keepalive-control-wait";
+        let state = Arc::new(StdMutex::new(due_oauth_account(account_id)));
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        let lock = codex_token_lock_for(account_id);
+        let guard = lock.lock().await;
+
+        let state_for_load = state.clone();
+        let calls_for_refresh = calls.clone();
+        let mut future = Box::pin(keepalive_managed_account_locked(
+            account_id,
+            "fixture",
+            move |_| Some(state_for_load.lock().unwrap().clone()),
+            move |account, _| {
+                let calls = calls_for_refresh.clone();
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(CodexKeepaliveOutcome::Updated(account))
+                }
+            },
+        ));
+
+        let waker = Waker::from(Arc::new(NoopWaker));
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(future.as_mut().poll(&mut cx), Poll::Pending));
+
+        drop(guard);
+
+        let outcome = future.await.unwrap();
+        assert!(matches!(outcome, CodexKeepaliveOutcome::Updated(_)));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 }
 
 pub async fn execute_with_managed_account_projection<R, F>(

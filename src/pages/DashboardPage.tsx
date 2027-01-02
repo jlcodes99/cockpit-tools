@@ -155,6 +155,7 @@ import {
   refreshCodexApiKeyUsageForAccounts,
   type CodexApiKeyUsageState,
 } from '../services/codexApiKeyUsageRefreshService';
+import { shouldAutoBackfillDashboardCodexApiUsage } from '../utils/codexApiKeyAutoUsage';
 import {
   isModelProviderUsageUnavailableError,
   isRelayBalanceDisabledError,
@@ -1586,7 +1587,7 @@ export function DashboardPage({
 
   React.useEffect(() => {
     codexCardRefreshTargets.forEach((account) => {
-      if (!isCodexApiKeyAccount(account) || isCodexNewApiAccount(account) || getCodexBalance(account).usage) return;
+      if (!shouldAutoBackfillDashboardCodexApiUsage(account, getCodexBalance(account).usage)) return;
       void refreshCodexApiUsage(account, { force: false });
     });
   }, [codexCardRefreshTargets, getCodexBalance, refreshCodexApiUsage]);

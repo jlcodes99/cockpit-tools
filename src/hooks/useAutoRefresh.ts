@@ -530,7 +530,7 @@ export function useAutoRefresh() {
                   await fetchCurrentCodexAccount();
                 } finally {
                   const currentAccount = useCodexAccountStore.getState().currentAccount;
-                  if (currentAccount?.id === currentId && isCodexApiKeyAccount(currentAccount)
+                  if (currentAccount?.id === currentId && !currentAccount.frozen && isCodexApiKeyAccount(currentAccount)
                     && !(await getCodexQuotaRefreshDisabledAccountIds()).has(currentId)) {
                     await refreshCodexApiKeyUsageForAccounts([currentAccount]).catch((error) => {
                       console.error('[AutoRefresh] Codex API Key usage refresh failed:', error);
