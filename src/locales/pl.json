@@ -567,7 +567,12 @@
       },
       "effortDefault": "Domyślnie (pomiń)",
       "effortNone": "Brak",
-      "effortMinimal": "Minimalny"
+      "effortMinimal": "Minimalny",
+      "primaryEvidence": "Główne kryterium",
+      "auxiliaryObservations": "Obserwacje pomocnicze",
+      "speedTooltip": "Wyłącznie pomocniczo. Zdrowe modele mogą osiągać podobną prędkość; oceniaj łącznie z klasyfikacją odcisku i treścią odpowiedzi.",
+      "reasoningTokens": "Rozumowanie {{tokens}}",
+      "outputSamplesSummary": "Wynik {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

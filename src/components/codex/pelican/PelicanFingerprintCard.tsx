@@ -28,28 +28,63 @@ import type {
 import { ModalErrorMessage, useModalErrorState } from '../../ModalErrorMessage';
 import { pelicanError } from './pelicanUtils';
 
-interface TokenUsageSummary {
+export interface TokenUsageSummary {
   input: number;
   output: number;
-  total: number;
+  total?: number;
+  reasoning?: number;
 }
 
-function readTokenUsage(usage: unknown): TokenUsageSummary | null {
+function readOptionalNumber(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function readNestedReasoningTokens(record: Record<string, unknown>, key: string): number | undefined {
+  const nested = record[key];
+  if (!nested || typeof nested !== 'object') return undefined;
+  return readOptionalNumber(nested as Record<string, unknown>, 'reasoning_tokens')
+    ?? readOptionalNumber(nested as Record<string, unknown>, 'reasoningTokens');
+}
+
+export function readTokenUsage(usage: unknown): TokenUsageSummary | null {
   if (!usage || typeof usage !== 'object') return null;
   const record = usage as Record<string, unknown>;
-  const read = (key: string) => {
-    const value = record[key];
-    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-  };
-  const input = read('input_tokens') ?? read('inputTokens') ?? read('prompt_tokens');
-  const output = read('output_tokens') ?? read('outputTokens') ?? read('completion_tokens');
-  const total = read('total_tokens') ?? read('totalTokens');
-  if (input == null && output == null && total == null) return null;
+  const input = readOptionalNumber(record, 'input_tokens')
+    ?? readOptionalNumber(record, 'inputTokens')
+    ?? readOptionalNumber(record, 'prompt_tokens');
+  const output = readOptionalNumber(record, 'output_tokens')
+    ?? readOptionalNumber(record, 'outputTokens')
+    ?? readOptionalNumber(record, 'completion_tokens');
+  const total = readOptionalNumber(record, 'total_tokens')
+    ?? readOptionalNumber(record, 'totalTokens');
+  const reasoning = readOptionalNumber(record, 'reasoning_tokens')
+    ?? readOptionalNumber(record, 'reasoningTokens')
+    ?? readNestedReasoningTokens(record, 'output_tokens_details')
+    ?? readNestedReasoningTokens(record, 'completion_tokens_details');
+  if (input == null && output == null && total == null && reasoning == null) return null;
+  const computedTotal = total ?? (input != null || output != null ? (input ?? 0) + (output ?? 0) : undefined);
   return {
     input: input ?? 0,
     output: output ?? 0,
-    total: total ?? (input ?? 0) + (output ?? 0),
+    ...(computedTotal != null ? { total: computedTotal } : {}),
+    ...(reasoning != null ? { reasoning } : {}),
   };
+}
+
+export function sumSampleReasoningTokens(artifact: CodexPelicanArtifact | null): number | undefined {
+  const samples = artifact?.fingerprint?.samples;
+  if (!samples?.length) return undefined;
+  let found = false;
+  let total = 0;
+  for (const sample of samples) {
+    const reasoning = readTokenUsage(sample.usage)?.reasoning;
+    if (reasoning != null) {
+      found = true;
+      total += reasoning;
+    }
+  }
+  return found ? total : undefined;
 }
 
 function formatNumber(value: number): string {
@@ -203,6 +238,8 @@ export function PelicanFingerprintCard({
   const speedLabel = fp?.medianTokensPerSecond != null && Number.isFinite(fp.medianTokensPerSecond)
     ? `${fp.speedEstimated ? '~' : ''}${Math.round(fp.medianTokensPerSecond)} tok/s`
     : null;
+  const speedHint = t('pelican.fingerprint.speedTooltip');
+  const reasoningTokens = tokenUsage?.reasoning ?? sumSampleReasoningTokens(artifact);
   const quotaLabel = item.quota?.consumedPercent != null
     ? t('pelican.quotaUsed', { percent: formatPercent(item.quota.consumedPercent) })
     : item.quota?.remainingPercent != null
@@ -211,6 +248,24 @@ export function PelicanFingerprintCard({
 
   const samples = fp?.samples ?? [];
   const completedSamples = samples.filter((s) => s.status === 'completed').length;
+  const totalExpected = samples.reduce((sum, s) => sum + (Number.isFinite(s.expectedCount) ? s.expectedCount : 0), 0);
+  const totalAccepted = samples.reduce((sum, s) => sum + (Number.isFinite(s.acceptedCount) ? s.acceptedCount : 0), 0);
+  const outputSignal = terminal && totalExpected > 0 && totalAccepted < totalExpected
+    ? t('pelican.fingerprint.outputSamplesSummary', { accepted: totalAccepted, expected: totalExpected })
+    : null;
+  const hasPrimaryEvidence = Boolean(fp && (fp.predictionName || fp.decision || fp.matchVerdict));
+  const showVerdictChip = Boolean(
+    fp?.matchVerdict && fp.decision !== 'not_model' && fp.decision !== 'unscorable',
+  );
+  const hasAuxiliaryObservations = Boolean(
+    ttftLabel
+    || speedLabel
+    || tokenUsage?.total != null
+    || reasoningTokens != null
+    || outputSignal
+    || quotaLabel
+    || (item.startedAt != null && terminal),
+  );
   const fullCandidates = extractFullCandidates(artifact, fp);
 
   return (
@@ -260,8 +315,24 @@ export function PelicanFingerprintCard({
         </div>
       )}
 
-      {fp && (fp.predictionName || fp.decision) && (
-        <div className="pelican-fp-prediction-box">
+      {hasPrimaryEvidence && fp && (
+        <div
+          className="pelican-fp-prediction-box"
+          data-evidence="primary"
+          role="region"
+          aria-label={t('pelican.fingerprint.primaryEvidence')}
+        >
+          <div className="pelican-fp-evidence-head">
+            <span className="pelican-fp-evidence-tag is-primary">
+              {t('pelican.fingerprint.primaryEvidence')}
+            </span>
+            {showVerdictChip && fp.matchVerdict && (
+              <span className={`pelican-fp-chip is-${tone}`}>
+                {tone === 'ok' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
+                {t(`pelican.fingerprint.verdict.${fp.matchVerdict}`, { defaultValue: fp.matchVerdict })}
+              </span>
+            )}
+          </div>
           {fp.decision === 'not_model' ? (
             <div className="pelican-fp-verdict is-danger">
               <ShieldAlert size={15} />
@@ -272,7 +343,7 @@ export function PelicanFingerprintCard({
               <HelpCircle size={15} />
               <span>{t('pelican.fingerprint.verdict.unscorable')}</span>
             </div>
-          ) : (
+          ) : (fp.predictionName || fp.decision) ? (
             <>
               <div className="pelican-fp-top1">
                 <div className="pelican-fp-top1-title">
@@ -304,18 +375,12 @@ export function PelicanFingerprintCard({
                 </ol>
               )}
             </>
-          )}
+          ) : null}
         </div>
       )}
 
       {fp && (
         <div className="pelican-fp-badges">
-          {fp.matchVerdict && fp.decision !== 'not_model' && fp.decision !== 'unscorable' && (
-            <span className={`pelican-fp-chip is-${tone}`}>
-              {tone === 'ok' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
-              {t(`pelican.fingerprint.verdict.${fp.matchVerdict}`, { defaultValue: fp.matchVerdict })}
-            </span>
-          )}
           {fp.decision && fp.decision !== 'not_model' && fp.decision !== 'unscorable' && (
             <span className="pelican-fp-chip is-ok">
               <CheckCircle2 size={12} />
@@ -377,13 +442,39 @@ export function PelicanFingerprintCard({
         <p className="pelican-cell-error">{pelicanError(item.error, t)}</p>
       )}
 
-      <div className="pelican-fp-metrics">
-        {ttftLabel && <span>TTFT {ttftLabel}</span>}
-        {speedLabel && <span>{speedLabel}</span>}
-        {tokenUsage && <span>{t('pelican.usageTokens', { tokens: formatNumber(tokenUsage.total) })}</span>}
-        {quotaLabel && <span>{quotaLabel}</span>}
-        {item.startedAt != null && terminal && <span>{elapsed.toFixed(1)}s</span>}
-      </div>
+      {hasAuxiliaryObservations && (
+        <div
+          className="pelican-fp-aux-box"
+          data-evidence="auxiliary"
+          role="region"
+          aria-label={t('pelican.fingerprint.auxiliaryObservations')}
+        >
+          <span className="pelican-fp-evidence-tag is-auxiliary">
+            {t('pelican.fingerprint.auxiliaryObservations')}
+          </span>
+          <div className="pelican-fp-metrics">
+            {ttftLabel && <span>TTFT {ttftLabel}</span>}
+            {speedLabel && (
+              <span
+                className="pelican-fp-metric-speed"
+                role="note"
+                tabIndex={0}
+                title={speedHint}
+                aria-label={`${speedLabel}. ${speedHint}`}
+              >
+                {speedLabel}
+              </span>
+            )}
+            {tokenUsage?.total != null && <span>{t('pelican.usageTokens', { tokens: formatNumber(tokenUsage.total) })}</span>}
+            {reasoningTokens != null && (
+              <span>{t('pelican.fingerprint.reasoningTokens', { tokens: formatNumber(reasoningTokens) })}</span>
+            )}
+            {outputSignal && <span className="pelican-fp-metric-signal">{outputSignal}</span>}
+            {quotaLabel && <span>{quotaLabel}</span>}
+            {item.startedAt != null && terminal && <span>{elapsed.toFixed(1)}s</span>}
+          </div>
+        </div>
+      )}
 
       <div className="pelican-fp-actions">
         {probing && (
@@ -515,7 +606,12 @@ export function PelicanFingerprintCard({
 
               {detailTab === 'samples' && (
                 <div className="pelican-fp-detail-section">
-                  {(artifact?.fingerprint?.samples ?? []).map((sample) => (
+                  {(artifact?.fingerprint?.samples ?? []).map((sample) => {
+                    const sampleSpeedLabel = sample.tokensPerSecond != null && Number.isFinite(sample.tokensPerSecond)
+                      ? `${sample.speedEstimated ? '~' : ''}${Math.round(sample.tokensPerSecond)} tok/s`
+                      : null;
+                    const sampleUsage = readTokenUsage(sample.usage);
+                    return (
                     <details className="pelican-score" key={sample.index} open={sample.index === 0}>
                       <summary>
                         <span>
@@ -525,10 +621,32 @@ export function PelicanFingerprintCard({
                         <span>
                           {sample.acceptedCount}/{sample.expectedCount}
                           {sample.ttftMs != null ? ` · TTFT ${formatTtft(sample.ttftMs)}` : ''}
-                          {sample.tokensPerSecond != null ? ` · ${sample.speedEstimated ? '~' : ''}${Math.round(sample.tokensPerSecond)} tok/s` : ''}
+                          {sampleSpeedLabel && (
+                            <>
+                              {' · '}
+                              <span
+                                className="pelican-fp-metric-speed"
+                                role="note"
+                                title={speedHint}
+                                aria-label={`${sampleSpeedLabel}. ${speedHint}`}
+                              >
+                                {sampleSpeedLabel}
+                              </span>
+                            </>
+                          )}
                         </span>
                       </summary>
                       {sample.error && <p className="pelican-cell-error">{pelicanError(sample.error, t)}</p>}
+                      {sampleUsage && (sampleUsage.total != null || sampleUsage.reasoning != null) && (
+                        <div className="pelican-fp-metrics">
+                          {sampleUsage.total != null && (
+                            <span>{t('pelican.usageTokens', { tokens: formatNumber(sampleUsage.total) })}</span>
+                          )}
+                          {sampleUsage.reasoning != null && (
+                            <span>{t('pelican.fingerprint.reasoningTokens', { tokens: formatNumber(sampleUsage.reasoning) })}</span>
+                          )}
+                        </div>
+                      )}
                       {sample.responseModel && (
                         <p className="pelican-muted">
                           {t('pelican.fingerprint.returned')}: {sample.responseModel}
@@ -540,7 +658,8 @@ export function PelicanFingerprintCard({
                       <p className="pelican-muted">{t('pelican.rawReply')}:</p>
                       <pre className="pelican-detail-output pelican-fp-sample-pre">{sample.rawReply || t('pelican.noHtml')}</pre>
                     </details>
-                  ))}
+                    );
+                  })}
                   {!artifact?.fingerprint?.samples?.length && (
                     <p className="pelican-muted">{t('pelican.noHtml')}</p>
                   )}

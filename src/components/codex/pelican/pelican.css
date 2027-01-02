@@ -668,9 +668,29 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 11px;
-  border: 1px solid var(--border-color, #e1e5eb);
+  border: 1px solid color-mix(in srgb, var(--text-info, #3576df) 24%, var(--border-color, #e1e5eb));
   border-radius: 10px;
   background: var(--bg-secondary, #f6f7f9);
+}
+.pelican-fp-evidence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pelican-fp-evidence-tag {
+  font-size: 10px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+.pelican-fp-evidence-tag.is-primary {
+  font-weight: 600;
+  color: var(--text-info, #1e40af);
+}
+.pelican-fp-evidence-tag.is-auxiliary {
+  font-weight: 500;
+  color: var(--text-secondary, #627084);
 }
 .pelican-fp-top1 {
   display: flex;
@@ -811,6 +831,13 @@
   line-height: 1.45;
 }
 
+.pelican-fp-aux-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-color, #e1e5eb);
+}
 .pelican-fp-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -818,6 +845,24 @@
   font-size: 11px;
   color: var(--text-secondary, #627084);
   font-variant-numeric: tabular-nums;
+}
+.pelican-fp-metric-speed {
+  cursor: help;
+  text-decoration: underline dotted color-mix(in srgb, var(--text-secondary, #627084) 65%, transparent);
+  text-underline-offset: 2px;
+}
+.pelican-fp-metric-speed:hover,
+.pelican-fp-metric-speed:focus-visible {
+  color: var(--text-primary, #202939);
+  text-decoration-color: currentColor;
+}
+.pelican-fp-metric-speed:focus-visible {
+  outline: 2px solid var(--primary-color, #3576df);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.pelican-fp-metric-signal {
+  color: var(--text-primary, #202939);
 }
 .pelican-fp-actions {
   display: flex;

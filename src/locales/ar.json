@@ -567,7 +567,12 @@
       },
       "effortDefault": "الافتراضي (عدم الإرسال)",
       "effortNone": "إيقاف",
-      "effortMinimal": "الحد الأدنى"
+      "effortMinimal": "الحد الأدنى",
+      "primaryEvidence": "الدليل الأساسي",
+      "auxiliaryObservations": "ملاحظات مساعدة",
+      "speedTooltip": "مرجع مساعد فقط. قد تُظهر النماذج السليمة سرعات مشابهة؛ يرجى التقييم مع تصنيف البصمة ومحتوى المخرجات.",
+      "reasoningTokens": "التفكير {{tokens}}",
+      "outputSamplesSummary": "المخرجات {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

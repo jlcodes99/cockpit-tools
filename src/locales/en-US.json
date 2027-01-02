@@ -567,7 +567,12 @@
       },
       "effortDefault": "Default (omit)",
       "effortNone": "None",
-      "effortMinimal": "Minimal"
+      "effortMinimal": "Minimal",
+      "primaryEvidence": "Primary evidence",
+      "auxiliaryObservations": "Auxiliary observations",
+      "speedTooltip": "Auxiliary reference only. Healthy models can show similar speeds; interpret jointly with fingerprint classification and output content.",
+      "reasoningTokens": "Reasoning {{tokens}}",
+      "outputSamplesSummary": "Output {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

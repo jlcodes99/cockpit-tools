@@ -567,7 +567,12 @@
       },
       "effortDefault": "Standard (weglassen)",
       "effortNone": "Aus",
-      "effortMinimal": "Sehr niedrig"
+      "effortMinimal": "Sehr niedrig",
+      "primaryEvidence": "Hauptkriterium",
+      "auxiliaryObservations": "Hilfsbeobachtungen",
+      "speedTooltip": "Nur als Hilfswert. Gesunde Modelle können ähnliche Geschwindigkeiten zeigen; gemeinsam mit Fingerabdruck-Klassifikation und Ausgabeinhalt bewerten.",
+      "reasoningTokens": "Denken {{tokens}}",
+      "outputSamplesSummary": "Ausgabe {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

@@ -567,7 +567,12 @@
       },
       "effortDefault": "Bawaan (lewati)",
       "effortNone": "Nonaktif",
-      "effortMinimal": "Sangat rendah"
+      "effortMinimal": "Sangat rendah",
+      "primaryEvidence": "Bukti utama",
+      "auxiliaryObservations": "Observasi tambahan",
+      "speedTooltip": "Hanya referensi tambahan. Model sehat dapat memiliki kecepatan serupa; nilai bersama klasifikasi sidik jari dan isi keluaran.",
+      "reasoningTokens": "Penalaran {{tokens}}",
+      "outputSamplesSummary": "Keluaran {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

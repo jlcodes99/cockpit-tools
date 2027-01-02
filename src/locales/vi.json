@@ -567,7 +567,12 @@
       },
       "effortDefault": "Mặc định (bỏ qua)",
       "effortNone": "Tắt",
-      "effortMinimal": "Tối thiểu"
+      "effortMinimal": "Tối thiểu",
+      "primaryEvidence": "Bằng chứng chính",
+      "auxiliaryObservations": "Quan sát phụ trợ",
+      "speedTooltip": "Chỉ mang tính tham khảo phụ trợ. Mô hình khỏe mạnh cũng có thể có tốc độ tương tự; hãy kết hợp phân loại dấu vân tay và nội dung đầu ra để đánh giá.",
+      "reasoningTokens": "Suy luận {{tokens}}",
+      "outputSamplesSummary": "Đầu ra {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

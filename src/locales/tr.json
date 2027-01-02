@@ -567,7 +567,12 @@
       },
       "effortDefault": "Varsayılan (gönderme)",
       "effortNone": "Kapalı",
-      "effortMinimal": "En düşük"
+      "effortMinimal": "En düşük",
+      "primaryEvidence": "Birincil kanıt",
+      "auxiliaryObservations": "Yardımcı gözlemler",
+      "speedTooltip": "Yalnızca yardımcı referanstır. Sağlıklı modeller de benzer hızlar gösterebilir; parmak izi sınıflandırması ve çıktı içeriğiyle birlikte değerlendirin.",
+      "reasoningTokens": "Akıl yürütme {{tokens}}",
+      "outputSamplesSummary": "Çıktı {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

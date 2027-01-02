@@ -567,7 +567,12 @@
       },
       "effortDefault": "Predeterminado (omitir)",
       "effortNone": "Ninguno",
-      "effortMinimal": "Mínimo"
+      "effortMinimal": "Mínimo",
+      "primaryEvidence": "Evidencia principal",
+      "auxiliaryObservations": "Observaciones auxiliares",
+      "speedTooltip": "Solo referencia auxiliar. Los modelos sanos pueden mostrar velocidades similares; evalúalo junto con la clasificación de huella y el contenido de salida.",
+      "reasoningTokens": "Razonamiento {{tokens}}",
+      "outputSamplesSummary": "Salida {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

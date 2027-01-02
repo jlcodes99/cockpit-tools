@@ -567,7 +567,12 @@
       },
       "effortDefault": "デフォルト（未指定）",
       "effortNone": "なし",
-      "effortMinimal": "最小"
+      "effortMinimal": "最小",
+      "primaryEvidence": "主な判定根拠",
+      "auxiliaryObservations": "補助的な観察指標",
+      "speedTooltip": "補助参考のみ。正常なモデルでも近い速度が出る場合があるため、フィンガープリント分類と出力内容を合わせて総合判断してください。",
+      "reasoningTokens": "推論 {{tokens}}",
+      "outputSamplesSummary": "出力 {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

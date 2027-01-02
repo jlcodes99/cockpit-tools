@@ -567,7 +567,12 @@
       },
       "effortDefault": "Par défaut (omettre)",
       "effortNone": "Aucun",
-      "effortMinimal": "Très faible"
+      "effortMinimal": "Très faible",
+      "primaryEvidence": "Preuve principale",
+      "auxiliaryObservations": "Observations auxiliaires",
+      "speedTooltip": "À titre indicatif uniquement. Les modèles sains peuvent afficher des vitesses similaires ; interprétez avec la classification d’empreinte et le contenu produit.",
+      "reasoningTokens": "Raisonnement {{tokens}}",
+      "outputSamplesSummary": "Sortie {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

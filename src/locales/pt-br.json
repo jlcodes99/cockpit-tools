@@ -567,7 +567,12 @@
       },
       "effortDefault": "Padrão (omitir)",
       "effortNone": "Nenhum",
-      "effortMinimal": "Mínimo"
+      "effortMinimal": "Mínimo",
+      "primaryEvidence": "Evidência principal",
+      "auxiliaryObservations": "Observações auxiliares",
+      "speedTooltip": "Apenas referência auxiliar. Modelos saudáveis podem apresentar velocidades semelhantes; avalie junto com a classificação de impressão digital e o conteúdo da saída.",
+      "reasoningTokens": "Raciocínio {{tokens}}",
+      "outputSamplesSummary": "Saída {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

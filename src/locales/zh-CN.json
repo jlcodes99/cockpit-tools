@@ -567,7 +567,12 @@
       },
       "effortDefault": "默认（不发送）",
       "effortNone": "关闭",
-      "effortMinimal": "极低"
+      "effortMinimal": "极低",
+      "primaryEvidence": "主判据",
+      "auxiliaryObservations": "辅助观察",
+      "speedTooltip": "仅作辅助参考，健康模型也可能出现相近速度，请结合指纹分类与输出内容综合判断",
+      "reasoningTokens": "思考 {{tokens}}",
+      "outputSamplesSummary": "输出 {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

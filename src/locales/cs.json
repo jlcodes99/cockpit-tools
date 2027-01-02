@@ -567,7 +567,12 @@
       },
       "effortDefault": "Výchozí (vynechat)",
       "effortNone": "Žádné",
-      "effortMinimal": "Minimální"
+      "effortMinimal": "Minimální",
+      "primaryEvidence": "Hlavní důkaz",
+      "auxiliaryObservations": "Pomocná pozorování",
+      "speedTooltip": "Pouze pomocný údaj. Zdravé modely mohou mít podobnou rychlost; vyhodnocujte společně s klasifikací otisku a obsahem výstupu.",
+      "reasoningTokens": "Uvažování {{tokens}}",
+      "outputSamplesSummary": "Výstup {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {

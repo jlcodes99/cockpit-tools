@@ -567,7 +567,12 @@
       },
       "effortDefault": "기본값 (생략)",
       "effortNone": "없음",
-      "effortMinimal": "최소"
+      "effortMinimal": "최소",
+      "primaryEvidence": "주요 판별 근거",
+      "auxiliaryObservations": "보조 관찰 지표",
+      "speedTooltip": "보조 참고용입니다. 정상 모델도 비슷한 속도를 보일 수 있으므로 지문 분류 및 출력 내용과 함께 종합 판단하세요.",
+      "reasoningTokens": "추론 {{tokens}}",
+      "outputSamplesSummary": "출력 {{accepted}}/{{expected}}"
     }
   },
   "proxyManagement": {
