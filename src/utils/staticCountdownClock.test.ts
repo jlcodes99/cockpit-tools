@@ -9,7 +9,7 @@ import {
   scheduleStaticCountdownTick,
 } from './staticCountdownClock';
 import { formatResetTime, formatResetTimeDisplay } from './account';
-import { formatCodexResetTime, type CodexAccount } from '../types/codex';
+import { formatCodexResetTime, getCodexCodeReviewQuotaMetric, type CodexAccount } from '../types/codex';
 
 const mockT = (key: string) => (key === 'common.shared.quota.resetDone' ? '已重置' : key);
 
@@ -139,4 +139,35 @@ test('7-day countdown advances purely from start anchor and local nowMs without 
   assert.match(formatCodexResetTime(targetSec, mockT, startMs + 120_000), /^6d 23h 58m \(/);
   assert.match(formatCodexResetTime(targetSec, mockT, targetMs - 30_000), /^<1m \(/);
   assert.equal(formatCodexResetTime(targetSec, mockT, targetMs), '已重置');
+});
+
+test('Codex Code Review countdown handles millisecond and missing reset timestamps', (t) => {
+  const nowMs = Date.parse('2026-12-19T12:00:00Z');
+  const targetMs = nowMs + 3_600_000;
+  t.mock.timers.enable({ apis: ['Date'], now: nowMs });
+
+  for (const [resetAt, resetAfterSeconds] of [
+    [targetMs / 1000, 60],
+    [targetMs, 60],
+    [0, 3600],
+    [undefined, 3600],
+  ] as const) {
+    const metric = getCodexCodeReviewQuotaMetric({
+      hourly_percentage: 100,
+      weekly_percentage: 100,
+      raw_data: {
+        code_review_rate_limit: {
+          primary_window: {
+            used_percent: 30,
+            reset_at: resetAt,
+            reset_after_seconds: resetAfterSeconds,
+          },
+        },
+      },
+    });
+
+    assert.equal(metric?.resetTime, targetMs / 1000);
+    assert.match(formatCodexResetTime(metric?.resetTime, mockT, nowMs), /^1h \(/);
+    assert.equal(formatCodexResetTime(metric?.resetTime, mockT, targetMs), '已重置');
+  }
 });
