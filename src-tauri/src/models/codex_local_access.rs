@@ -1167,6 +1167,11 @@ pub struct CodexLocalAccessCollection {
     /// Plain text inside prompts may still contain private information.
     #[serde(default)]
     pub request_payload_logging: bool,
+    /// Explicit opt-in: automatically remove local OAuth pool members from the
+    /// API service pool (and named pools) when terminal re-authentication or
+    /// account deactivation is confirmed. Never deletes account store records.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_remove_reauth_accounts: bool,
     #[serde(default)]
     pub immediate_sse_response: bool,
     #[serde(default = "default_max_concurrent_image_requests")]
@@ -1213,6 +1218,36 @@ mod collection_tests {
             let round_trip = serde_json::to_value(collection).unwrap();
             assert!(round_trip.get("restrictFreeAccounts").is_none());
         }
+    }
+
+    #[test]
+    fn collection_defaults_auto_remove_reauth_accounts_to_false_for_legacy_json() {
+        let legacy = json!({
+            "enabled": false,
+            "port": 1455,
+            "apiKey": "fixture",
+            "accountIds": ["oauth-a"],
+            "createdAt": 1,
+            "updatedAt": 1,
+        });
+        let collection: CodexLocalAccessCollection = serde_json::from_value(legacy).unwrap();
+        assert!(!collection.auto_remove_reauth_accounts);
+        let serialized = serde_json::to_value(&collection).unwrap();
+        assert!(serialized.get("autoRemoveReauthAccounts").is_none());
+
+        let enabled = json!({
+            "enabled": false,
+            "port": 1455,
+            "apiKey": "fixture",
+            "accountIds": ["oauth-a"],
+            "autoRemoveReauthAccounts": true,
+            "createdAt": 1,
+            "updatedAt": 1,
+        });
+        let parsed: CodexLocalAccessCollection = serde_json::from_value(enabled).unwrap();
+        assert!(parsed.auto_remove_reauth_accounts);
+        let serialized_enabled = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(serialized_enabled["autoRemoveReauthAccounts"], Value::Bool(true));
     }
 }
 

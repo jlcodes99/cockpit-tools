@@ -4686,7 +4686,9 @@
           "recovering": "Wiederherstellung…",
           "recoverAll": "Alle wiederherstellen",
           "resyncPool": "Kontenpool neu synchronisieren",
-          "reauthorizeHint": "Die Zugangsdaten des Kontos sind ungültig. Bitte über die offizielle Anmeldung erneut autorisieren; das Zurücksetzen des Schedulers allein behebt das nicht."
+          "reauthorizeHint": "Die Zugangsdaten des Kontos sind ungültig. Bitte über die offizielle Anmeldung erneut autorisieren; das Zurücksetzen des Schedulers allein behebt das nicht.",
+          "reauthDetail": "Die OAuth-Anmeldung ist abgelaufen oder wurde widerrufen. Das Gateway überspringt dieses Konto; erneut autorisieren oder aus dem Pool entfernen.",
+          "deactivatedDetail": "Dieses Konto wurde deaktiviert oder gesperrt. Das Gateway überspringt es; es kann aus dem Pool entfernt werden, ohne den Kontodatensatz zu löschen."
         },
         "emptyTitle": "0 Konten",
         "emptyHint": "Keine Dienstmitglieder. Fügen Sie ein Konto hinzu, um Anfragen zu verarbeiten.",
@@ -6272,7 +6274,9 @@
         "failures": "{{count}} Fehlversuche in Folge",
         "image": "Bilder {{status}}",
         "unavailable": "Vorübergehend nicht verfügbar",
-        "authError": "Authentifizierungsfehler"
+        "authError": "Authentifizierungsfehler",
+        "reauthSkipped": "Abgemeldet (Routing übersprungen)",
+        "deactivatedSkipped": "Deaktiviert (Routing übersprungen)"
       },
       "models": {
         "availableTitle": "Verfügbare Modelle",
@@ -6468,7 +6472,13 @@
         "accountConcurrencyUnlimited": "Unbegrenzt",
         "accountConcurrencyHint": "Überschreibt das Parallelitätslimit für dieses Konto (0 = unbegrenzt, max. 64). Leer lassen, um den globalen Wert zu übernehmen.",
         "accountConcurrencyInvalid": "Gib eine ganze Zahl von 0 bis 64 ein.",
-        "accountConcurrencySaveFailed": "Das Parallelitätslimit des Kontos konnte nicht gespeichert werden."
+        "accountConcurrencySaveFailed": "Das Parallelitätslimit des Kontos konnte nicht gespeichert werden.",
+        "autoRemoveReauth": "Abgemeldete Konten automatisch aus dem API-Service-Pool entfernen",
+        "autoRemoveReauthHint": "Standardmäßig aus. Wenn aktiviert, werden bestätigt abgemeldete oder deaktivierte Konten automatisch aus dem Service-Pool entfernt, ohne das Konto selbst zu löschen.",
+        "autoRemoveReauthEnabled": "Automatisches Entfernen abgemeldeter Konten aktiviert",
+        "autoRemoveReauthDisabled": "Automatisches Entfernen abgemeldeter Konten deaktiviert",
+        "autoRemoveReauthEnabledWithExisting": "Automatisches Entfernen aktiviert. {{count}} abgemeldete/deaktivierte Mitglieder befinden sich noch im Pool und können über „Ungültige Mitglieder bereinigen“ entfernt werden.",
+        "autoRemoveReauthExistingHint": "{{count}} abgemeldete oder deaktivierte Mitglieder befinden sich noch im Pool und können jetzt bereinigt werden."
       },
       "validation": {
         "numberRange": "Zahl von {{min}} bis {{max}} eingeben"
@@ -6645,6 +6655,15 @@
         "progress": "Kontokonfiguration wird wiederhergestellt ({{attempt}}/{{total}})",
         "partialUnavailable": "Einige Konten sind nicht verfügbar. Andere Konten können weiterhin Anfragen bedienen. Konto- und Key-Zuordnungen prüfen.",
         "unavailable": "Die Kontokonfiguration muss wiederhergestellt werden. Konto- und Key-Zuordnungen prüfen und erneut versuchen."
+      },
+      "revokedCleanup": {
+        "action": "Ungültige Mitglieder bereinigen ({{count}})",
+        "modalTitle": "Ungültige Mitglieder bereinigen",
+        "modalSummary": "{{count}} abgemeldete oder deaktivierte Mitglieder werden aus dem API-Service-Pool und verknüpften benannten Pools entfernt. Lokale Kontodatensätze werden nicht gelöscht.",
+        "modalSafetyNote": "Nach erneuter Autorisierung können sie jederzeit wieder hinzugefügt werden; Kontingent-Untergrenzen bleiben erhalten.",
+        "confirm": "Aus Pool entfernen ({{count}})",
+        "removing": "Wird entfernt…",
+        "success": "{{count}} ungültige Mitglieder aus dem API-Service-Pool entfernt (Kontodatensätze beibehalten)"
       },
       "workbuddyCli": {
         "preview": "Separate CLI-Anmeldung",

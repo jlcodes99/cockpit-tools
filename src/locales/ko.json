@@ -4686,7 +4686,9 @@
           "recovering": "복구 중…",
           "recoverAll": "모두 복구",
           "resyncPool": "계정 풀 다시 동기화",
-          "reauthorizeHint": "계정 자격 증명이 만료되었습니다. 공식 로그인으로 다시 인증하세요. 스케줄러 초기화만으로는 복구되지 않습니다."
+          "reauthorizeHint": "계정 자격 증명이 만료되었습니다. 공식 로그인으로 다시 인증하세요. 스케줄러 초기화만으로는 복구되지 않습니다.",
+          "reauthDetail": "OAuth 인증이 만료되거나 취소되어 게이트웨이가 라우팅에서 제외했습니다. 다시 인증하거나 풀에서 제거하세요.",
+          "deactivatedDetail": "계정이 비활성화되거나 정지되어 게이트웨이가 라우팅에서 제외했습니다. 계정 기록을 삭제하지 않고 풀에서만 제거할 수 있습니다."
         },
         "emptyTitle": "계정 0개",
         "emptyHint": "서비스 멤버가 없습니다. 요청을 처리하려면 계정을 추가하세요.",
@@ -6272,7 +6274,9 @@
         "failures": "연속 실패 {{count}}회",
         "image": "이미지 {{status}}",
         "unavailable": "일시적으로 사용 불가",
-        "authError": "인증 오류"
+        "authError": "인증 오류",
+        "reauthSkipped": "로그아웃됨(라우팅 제외)",
+        "deactivatedSkipped": "비활성화됨(라우팅 제외)"
       },
       "models": {
         "availableTitle": "사용 가능 모델",
@@ -6468,7 +6472,13 @@
         "accountConcurrencyUnlimited": "제한 없음",
         "accountConcurrencyHint": "이 계정의 동시 실행 한도를 재정의합니다(0은 제한 없음, 최대 64). 비워 두면 전역 설정을 따릅니다.",
         "accountConcurrencyInvalid": "0에서 64 사이의 정수를 입력하세요.",
-        "accountConcurrencySaveFailed": "계정 동시 실행 한도를 저장하지 못했습니다."
+        "accountConcurrencySaveFailed": "계정 동시 실행 한도를 저장하지 못했습니다.",
+        "autoRemoveReauth": "계정 로그아웃 시 API 서비스 풀에서 자동 제거",
+        "autoRemoveReauthHint": "기본값은 꺼짐입니다. 켜면 로그아웃 또는 비활성화가 확인된 계정을 계정 자체를 삭제하지 않고 서비스 풀에서 자동 제거합니다.",
+        "autoRemoveReauthEnabled": "계정 로그아웃 시 서비스 풀 자동 제거를 켰습니다",
+        "autoRemoveReauthDisabled": "계정 로그아웃 시 서비스 풀 자동 제거를 껐습니다",
+        "autoRemoveReauthEnabledWithExisting": "자동 제거가 켜졌습니다. 현재 풀에 남아 있는 {{count}}개의 무효 멤버는 '무효 멤버 정리'로 한 번에 제거할 수 있습니다.",
+        "autoRemoveReauthExistingHint": "현재 풀에 {{count}}개의 로그아웃/비활성화 멤버가 남아 있습니다. 바로 정리할 수 있습니다."
       },
       "validation": {
         "numberRange": "{{min}}에서 {{max}} 사이 숫자를 입력하세요"
@@ -6645,6 +6655,15 @@
         "progress": "계정 설정 자동 복구 중 ({{attempt}}/{{total}})",
         "partialUnavailable": "일부 계정을 사용할 수 없습니다. 다른 계정은 계속 요청을 처리할 수 있습니다. 계정과 Key 연결을 확인하세요.",
         "unavailable": "계정 설정을 복구해야 합니다. 계정과 Key 연결을 확인한 후 다시 시도하세요."
+      },
+      "revokedCleanup": {
+        "action": "무효 멤버 정리 ({{count}})",
+        "modalTitle": "무효 멤버 정리",
+        "modalSummary": "로그아웃/비활성화된 멤버 {{count}}개를 API 서비스 풀 및 연결된 이름 지정 풀에서 제거합니다. 로컬 계정 기록은 삭제되지 않습니다.",
+        "modalSafetyNote": "다시 인증하면 언제든 풀에 다시 추가할 수 있으며 계정별 할당량 하한 설정도 유지됩니다.",
+        "confirm": "풀에서 제거 ({{count}})",
+        "removing": "제거 중…",
+        "success": "무효 멤버 {{count}}개를 API 서비스 풀에서 제거했습니다(계정 기록 유지)"
       },
       "workbuddyCli": {
         "preview": "독립 CLI 로그인",

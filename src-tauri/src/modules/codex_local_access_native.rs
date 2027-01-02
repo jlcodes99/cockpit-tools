@@ -1845,6 +1845,17 @@ impl native_contract::Host for NativeHostBridge {
             if current && official_feedback {
                 self.record_failure_cooldown(&report);
                 self.record_soft_binding_result(&report).await;
+                if !report.success
+                    && report.official_registration_id.is_none()
+                    && self.account_overrides.is_empty()
+                {
+                    handle_native_terminal_auth_report(
+                        &report.account_id,
+                        report.error.as_deref(),
+                        report.error_message.as_deref(),
+                    )
+                    .await;
+                }
             }
             let diagnostics = report.diagnostics.as_ref();
             let proxy_route = diagnostics

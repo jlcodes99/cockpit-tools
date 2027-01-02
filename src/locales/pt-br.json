@@ -4686,7 +4686,9 @@
           "recovering": "Recuperando…",
           "recoverAll": "Recuperar tudo",
           "resyncPool": "Ressincronizar o pool",
-          "reauthorizeHint": "As credenciais da conta não são mais válidas; faça login oficial novamente. Apenas redefinir o agendador não resolve."
+          "reauthorizeHint": "As credenciais da conta não são mais válidas; faça login oficial novamente. Apenas redefinir o agendador não resolve.",
+          "reauthDetail": "O login OAuth expirou ou foi revogado. O gateway ignora esta conta no roteamento; reautorize-a ou remova-a do pool.",
+          "deactivatedDetail": "Esta conta foi desativada ou suspensa. O gateway a ignora no roteamento; você pode removê-la do pool sem excluir o registro da conta."
         },
         "emptyTitle": "0 contas",
         "emptyHint": "Nenhum membro no serviço. Adicione uma conta para processar solicitações.",
@@ -6272,7 +6274,9 @@
         "failures": "{{count}} falhas seguidas",
         "image": "Imagens {{status}}",
         "unavailable": "Temporariamente indisponível",
-        "authError": "Erro de autenticação"
+        "authError": "Erro de autenticação",
+        "reauthSkipped": "Desconectada (roteamento ignorado)",
+        "deactivatedSkipped": "Desativada (roteamento ignorado)"
       },
       "models": {
         "availableTitle": "Modelos disponíveis",
@@ -6468,7 +6472,13 @@
         "accountConcurrencyUnlimited": "Ilimitado",
         "accountConcurrencyHint": "Substitui a concorrência desta conta (0 para ilimitado, máx. 64). Deixe em branco para herdar o limite global.",
         "accountConcurrencyInvalid": "Digite um número inteiro de 0 a 64.",
-        "accountConcurrencySaveFailed": "Não foi possível salvar o limite de concorrência da conta."
+        "accountConcurrencySaveFailed": "Não foi possível salvar o limite de concorrência da conta.",
+        "autoRemoveReauth": "Remover automaticamente contas desconectadas do pool do serviço API",
+        "autoRemoveReauthHint": "Desativado por padrão. Quando ativado, contas confirmadas como desconectadas ou desativadas são removidas automaticamente do pool sem excluir a conta.",
+        "autoRemoveReauthEnabled": "Remoção automática de contas desconectadas ativada",
+        "autoRemoveReauthDisabled": "Remoção automática de contas desconectadas desativada",
+        "autoRemoveReauthEnabledWithExisting": "Remoção automática ativada. {{count}} membro(s) inválido(s) ainda estão no pool e podem ser removidos em \"Limpar membros inválidos\".",
+        "autoRemoveReauthExistingHint": "{{count}} membro(s) desconectado(s) ou desativado(s) ainda estão no pool e podem ser limpos agora."
       },
       "validation": {
         "numberRange": "Digite um número de {{min}} a {{max}}"
@@ -6645,6 +6655,15 @@
         "progress": "Restaurando a configuração das contas ({{attempt}}/{{total}})",
         "partialUnavailable": "Algumas contas estão indisponíveis. As demais podem continuar atendendo solicitações. Verifique as contas vinculadas a cada Key.",
         "unavailable": "A configuração das contas precisa ser recuperada. Verifique as contas vinculadas a cada Key e tente novamente."
+      },
+      "revokedCleanup": {
+        "action": "Limpar membros inválidos ({{count}})",
+        "modalTitle": "Limpar membros inválidos",
+        "modalSummary": "{{count}} membro(s) desconectado(s) ou desativado(s) serão removidos do pool do serviço API e dos pools nomeados vinculados. Os registros locais das contas não serão excluídos.",
+        "modalSafetyNote": "Você pode adicioná-los novamente após reautorizar, mantendo os pisos mínimos de cota por conta.",
+        "confirm": "Remover do pool ({{count}})",
+        "removing": "Removendo…",
+        "success": "{{count}} membro(s) inválido(s) removido(s) do pool do serviço API (registros preservados)"
       },
       "workbuddyCli": {
         "preview": "Login independente na CLI",

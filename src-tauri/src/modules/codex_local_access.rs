@@ -88,3 +88,4 @@ include!("codex_local_access_http.rs");
 include!("codex_local_access_acp_limits.rs");
 include!("codex_local_access_multi_agent_settings.rs");
 include!("codex_local_access_native_multi_agent.rs");
+include!("codex_local_access_revoked_cleanup.rs");

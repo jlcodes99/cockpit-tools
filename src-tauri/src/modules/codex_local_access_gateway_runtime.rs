@@ -1425,6 +1425,7 @@ fn new_empty_local_access_collection() -> Result<CodexLocalAccessCollection, Str
         disable_cooling: false,
         debug_logs: true,
         request_payload_logging: false,
+        auto_remove_reauth_accounts: false,
         immediate_sse_response: false,
         max_concurrent_image_requests: 1,
         max_account_concurrency: DEFAULT_MAX_ACCOUNT_CONCURRENCY,

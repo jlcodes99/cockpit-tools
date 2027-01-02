@@ -1149,6 +1149,13 @@ fn remove_account_refs_from_collection(
         .retain(|id| !remove_ids.contains(id));
     changed |= before_paused != collection.paused_account_ids.len();
     changed |= collection.account_ids != before_account_ids;
+    for pool in &mut collection.account_pools {
+        let before_pool_len = pool.account_ids.len();
+        pool.account_ids.retain(|id| !remove_ids.contains(id));
+        if pool.account_ids.len() != before_pool_len {
+            changed = true;
+        }
+    }
     changed |= prune_capability_fallback_references(collection);
 
     let before_image_ids = collection.image_generation_account_ids.len();

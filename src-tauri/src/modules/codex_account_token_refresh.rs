@@ -287,6 +287,10 @@ fn mark_account_requires_reauth(account: &mut CodexAccount, reason: &str) -> Res
     account.requires_reauth = true;
     account.reauth_reason = Some(reason.to_string());
     *account = save_account_preserving_egress_proxy(account)?;
+    crate::modules::codex_local_access::schedule_auto_remove_reauth_account_if_needed(
+        account,
+        "reauth_marked",
+    );
     Ok(())
 }
 

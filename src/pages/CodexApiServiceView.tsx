@@ -60,6 +60,7 @@ import { CodexImageForwardConfig } from "../components/CodexImageForwardConfig";
 import { CodexCompactionModelSelect } from "../components/codex/CodexCompactionModel";
 import { CodexImageModelSelect } from "../components/CodexImageModelConfig";
 import { CodexAccountPoolHealthModal } from "../components/CodexAccountPoolHealthModal";
+import { CodexCleanupRevokedMembersModal } from "../components/codex/CodexCleanupRevokedMembersModal";
 import { CodexNamedAccountPools } from "../components/codex/CodexNamedAccountPools";
 import { CodexStatsRangePicker } from "../components/CodexStatsRangePicker";
 import { CodexApiServiceAddAccount } from "../components/codex/CodexApiServiceAddAccount";
@@ -114,8 +115,12 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
     apiKeyStatsById,
     apiServiceIsCurrent,
     applyTimeoutPreset,
+    autoRemoveReauthSaving,
     baseUrl,
     busy: controllerBusy,
+    cleanupRevokedBusy,
+    cleanupRevokedMembers,
+    cleanupRevokedModalOpen,
     clearTestChat,
     clientBaseUrlHost,
     clientBaseUrlHostOptions,
@@ -159,6 +164,8 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
     handleOpenPricingModal,
     handleOpenTestDialog,
     handleRecoverAccounts,
+    handleConfirmCleanupRevokedMembers,
+    handleToggleAutoRemoveReauthAccounts,
     handleRepriceRequestLogs,
     handleResetApiKeyPolicy,
     handleResetTimeoutDrafts,
@@ -247,6 +254,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
     setAddressKind,
     setApiKeyDrafts,
     setApiKeyPolicyDrafts,
+    setCleanupRevokedModalOpen,
     setAccountConcurrencyWaitDraft,
     setDisableCoolingDraft,
     setError,
@@ -1666,6 +1674,20 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                     )}
                     {accountModelRuleCount > 0 ? ` ${accountModelRuleCount}` : ""}
                   </button>
+                  {cleanupRevokedMembers.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => setCleanupRevokedModalOpen(true)}
+                      disabled={busy || cleanupRevokedBusy || !collection}
+                    >
+                      <Trash2 size={14} />
+                      {t("codex.apiService.revokedCleanup.action", {
+                        count: cleanupRevokedMembers.length,
+                        defaultValue: "清理失效成员 ({{count}})",
+                      })}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -1701,6 +1723,9 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                         disabledModelCount={parseModelRuleText(accountModelRuleDrafts[account.id] ?? "").length}
                         overloadCount={overload.counts ? overload.counts[account.id] ?? 0 : undefined}
                         onOverload={showOverloadHistory}
+                        onReauthorize={(accountId) =>
+                          requestCodexOpenAddAccount({ targetAccountId: accountId, tab: "tempLogin" })
+                        }
                       >
                         {collection && poolMemberIds.has(account.id) && (
                           <>
@@ -1949,6 +1974,56 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                     disabled={busy || !collection}
                   />
                 </label>
+              </div>
+              <div className="codex-api-service-auto-remove-reauth">
+                <label className="codex-api-service-auto-remove-reauth-toggle">
+                  <div className="codex-api-service-auto-remove-reauth-copy">
+                    <strong>
+                      {t(
+                        "codex.apiService.routing.autoRemoveReauth",
+                        "账号掉登时自动移出 API 服务池",
+                      )}
+                    </strong>
+                    <span>
+                      {t(
+                        "codex.apiService.routing.autoRemoveReauthHint",
+                        "默认关闭；开启后，账号确认掉登或停用时自动移出服务池，不删除账号本身。",
+                      )}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={Boolean(collection?.autoRemoveReauthAccounts)}
+                    onChange={(event) =>
+                      void handleToggleAutoRemoveReauthAccounts(event.target.checked)
+                    }
+                    disabled={busy || autoRemoveReauthSaving || !collection}
+                  />
+                </label>
+                {collection?.autoRemoveReauthAccounts && cleanupRevokedMembers.length > 0 && (
+                  <div className="codex-api-service-auto-remove-reauth-existing">
+                    <span>
+                      {t("codex.apiService.routing.autoRemoveReauthExistingHint", {
+                        count: cleanupRevokedMembers.length,
+                        defaultValue:
+                          "当前服务池中仍有 {{count}} 个已掉登/封禁成员，可立即一键清理。",
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setCleanupRevokedModalOpen(true)}
+                      disabled={busy || cleanupRevokedBusy}
+                    >
+                      <Trash2 size={13} />
+                      {t("codex.apiService.revokedCleanup.action", {
+                        count: cleanupRevokedMembers.length,
+                        defaultValue: "清理失效成员 ({{count}})",
+                      })}
+                    </button>
+                  </div>
+                )}
               </div>
               <CodexLargeUploadQueue active={props.active} />
             </section>
@@ -3163,6 +3238,20 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
           setHealthModalOpen(false);
           requestCodexOpenAddAccount({ targetAccountId: accountId, tab: "tempLogin" });
         }}
+        cleanupRevokedCount={cleanupRevokedMembers.length}
+        onCleanupRevoked={() => {
+          setHealthModalOpen(false);
+          setCleanupRevokedModalOpen(true);
+        }}
+      />
+
+      <CodexCleanupRevokedMembersModal
+        isOpen={cleanupRevokedModalOpen}
+        members={cleanupRevokedMembers}
+        busy={busy || cleanupRevokedBusy}
+        maskAccountText={maskAccountText}
+        onClose={() => setCleanupRevokedModalOpen(false)}
+        onConfirm={handleConfirmCleanupRevokedMembers}
       />
 
       <CodexLocalAccessModal

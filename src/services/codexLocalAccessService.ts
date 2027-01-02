@@ -126,11 +126,17 @@ export async function removeCodexLocalAccessAccount(
   return await invoke("codex_local_access_remove_account", { accountId });
 }
 
-/** Both historical endpoints of one explicitly linked card may still be members. */
+/** Atomically remove one or more endpoints from the API service pool and named pools without deleting account records. */
 export async function removeCodexLocalAccessAccounts(accountIds: string[]): Promise<CodexLocalAccessState> {
-  let state: CodexLocalAccessState | undefined;
-  for (const id of new Set(accountIds)) state = await removeCodexLocalAccessAccount(id);
-  return state ?? getCodexLocalAccessState();
+  const uniqueIds = Array.from(new Set(accountIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return getCodexLocalAccessState();
+  return await invoke("codex_local_access_remove_accounts", { accountIds: uniqueIds });
+}
+
+export async function updateCodexLocalAccessAutoRemoveReauthAccounts(
+  enabled: boolean,
+): Promise<CodexLocalAccessState> {
+  return await invoke("codex_local_access_update_auto_remove_reauth_accounts", { enabled });
 }
 
 export async function recoverCodexLocalAccessAccounts(

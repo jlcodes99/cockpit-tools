@@ -4686,7 +4686,9 @@
           "recovering": "Đang khôi phục…",
           "recoverAll": "Khôi phục tất cả",
           "resyncPool": "Đồng bộ lại nhóm tài khoản",
-          "reauthorizeHint": "Thông tin xác thực của tài khoản không còn hợp lệ; hãy đăng nhập chính thức lại. Chỉ đặt lại bộ lập lịch sẽ không khắc phục được."
+          "reauthorizeHint": "Thông tin xác thực của tài khoản không còn hợp lệ; hãy đăng nhập chính thức lại. Chỉ đặt lại bộ lập lịch sẽ không khắc phục được.",
+          "reauthDetail": "Phiên đăng nhập OAuth đã hết hạn hoặc bị thu hồi. Cổng đã tự động bỏ qua tài khoản này; hãy cấp quyền lại hoặc gỡ khỏi nhóm.",
+          "deactivatedDetail": "Tài khoản này đã bị vô hiệu hóa hoặc đình chỉ. Cổng đã tự động bỏ qua; bạn có thể gỡ khỏi nhóm mà không xóa bản ghi tài khoản."
         },
         "emptyTitle": "0 tài khoản",
         "emptyHint": "Chưa có thành viên dịch vụ. Hãy thêm tài khoản để xử lý yêu cầu.",
@@ -6272,7 +6274,9 @@
         "failures": "{{count}} lỗi liên tiếp",
         "image": "Ảnh {{status}}",
         "unavailable": "Tạm thời không khả dụng",
-        "authError": "Lỗi xác thực"
+        "authError": "Lỗi xác thực",
+        "reauthSkipped": "Đã đăng xuất (bỏ qua định tuyến)",
+        "deactivatedSkipped": "Đã vô hiệu hóa (bỏ qua định tuyến)"
       },
       "models": {
         "availableTitle": "Mô hình khả dụng",
@@ -6468,7 +6472,13 @@
         "accountConcurrencyUnlimited": "Không giới hạn",
         "accountConcurrencyHint": "Ghi đè mức đồng thời cho tài khoản này (0 là không giới hạn, tối đa 64). Để trống để dùng giới hạn chung.",
         "accountConcurrencyInvalid": "Nhập số nguyên từ 0 đến 64.",
-        "accountConcurrencySaveFailed": "Không thể lưu giới hạn đồng thời của tài khoản."
+        "accountConcurrencySaveFailed": "Không thể lưu giới hạn đồng thời của tài khoản.",
+        "autoRemoveReauth": "Tự động gỡ tài khoản đăng xuất khỏi nhóm dịch vụ API",
+        "autoRemoveReauthHint": "Mặc định tắt. Khi bật, các tài khoản xác nhận đã đăng xuất hoặc bị vô hiệu hóa sẽ tự động được gỡ khỏi nhóm mà không xóa chính tài khoản đó.",
+        "autoRemoveReauthEnabled": "Đã bật tự động gỡ tài khoản đăng xuất khỏi nhóm dịch vụ API",
+        "autoRemoveReauthDisabled": "Đã tắt tự động gỡ tài khoản đăng xuất khỏi nhóm dịch vụ API",
+        "autoRemoveReauthEnabledWithExisting": "Đã bật tự động gỡ. Hiện vẫn còn {{count}} thành viên không hợp lệ trong nhóm; bạn có thể gỡ nhanh bằng \"Dọn thành viên không hợp lệ\".",
+        "autoRemoveReauthExistingHint": "Hiện vẫn còn {{count}} thành viên đã đăng xuất hoặc bị vô hiệu hóa trong nhóm; bạn có thể dọn ngay."
       },
       "validation": {
         "numberRange": "Nhập số từ {{min}} đến {{max}}"
@@ -6645,6 +6655,15 @@
         "progress": "Đang khôi phục cấu hình tài khoản ({{attempt}}/{{total}})",
         "partialUnavailable": "Một số tài khoản không khả dụng. Các tài khoản khác vẫn có thể xử lý yêu cầu. Kiểm tra liên kết tài khoản với Key.",
         "unavailable": "Cần khôi phục cấu hình tài khoản. Kiểm tra liên kết tài khoản với Key rồi thử lại."
+      },
+      "revokedCleanup": {
+        "action": "Dọn thành viên không hợp lệ ({{count}})",
+        "modalTitle": "Dọn thành viên không hợp lệ",
+        "modalSummary": "{{count}} thành viên đã đăng xuất hoặc bị vô hiệu hóa sẽ được gỡ khỏi nhóm dịch vụ API và các nhóm đặt tên liên kết. Bản ghi tài khoản cục bộ sẽ không bị xóa.",
+        "modalSafetyNote": "Bạn có thể thêm lại bất cứ lúc nào sau khi cấp quyền lại và các mức giữ lại hạn mức theo từng tài khoản vẫn được bảo toàn.",
+        "confirm": "Gỡ khỏi nhóm ({{count}})",
+        "removing": "Đang gỡ…",
+        "success": "Đã gỡ {{count}} thành viên không hợp lệ khỏi nhóm dịch vụ API (đã giữ nguyên bản ghi tài khoản)"
       },
       "workbuddyCli": {
         "preview": "Đăng nhập CLI độc lập",

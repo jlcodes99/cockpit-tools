@@ -1,7 +1,8 @@
 import type { TFunction } from 'i18next';
 import type { CodexLocalAccessAccountHealth } from '../../types/codexLocalAccess';
-import { getCodexQuotaWindows, getCodexSkydiveUsage, getCodexSubscriptionPresentationForAccount, isCodexChatgptPlanAccount } from '../../types/codex';
+import { getCodexQuotaWindows, getCodexSkydiveUsage, getCodexSubscriptionPresentationForAccount, isCodexChatgptPlanAccount, type CodexAccount } from '../../types/codex';
 import { getCodexServiceAccountDisplay, type CodexServiceDisplayAccount } from '../../utils/chatgptPlanOverview';
+import { getCodexPoolAccountRevokedKind } from '../../utils/codexPoolRevokedStatus';
 import { formatCodexQuotaPoolPercent, formatCodexQuotaPoolWindowLabel } from '../../utils/codexQuotaPool';
 
 /** Display metadata can come from the source account. Actions still target the endpoint. */
@@ -27,8 +28,27 @@ export function getServiceAccountDetails(account: CodexServiceDisplayAccount, ma
   };
 }
 
-export function poolStatus(t: TFunction, paused: boolean, health?: CodexLocalAccessAccountHealth) {
+export function poolStatus(
+  t: TFunction,
+  paused: boolean,
+  health?: CodexLocalAccessAccountHealth,
+  account?: CodexAccount,
+  officialBound = false,
+) {
   if (paused) return { tone: 'paused', text: t('codex.localAccess.accountPoolHealth.paused') };
+  const revokedKind = getCodexPoolAccountRevokedKind(account, { officialBound });
+  if (revokedKind === 'deactivated') {
+    return {
+      tone: 'error',
+      text: t('codex.apiService.accountHealth.deactivatedSkipped', '已封禁（已跳过路由）'),
+    };
+  }
+  if (revokedKind === 'revoked') {
+    return {
+      tone: 'error',
+      text: t('codex.apiService.accountHealth.reauthSkipped', '已掉登（已跳过路由）'),
+    };
+  }
   if (!health) return { tone: 'unknown', text: t('common.unknown') };
   if (health.cooldowns.length) {
     return { tone: 'cooldown', text: t('codex.localAccess.healthCooldown', { count: health.cooldowns.length }) };

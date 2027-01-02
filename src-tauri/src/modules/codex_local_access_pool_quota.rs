@@ -115,9 +115,18 @@ impl QuotaReserveCoordinator {
         // or switching the member to an official binding forgets its evidence.
         let tracked = |id: &str| {
             collection
-                .account_quota_floors
-                .get(id)
-                .filter(|f| !f.is_empty() && !collection.official_account_bindings.contains_key(id))
+                .account_ids
+                .iter()
+                .any(|member| member == id)
+                .then(|| {
+                    collection
+                        .account_quota_floors
+                        .get(id)
+                        .filter(|f| {
+                            !f.is_empty() && !collection.official_account_bindings.contains_key(id)
+                        })
+                })
+                .flatten()
         };
         self.pool_floors.retain(|id, _| tracked(id).is_some());
         for id in collection.account_quota_floors.keys() {

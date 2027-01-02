@@ -71,6 +71,19 @@
   background: currentColor;
 }
 
+.codex-pool-card[data-revoked="true"] {
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 42%, var(--ws-edge, var(--codex-api-border-soft)));
+}
+
+.codex-pool-card-reauth-btn {
+  color: var(--text-negative);
+  font-weight: 550;
+}
+
+.codex-pool-card-reauth-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent);
+}
+
 .codex-pool-card-status[data-tone="available"] { color: var(--text-positive); }
 .codex-pool-card-status[data-tone="cooldown"] { color: var(--text-caution); }
 .codex-pool-card-status[data-tone="error"],
