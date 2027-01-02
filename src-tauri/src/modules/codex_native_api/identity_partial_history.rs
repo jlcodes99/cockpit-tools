@@ -223,15 +223,7 @@ impl IdentityStore {
             "SELECT account,owner FROM native_opaque_v1 WHERE caller=?1 AND kind='parent_response' AND digest=?2",
             params![binding.caller,parent.digest], |row| Ok((row.get(0)?,row.get(1)?)),
         ).optional().map_err(storage)?;
-        if origin.as_ref().is_some_and(|(account, owner)| {
-            account != &binding.account_id || owner != &binding.owner_id
-        }) {
-            return Err(ServiceError::new(
-                409,
-                "upstream_state_owner_conflict",
-                "Upstream state is already bound to a different owner",
-            ));
-        }
+        binding.check_observed_owner(origin.as_ref(), "partial_history", parent.kind)?;
         // Publish the observed parent and its partial transcript atomically,
         // including upstreams that omit response.created before the terminal.
         transaction.execute(

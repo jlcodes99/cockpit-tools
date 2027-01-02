@@ -293,11 +293,15 @@ test('manual tests share filtered selection and searchable presets without overr
     './PelicanProviderSetup': { PelicanProviderSetup: 'providers' },
   });
   t.after(h.unmount);
-  store.getState().updateDraft({ model: 'custom-model' });
+  store.getState().updateDraft({ model: 'custom-benchmark' });
   h.render(() => h.exports.PelicanSetup({ mask }));
   await settlePromises();
   for (const mode of ['benchmark', 'fingerprint'] as const) {
     store.getState().setTestMode(mode);
+    if (mode === 'fingerprint') {
+      assert.notEqual(store.getState().draft.model, 'custom-benchmark');
+      store.getState().updateDraft({ model: 'custom-fingerprint' });
+    }
     const nodes = elements(h.flush());
     const picker = nodes.find(node => node.type === 'account-picker');
     assert.ok(picker);
@@ -310,8 +314,12 @@ test('manual tests share filtered selection and searchable presets without overr
     assert.equal(model.props.options[0].value, 'new');
     assert.match(model.props.options[0].searchText, /gpt-6.3/);
     assert.equal(presets[0].id, 'old');
-    assert.equal(store.getState().draft.model, 'custom-model');
+    assert.equal(store.getState().draft.model, 'custom-' + mode);
   }
+  store.getState().setTestMode('benchmark');
+  assert.equal(store.getState().draft.model, 'custom-benchmark');
+  store.getState().setTestMode('fingerprint');
+  assert.equal(store.getState().draft.model, 'custom-fingerprint');
   store.getState().setSourceMode('providers');
   assert.ok(!elements(h.flush()).some(node => node.type === 'account-picker'));
 });

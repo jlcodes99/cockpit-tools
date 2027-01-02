@@ -567,3 +567,53 @@ pub async fn sync_codebuddy_cn_to_workbuddy(app: AppHandle) -> Result<i32, Strin
 
     Ok(synced_count as i32)
 }
+
+use crate::modules::codex_native_api::workbuddy_cli::accounts as personal_cli;
+
+#[tauri::command]
+pub async fn list_codebuddy_cli_logins() -> Result<Vec<personal_cli::Account>, String> {
+    tokio::task::spawn_blocking(personal_cli::list)
+        .await.map_err(|_| "CODEBUDDY_CLI_STORAGE".to_owned())?
+}
+
+#[tauri::command]
+pub async fn schedule_codebuddy_cli_refresh() {
+    crate::modules::codex_native_api::workbuddy_cli::credits::schedule();
+}
+
+#[tauri::command]
+pub async fn codebuddy_cli_recent_usage(account_id: String) -> Result<Vec<serde_json::Value>, String> {
+    crate::modules::codex_native_api::workbuddy_cli::credits::recent_usage(account_id)
+        .await.map_err(str::to_string)
+}
+
+#[tauri::command]
+pub async fn update_codebuddy_cli_labels(account_id: String, tags: Vec<String>, notes: String) -> Result<(), String> {
+    personal_cli::change(personal_cli::Change::Label { id: account_id, tags, notes }).await
+}
+
+#[tauri::command]
+pub async fn recycle_codebuddy_cli_accounts(account_ids: Vec<String>) -> Result<(), String> {
+    personal_cli::change(personal_cli::Change::Recycle(account_ids)).await
+}
+
+#[tauri::command]
+pub async fn list_codebuddy_cli_recycled_accounts() -> Result<Vec<personal_cli::RecycledAccount>, String> {
+    tokio::task::spawn_blocking(personal_cli::recycled)
+        .await.map_err(|_| "CODEBUDDY_CLI_STORAGE".to_owned())?
+}
+
+#[tauri::command]
+pub async fn restore_codebuddy_cli_recycled_account(recycle_id: uuid::Uuid) -> Result<(), String> {
+    personal_cli::change(personal_cli::Change::Restore(recycle_id)).await
+}
+
+#[tauri::command]
+pub async fn start_codebuddy_cli_login(request_id: String, account_id: Option<String>) -> Result<String,String> {
+    personal_cli::sign_in(request_id, account_id).await
+}
+
+#[tauri::command]
+pub fn cancel_codebuddy_cli_login(request_id: String) {
+    personal_cli::cancel(&request_id);
+}

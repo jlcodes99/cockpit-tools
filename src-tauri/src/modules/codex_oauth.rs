@@ -89,6 +89,8 @@ pub struct CodexDeviceAuthStartResponse {
     pub user_code: String,
     pub verification_url: String,
     pub poll_interval_seconds: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<CodexOAuthLoginProxyUse>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -132,6 +134,8 @@ struct OAuthState {
     exchange_redirect_uri: Option<String>,
     #[serde(default)]
     proxy_required: bool,
+    #[serde(skip)]
+    queue_target: Option<String>,
 }
 
 struct PendingOAuthProxy {
@@ -228,7 +232,7 @@ fn persist_state_to_disk(state: Option<&OAuthState>) {
     let result = match state {
         // Device auth is tied to an in-process poller. Do not restore a stale
         // device code after restart as if it were a local callback flow.
-        Some(value) if value.device_auth_id.is_some() => {
+        Some(value) if value.device_auth_id.is_some() || value.queue_target.is_some() => {
             crate::modules::oauth_pending_state::clear(OAUTH_STATE_FILE)
         }
         Some(value) => crate::modules::oauth_pending_state::save(OAUTH_STATE_FILE, value),
@@ -303,8 +307,12 @@ fn oauth_proxy_use(source: &str, value: &str) -> CodexOAuthLoginProxyUse {
     }
     let summary = serde_json::to_value(Redacted(value))
         .unwrap_or_else(|_| serde_json::json!({ "protocol": "UNKNOWN" }));
-    let input = (!value.starts_with(crate::modules::codex_proxy_catalog_binding::PREFIX))
-        .then(|| value.to_string());
+    // Never send a saved account's credentials or a node link back to the webview.
+    let input = Url::parse(value).ok().filter(|url| {
+        matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
+            && url.username().is_empty() && url.password().is_none()
+            && url.query().is_none() && url.fragment().is_none() && matches!(url.path(), "" | "/")
+    }).map(|_| value.to_owned());
     CodexOAuthLoginProxyUse {
         source: source.to_string(),
         summary,
@@ -433,12 +441,48 @@ fn parse_device_poll_interval(value: Option<&serde_json::Value>) -> u64 {
         .unwrap_or(DEVICE_DEFAULT_POLL_SECONDS)
 }
 
-async fn request_device_user_code() -> Result<(String, String, u64), String> {
-    let client = crate::utils::http::platform_client_builder("codex")?
+async fn resolve_login_proxy(
+    proxy_url: Option<String>,
+    reauth_account_id: Option<String>,
+) -> Result<(Option<String>, Option<CodexOAuthLoginProxyUse>), String> {
+    // 已有账号重新授权且未显式填写地址时，默认沿用该账号当前生效出口；
+    // 首次添加没有账号 ID，因此不会带入任何账号代理。解析失败按错误返回，不静默改走直连。
+    let (requested_proxy, proxy_source) = match proxy_url.filter(|value| !value.trim().is_empty()) {
+        Some(value) => (Some(value), Some("explicit")),
+        None => {
+            let account_id = reauth_account_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            match account_id {
+                Some(account_id) => match resolve_reauth_egress_proxy(account_id).await? {
+                    Some(value) => (Some(value), Some("account")),
+                    None => (None, None),
+                },
+                None => (None, None),
+            }
+        }
+    };
+    let proxy_use = requested_proxy
+        .as_deref()
+        .map(|value| oauth_proxy_use(proxy_source.unwrap_or("explicit"), value));
+    Ok((requested_proxy, proxy_use))
+}
+
+fn login_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
         .connect_timeout(TOKEN_REFRESH_TIMEOUT)
-        .timeout(TOKEN_REFRESH_TIMEOUT)
-        .build()
-        .map_err(|error| format!("创建 Codex 设备授权 HTTP 客户端失败: {}", error))?;
+        .timeout(TOKEN_REFRESH_TIMEOUT);
+    if let Some(proxy_url) = proxy_url {
+        let proxy = reqwest::Proxy::all(proxy_url).map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?;
+        builder = builder.no_proxy().proxy(proxy);
+    } else {
+        builder = crate::utils::http::apply_platform_proxy(builder, "codex")?;
+    }
+    builder.build().map_err(|_| "PROXY_OAUTH_UNAVAILABLE".into())
+}
+
+async fn request_device_user_code(client: &reqwest::Client) -> Result<(String, String, u64), String> {
     let response = client
         .post(DEVICE_USER_CODE_ENDPOINT)
         .header("Content-Type", "application/json")
@@ -481,6 +525,7 @@ async fn request_device_user_code() -> Result<(String, String, u64), String> {
 }
 
 async fn poll_device_token(
+    client: reqwest::Client,
     login_id: String,
     device_auth_id: String,
     user_code: String,
@@ -488,23 +533,6 @@ async fn poll_device_token(
     app_handle: AppHandle,
 ) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(DEVICE_TIMEOUT_SECONDS);
-    let client = match crate::utils::http::platform_client_builder("codex").and_then(|builder| {
-        builder
-            .connect_timeout(TOKEN_REFRESH_TIMEOUT)
-            .timeout(TOKEN_REFRESH_TIMEOUT)
-            .build()
-            .map_err(|error| error.to_string())
-    }) {
-        Ok(client) => client,
-        Err(error) => {
-            emit_device_auth_error(
-                &app_handle,
-                &login_id,
-                format!("创建 HTTP 客户端失败: {}", error),
-            );
-            return;
-        }
-    };
     loop {
         let still_active = OAUTH_STATE.lock().unwrap().as_ref().is_some_and(|state| {
             state.login_id == login_id
@@ -585,6 +613,9 @@ async fn poll_device_token(
                     state.exchange_redirect_uri = Some(DEVICE_EXCHANGE_REDIRECT_URI.to_string());
                     persist_state_to_disk(Some(state));
                     drop(guard);
+                    if let Err(error) = close_oauth_window(&app_handle, &login_id) {
+                        logger::log_warn(&error);
+                    }
                     let _ = app_handle.emit(
                         "codex-oauth-login-completed",
                         CodexOAuthLoginCallbackEvent { login_id },
@@ -630,6 +661,8 @@ fn emit_device_auth_error(app_handle: &AppHandle, login_id: &str, error: String)
 
 pub async fn start_device_auth(
     app_handle: AppHandle,
+    proxy_url: Option<String>,
+    reauth_account_id: Option<String>,
 ) -> Result<CodexDeviceAuthStartResponse, String> {
     let _start_guard = OAUTH_START_GATE
         .try_lock()
@@ -638,8 +671,16 @@ pub async fn start_device_auth(
     if OAUTH_STATE.lock().unwrap().is_some() {
         return Err("Codex OAuth 登录会话已存在，请先取消当前流程".to_string());
     }
-    let (device_auth_id, user_code, poll_interval_seconds) = request_device_user_code().await?;
+    let (requested_proxy, proxy_use) =
+        resolve_login_proxy(proxy_url, reauth_account_id).await?;
     let login_id = generate_base64url_token();
+    let route = match requested_proxy {
+        Some(input) => Some(prepare_proxy(login_id.clone(), input).await?),
+        None => None,
+    };
+    // Acquire the route before even asking for a code. Reuse this exact HTTP client for polling.
+    let client = login_http_client(route.as_ref().map(|r| r.request_url.as_str()))?;
+    let (device_auth_id, user_code, poll_interval_seconds) = request_device_user_code(&client).await?;
     let state = OAuthState {
         login_id: login_id.clone(),
         auth_url: DEVICE_VERIFICATION_URL.to_string(),
@@ -653,10 +694,12 @@ pub async fn start_device_auth(
         device_user_code: Some(user_code.clone()),
         device_poll_interval_seconds: Some(poll_interval_seconds),
         exchange_redirect_uri: Some(DEVICE_EXCHANGE_REDIRECT_URI.to_string()),
-        proxy_required: false,
+        proxy_required: route.is_some(),
+        queue_target: None,
     };
-    install_oauth_state(state, None)?;
+    install_oauth_state(state, route)?;
     tokio::spawn(poll_device_token(
+        client,
         login_id.clone(),
         device_auth_id,
         user_code.clone(),
@@ -668,6 +711,7 @@ pub async fn start_device_auth(
         user_code,
         verification_url: DEVICE_VERIFICATION_URL.to_string(),
         poll_interval_seconds,
+        proxy: proxy_use,
     })
 }
 
@@ -851,13 +895,6 @@ fn authorize_url_matches_pending(url: &Url, pending: &OAuthState) -> bool {
     Url::parse(&pending.auth_url).is_ok_and(|expected| expected == *url)
 }
 
-fn is_callback_navigation(url: &Url, callback_port: u16) -> bool {
-    url.scheme() == "http"
-        && url.host_str() == Some("localhost")
-        && url.port() == Some(callback_port)
-        && url.path() == "/auth/callback"
-}
-
 pub(crate) fn browser_proxy_supported() -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -888,6 +925,55 @@ async fn oauth_embedded_proxy_checks_the_native_os_and_keeps_the_exchange_on_the
     }
 }
 
+#[tokio::test]
+async fn device_proxy_client_routes_usercode_poll_and_exchange_through_one_endpoint() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let listener = tokio::spawn(async move {
+        let mut paths = Vec::new();
+        for _ in 0..3 {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let n = socket.read(&mut buf).await.unwrap();
+            let request = std::str::from_utf8(&buf[..n]).unwrap();
+            paths.push(request.split_whitespace().nth(1).unwrap().to_string());
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        }
+        paths
+    });
+    let (requested, used) = resolve_login_proxy(Some(url), Some("missing".into())).await.unwrap();
+    assert_eq!(used.unwrap().source, "explicit");
+    let sensitive = oauth_proxy_use("account", "http://test:fixture@localhost:9000/");
+    assert!(sensitive.input.is_none());
+    assert!(!serde_json::to_string(&sensitive).unwrap().contains("fixture"));
+    let route = prepare_proxy("device-fixture".into(), requested.unwrap()).await.unwrap();
+    let client = login_http_client(Some(&route.request_url)).unwrap();
+    let mut expected = Vec::new();
+    for (i, endpoint) in [DEVICE_USER_CODE_ENDPOINT, DEVICE_TOKEN_ENDPOINT, TOKEN_ENDPOINT].iter().enumerate() {
+        let target = format!("http://fixture.invalid{}", Url::parse(endpoint).unwrap().path());
+        let request = if i == 2 {
+            login_http_client(Some(&route.request_url)).unwrap().post(&target)
+        } else {
+            client.post(&target)
+        };
+        assert!(request.send().await.unwrap().status().is_success());
+        expected.push(target);
+    }
+    assert_eq!(listener.await.unwrap(), expected);
+    assert!(login_http_client(Some("not a valid proxy")).is_err());
+}
+
+fn oauth_window_label(login_id: &str) -> String {
+    format!("{OAUTH_WINDOW_LABEL}-{}", URL_SAFE_NO_PAD.encode(Sha256::digest(login_id.as_bytes())))
+}
+
+fn is_window_login_active(current: Option<&OAuthState>, login_id: &str, now: i64) -> bool {
+    current.is_some_and(|login| {
+        login.login_id == login_id && login.expires_at > now && login.code.is_none()
+    })
+}
+
 pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<(), String> {
     hydrate_oauth_state_if_missing();
     let parsed = Url::parse(auth_url.trim())
@@ -904,6 +990,9 @@ pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<()
     if !authorize_url_matches_pending(&parsed, &pending) {
         return Err("Codex OAuth 授权地址与当前登录会话不匹配".to_string());
     }
+    if pending.code.is_some() {
+        return Ok(());
+    }
 
     let browser_proxy = if pending.proxy_required {
         if !browser_proxy_supported() {
@@ -918,13 +1007,24 @@ pub fn open_incognito_oauth_window(app: &AppHandle, auth_url: &str) -> Result<()
         .map_err(|_| "Codex OAuth callback is invalid")?;
     build_incognito_oauth_window(
         app,
-        OAUTH_WINDOW_LABEL,
+        &oauth_window_label(&pending.login_id),
         "Codex OAuth",
         parsed,
         callback,
         browser_proxy,
         &pending.login_id,
-    )
+    )?;
+    // Cancellation or callback completion can win the race with native creation.
+    // Release the state lock before dispatching any operation to the UI thread.
+    let active = is_window_login_active(
+        OAUTH_STATE.lock().map_err(|_| OAUTH_SESSION_MISSING)?.as_ref(),
+        &pending.login_id,
+        now_timestamp(),
+    );
+    if !active {
+        close_oauth_window(app, &pending.login_id)?;
+    }
+    Ok(())
 }
 
 /// Shared ephemeral WebView for independent OAuth registrations. The caller
@@ -937,7 +1037,7 @@ pub(crate) fn build_incognito_oauth_window(
     authorize: Url,
     callback: Url,
     browser_proxy: Option<Url>,
-    login_id: &str,
+    _login_id: &str,
 ) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(label) {
         window.destroy().map_err(|_| "OAuth window reset failed")?;
@@ -953,7 +1053,7 @@ pub(crate) fn build_incognito_oauth_window(
                 .app_cache_dir()
                 .map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?
                 .join("oauth-proxy-webview")
-                .join(login_id);
+                .join(_login_id);
             builder = builder.data_directory(isolated);
         }
         builder = builder.proxy_url(proxy).on_new_window(|_, _| {
@@ -993,8 +1093,8 @@ pub(crate) fn build_incognito_oauth_window(
     Ok(())
 }
 
-pub fn close_oauth_window(app: &AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(OAUTH_WINDOW_LABEL) {
+pub fn close_oauth_window(app: &AppHandle, login_id: &str) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&oauth_window_label(login_id)) {
         window
             .destroy()
             .map_err(|error| format!("关闭 Codex OAuth 无痕窗口失败: {}", error))?;
@@ -1044,6 +1144,7 @@ impl PrivateBrowserKind {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn parse_windows_command_executable(command_line: &str) -> Option<std::path::PathBuf> {
     let trimmed = command_line.trim();
     if trimmed.is_empty() {
@@ -1495,16 +1596,16 @@ fn take_matching_login(
 // Compare, remove and persist under the same lock as installation and callback handling.
 // The listener checks its own login every 100 ms. Sending /cancel by port could hit
 // a different login that has already rebound that port.
-fn remove_oauth_state(login_id: Option<&str>, state: Option<&str>) -> Result<bool, String> {
+fn remove_oauth_state(login_id: Option<&str>, state: Option<&str>) -> Result<Option<String>, String> {
     let mut guard = OAUTH_STATE.lock().unwrap();
-    if take_matching_login(&mut guard, login_id, state)?.is_none() {
-        return Ok(false);
-    }
+    let Some(removed) = take_matching_login(&mut guard, login_id, state)? else {
+        return Ok(None);
+    };
     persist_state_to_disk(None);
     let lease = OAUTH_PROXY.lock().map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?.take();
     drop(guard);
     drop(lease);
-    Ok(true)
+    Ok(Some(removed.login_id))
 }
 
 fn clear_oauth_state_if_matches(expected_state: &str, expected_login_id: &str) {
@@ -1523,8 +1624,15 @@ fn stale_login_cleanup_preserves_new_callback() {
     })).unwrap();
     assert!(take_matching_login(&mut pending, Some("old"), None).is_err());
     assert!(take_matching_login(&mut pending, Some("new"), Some("old_state")).is_err());
+    assert_ne!(oauth_window_label("old"), oauth_window_label("new"));
+    assert!(!is_window_login_active(pending.as_ref(), "new", 10));
     let login = take_matching_login(&mut pending, Some("new"), None).unwrap().unwrap();
     assert_eq!(login.code.as_deref(), Some("new_code"));
+    let active = OAuthState { code: None, ..login };
+    assert!(is_window_login_active(Some(&active), "new", 10));
+    assert!(!is_window_login_active(Some(&active), "new", 100));
+    assert!(!is_window_login_active(Some(&active), "old", 10));
+    assert!(!is_window_login_active(None, "new", 10));
     assert!(take_matching_login(&mut pending, None, None).unwrap().is_none());
 }
 
@@ -1532,31 +1640,21 @@ pub async fn start_oauth_login(
     app_handle: AppHandle,
     proxy_url: Option<String>,
     reauth_account_id: Option<String>,
+    queued: bool,
 ) -> Result<CodexOAuthLoginStartResponse, String> {
+    let queue_target = if queued {
+        let target = reauth_account_id.clone().ok_or("CODEX_QUEUE_TARGET_CHANGED")?;
+        Some(tokio::task::spawn_blocking(move || {
+            crate::modules::codex_account::check_queued_login_target(&target).map(|_| target)
+        }).await.map_err(|error| error.to_string())??)
+    } else {
+        None
+    };
     let _start_guard = OAUTH_START_GATE
         .try_lock()
         .map_err(|_| "CODEX_OAUTH_START_BUSY")?;
-    // 已有账号重新授权且未显式填写地址时，默认沿用该账号当前生效出口；
-    // 首次添加没有账号 ID，因此不会带入任何账号代理。解析失败按错误返回，不静默改走直连。
-    let (requested_proxy, proxy_source) = match proxy_url.filter(|value| !value.trim().is_empty()) {
-        Some(value) => (Some(value), Some("explicit")),
-        None => {
-            let account_id = reauth_account_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty());
-            match account_id {
-                Some(account_id) => match resolve_reauth_egress_proxy(account_id).await? {
-                    Some(value) => (Some(value), Some("account")),
-                    None => (None, None),
-                },
-                None => (None, None),
-            }
-        }
-    };
-    let proxy_use = requested_proxy
-        .as_deref()
-        .map(|value| oauth_proxy_use(proxy_source.unwrap_or("explicit"), value));
+    let (requested_proxy, proxy_use) =
+        resolve_login_proxy(proxy_url, reauth_account_id).await?;
     if requested_proxy.is_some() && !browser_proxy_supported() {
         // Never prepare a direct login when the selected route cannot be
         // applied to the embedded browser.
@@ -1579,7 +1677,8 @@ pub async fn start_oauth_login(
                 drop(oauth_state);
                 clear_oauth_state_if_matches(&expected_state, &expected_login_id);
             } else {
-                if state.proxy_required != requested_proxy.is_some()
+                if queued || state.queue_target.is_some() || state.device_auth_id.is_some()
+                    || state.proxy_required != requested_proxy.is_some()
                     || (state.proxy_required
                         && active_proxy(&state.login_id).map_or(true, |(raw, _, _)| {
                             !oauth_proxy_matches_request(requested_proxy.as_deref(), &raw)
@@ -1636,6 +1735,7 @@ pub async fn start_oauth_login(
         device_poll_interval_seconds: None,
         exchange_redirect_uri: None,
         proxy_required: prepared_proxy.is_some(),
+        queue_target,
     };
 
     install_oauth_state(oauth_state, prepared_proxy)?;
@@ -1659,6 +1759,87 @@ pub async fn start_oauth_login(
         auth_url,
         proxy: proxy_use,
     })
+}
+
+fn callback_success_html(locale: &str) -> String {
+    use crate::modules::i18n;
+
+    let locale = i18n::resolve_locale(locale);
+    let translate = |key| {
+        i18n::translate(locale, key, &[])
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let title = translate("common.shared.oauth.success");
+    let hint = translate("common.shared.oauth.checkInApp");
+
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="{locale}" dir="auto">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{title}</title>
+    <style>
+        :root {{ color-scheme: light dark; }}
+        body {{
+            margin: 0; padding: 1.5rem; min-height: 100vh; box-sizing: border-box;
+            display: grid; place-items: center; background: Canvas; color: CanvasText;
+            font: 1rem/1.55 system-ui, sans-serif;
+        }}
+        .container {{ text-align: center; max-width: 34rem; overflow-wrap: anywhere; }}
+        h1 {{ margin: 0; font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.25; }}
+        p {{ margin: .75rem 0 0; color: color-mix(in srgb, CanvasText 75%, Canvas); }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>✅ {title}</h1>
+        <p>{hint}</p>
+    </div>
+</body>
+</html>"#
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn callback_success_page_uses_app_locale_with_english_fallback() {
+    for (locale, page_language, title, hint) in [
+        (
+            "en-US",
+            "en-us",
+            "Authorization successful",
+            "Check the result in the app",
+        ),
+        ("zh_CN", "zh-cn", "授权成功", "请返回应用查看结果"),
+        (
+            "ru",
+            "ru",
+            "Авторизация успешна",
+            "Проверьте результат в приложении",
+        ),
+        (
+            "unknown",
+            "en-us",
+            "Authorization successful",
+            "Check the result in the app",
+        ),
+    ] {
+        let html = callback_success_html(locale);
+        assert!(
+            html.contains(&format!("lang=\"{page_language}\"")),
+            "{locale}"
+        );
+        assert!(
+            html.contains(&format!("<title>{title}</title>")),
+            "{locale}"
+        );
+        assert!(html.contains(&format!("<h1>✅ {title}</h1>")), "{locale}");
+        assert!(html.contains(&format!("<p>{hint}</p>")), "{locale}");
+        assert!(html.contains("color-scheme: light dark"));
+    }
 }
 
 async fn start_callback_server(
@@ -1762,25 +1943,8 @@ async fn start_callback_server(
                     continue;
                 }
 
-                let html = r#"<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>授权成功</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
-        .container { text-align: center; color: white; }
-        h1 { font-size: 2.5rem; margin-bottom: 1rem; }
-        p { font-size: 1.2rem; opacity: 0.9; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>✅ 授权成功</h1>
-        <p>您可以关闭此窗口并返回应用</p>
-    </div>
-</body>
-</html>"#;
+                let locale = crate::modules::config::get_user_config().language;
+                let html = callback_success_html(&locale);
 
                 let response = Response::from_string(html).with_header(
                     tiny_http::Header::from_bytes(
@@ -1825,7 +1989,7 @@ async fn start_callback_server(
                         "Codex OAuth 回调校验通过并已通知前端: login_id={}",
                         expected_login_id
                     ));
-                    if let Err(error) = close_oauth_window(&app_handle) {
+                    if let Err(error) = close_oauth_window(&app_handle, &expected_login_id) {
                         logger::log_warn(&error);
                     }
                 }
@@ -1877,7 +2041,7 @@ async fn start_callback_server(
             callback_url,
             timeout.as_secs()
         ));
-        if let Err(error) = close_oauth_window(&app_handle) {
+        if let Err(error) = close_oauth_window(&app_handle, &expected_login_id) {
             logger::log_warn(&error);
         }
     }
@@ -1893,16 +2057,7 @@ async fn exchange_code_for_token_internal(
 ) -> Result<CodexTokens, String> {
     let observation_started = crate::modules::codex_device_restrictions::now();
     let redirect_uri = resolve_exchange_redirect_uri(port, exchange_redirect_uri);
-    let mut builder = reqwest::Client::builder()
-        .connect_timeout(TOKEN_REFRESH_TIMEOUT)
-        .timeout(TOKEN_REFRESH_TIMEOUT);
-    if let Some(proxy_url) = proxy_url {
-        let proxy = reqwest::Proxy::all(proxy_url).map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?;
-        builder = builder.no_proxy().proxy(proxy);
-    } else {
-        builder = crate::utils::http::apply_platform_proxy(builder, "codex")?;
-    }
-    let client = builder.build().map_err(|_| "PROXY_OAUTH_UNAVAILABLE")?;
+    let client = login_http_client(proxy_url)?;
 
     let params = [
         ("grant_type", "authorization_code"),
@@ -2018,7 +2173,10 @@ fn resolve_exchange_redirect_uri(port: u16, exchange_redirect_uri: Option<&str>)
 const OAUTH_SESSION_MISSING: &str =
     "CODEX_OAUTH_RESTART_REQUIRED: OAuth 状态不存在，请重新发起授权";
 
-pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion, String> {
+pub async fn complete_oauth_login(
+    login_id: &str,
+    reauth_account_id: Option<&str>,
+) -> Result<CodexOAuthCompletion, String> {
     hydrate_oauth_state_if_missing();
     let attempt_id = COMPLETE_ATTEMPT_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     let started_at_ms = chrono::Utc::now().timestamp_millis();
@@ -2042,6 +2200,9 @@ pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion
             return Err("OAuth loginId 不匹配".to_string());
         }
 
+        if state.queue_target.as_deref().is_some_and(|target| Some(target) != reauth_account_id) {
+            return Err("CODEX_QUEUE_TARGET_CHANGED".into());
+        }
         let code = state
             .code
             .clone()
@@ -2113,7 +2274,7 @@ pub async fn complete_oauth_login(login_id: &str) -> Result<CodexOAuthCompletion
     })
 }
 
-pub fn cancel_oauth_flow_for(login_id: Option<&str>) -> Result<bool, String> {
+pub fn cancel_oauth_flow_for(login_id: Option<&str>) -> Result<Option<String>, String> {
     hydrate_oauth_state_if_missing();
     remove_oauth_state(login_id, None)
 }
@@ -2304,6 +2465,28 @@ pub async fn refresh_access_token_with_account_proxy(
     current_id_token: Option<&str>,
     account: Option<&crate::models::codex::CodexAccount>,
 ) -> Result<CodexTokens, String> {
+    refresh_access_token_via(refresh_token, current_id_token, account, None).await
+}
+
+/// A refresh-token-only import has no account until the exchange returns.
+/// Keep its route alive through the exchange without publishing an OAuth session.
+pub(super) async fn refresh_import_token(
+    refresh_token: &str,
+    binding: Option<&str>,
+) -> Result<CodexTokens, String> {
+    let Some(binding) = binding else {
+        return refresh_access_token(refresh_token).await;
+    };
+    let route = prepare_proxy(generate_base64url_token(), binding.to_owned()).await?;
+    refresh_access_token_via(refresh_token, None, None, Some(&route.request_url)).await
+}
+
+async fn refresh_access_token_via(
+    refresh_token: &str,
+    current_id_token: Option<&str>,
+    account: Option<&crate::models::codex::CodexAccount>,
+    import_route: Option<&str>,
+) -> Result<CodexTokens, String> {
     let refresh_token = refresh_token.trim();
     if refresh_token.is_empty() {
         return Err("Codex 登录授权缺少 refresh_token，无法自动续期，请重新登录。".into());
@@ -2313,18 +2496,16 @@ pub async fn refresh_access_token_with_account_proxy(
         restrictions::ensure_allowed(&account.id, restrictions::TOKEN).await?;
     }
     let observation_started = restrictions::now();
-    let builder = reqwest::Client::builder()
-        .connect_timeout(TOKEN_REFRESH_TIMEOUT)
-        .timeout(TOKEN_REFRESH_TIMEOUT);
-    let builder = match account {
-        Some(account) => {
-            crate::modules::codex_proxy_runtime::client_builder(account, builder).await?
-        }
-        None => crate::utils::http::apply_platform_proxy(builder, "codex")?,
+    let client = if let Some(account) = account {
+        let builder = reqwest::Client::builder()
+            .connect_timeout(TOKEN_REFRESH_TIMEOUT)
+            .timeout(TOKEN_REFRESH_TIMEOUT);
+        crate::modules::codex_proxy_runtime::client_builder(account, builder).await?
+            .build()
+            .map_err(|e| format!("创建 Token 刷新客户端失败: {}", e))?
+    } else {
+        login_http_client(import_route)?
     };
-    let client = builder
-        .build()
-        .map_err(|e| format!("创建 Token 刷新客户端失败: {}", e))?;
 
     logger::log_info("Codex Token 刷新中...");
 

@@ -765,7 +765,7 @@ impl ResponseObservation {
         }
         if let Some(code) = error_code {
             self.http_status = match code {
-                "rate_limit_exceeded" | "insufficient_quota" | "usage_limit_reached" => Some(429),
+                "rate_limit_exceeded" | "insufficient_quota" | "usage_limit_reached" | "usage_limit_exceeded" => Some(429),
                 "invalid_api_key"
                 | "invalid_token"
                 | "invalid_grant"

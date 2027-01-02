@@ -6,15 +6,22 @@ pub(super) fn provider_binding_for_switch(bind_account_id: &str) -> Option<Strin
         .and_then(|account| modules::codex_instance::provider_gateway_bind_account_id(&account.id))
 }
 
-pub(crate) async fn prepare_desktop_state_after_switch(
+// Called while the switch owns the profile and the desktop is stopped. A launch
+// performs history maintenance separately, after finalizing its provider config.
+pub(crate) async fn prepare_project_state_after_switch(
     instance_id: String,
     data_dir: PathBuf,
     previous_provider: Option<String>,
+    desktop: bool,
+    launch_after_switch: bool,
 ) -> bool {
+    if !desktop {
+        return false;
+    }
     let result = tauri::async_runtime::spawn_blocking(move || {
         use modules::codex_session_visibility;
 
-        if let Some(previous) = previous_provider {
+        if let Some(previous) = previous_provider.filter(|_| !launch_after_switch) {
             if codex_session_visibility::read_target_provider(&data_dir)? != previous {
                 return codex_session_visibility::repair_session_visibility_for_instance(
                     &instance_id, &instance_id, &data_dir, true,
@@ -125,8 +132,8 @@ pub async fn codex_switch_instance_account(
     if let Some(account_id) = gateway_account_id {
         modules::codex_cli_daemon::after_provider_gateway_profile_write(profile, &account_id);
     }
-    if launch_mode_uses_desktop_runtime(&target.launch_mode) {
-        return Ok(prepare_desktop_state_after_switch(instance_id, target.user_data_dir, previous_provider).await);
-    }
-    Ok(false)
+    Ok(prepare_project_state_after_switch(
+        instance_id, target.user_data_dir, previous_provider,
+        launch_mode_uses_desktop_runtime(&target.launch_mode), false,
+    ).await)
 }

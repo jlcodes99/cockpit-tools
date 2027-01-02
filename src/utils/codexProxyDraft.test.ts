@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CodexAccount } from '../types/codex';
-import { codexProxyAccountName, filterProxyAccounts, proxyAccountLabels } from './codexProxyDraft';
+import { codexProxyAccountName, filterProxyAccounts, proxyAccountLabels, proxyLocationFilters } from './codexProxyDraft';
 import { maskSensitiveValue } from './privacy';
 
 const accounts = ['alice', 'bob'].map((id) => ({
@@ -29,4 +29,15 @@ test('proxy confirmation labels resolve each part through privacy and never dupl
     { email: '' }, { auth_mode: 'apikey' }, { id: '__api_service__' }]) {
     assert.equal(proxyAccountLabels({ ...account, ...change }, codexProxyAccountName).secondary, '');
   }
+});
+
+test('locating a failure matches its ID and clears only filters that hide that account', () => {
+  const saved = (account: CodexAccount) => account.id === 'bob' ? { protocol: 'http' } : null;
+  const locate = (id: string, search: string, filter: 'bound' | 'unbound') =>
+    proxyLocationFilters(accounts, id, search, filter, saved);
+  assert.deepEqual(locate('bob', 'team', 'bound'), { search: 'team', filter: 'bound' });
+  assert.deepEqual(locate('bob', 'alice@', 'bound'), { search: '', filter: 'bound' });
+  assert.deepEqual(locate('bob', 'note-bob', 'unbound'), { search: 'note-bob', filter: 'all' });
+  assert.deepEqual(locate('alice', 'bob@', 'bound'), { search: '', filter: 'all' });
+  assert.equal(locate('removed', 'team', 'bound'), null);
 });

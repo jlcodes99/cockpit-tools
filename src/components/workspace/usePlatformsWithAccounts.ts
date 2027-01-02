@@ -13,6 +13,7 @@ import { useKiroAccountStore } from '../../stores/useKiroAccountStore';
 import { useCursorAccountStore } from '../../stores/useCursorAccountStore';
 import { useGrokAccountStore } from '../../stores/useGrokAccountStore';
 import { useCodebuddyAccountStore } from '../../stores/useCodebuddyAccountStore';
+import { useCodebuddyCliLoginStore } from '../../stores/useCodebuddyCliLoginStore';
 import { useCodebuddyCnAccountStore } from '../../stores/useCodebuddyCnAccountStore';
 import { useQoderAccountStore } from '../../stores/useQoderAccountStore';
 import { useQoderCnAccountStore } from '../../stores/useQoderCnAccountStore';
@@ -40,6 +41,7 @@ export function usePlatformsWithAccounts(): ReadonlySet<PlatformId> {
   if (useCursorAccountStore(hasAccounts)) available.add('cursor');
   if (useGrokAccountStore(hasAccounts)) available.add('grok');
   if (useCodebuddyAccountStore(hasAccounts)) available.add('codebuddy');
+  if (useCodebuddyCliLoginStore(hasAccounts)) available.add('codebuddy_cli');
   if (useCodebuddyCnAccountStore(hasAccounts)) available.add('codebuddy_cn');
   if (useQoderAccountStore(hasAccounts)) available.add('qoder');
   if (useQoderCnAccountStore(hasAccounts)) available.add('qoder_cn');

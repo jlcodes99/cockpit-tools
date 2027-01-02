@@ -540,12 +540,19 @@ async fn finish_login(
     }
 
     let profile_dir = temp_dir.path().join(".gemini").join("antigravity-cli");
+    let requested_unified = session.mode == LoginMode::Unified;
     let (raw, is_unified_file) = tokio::task::spawn_blocking(move || {
-        let unified_path = profile_dir.join(CLI_UNIFIED_TOKEN_FILE);
-        match fs::read_to_string(unified_path) {
-            Ok(raw) => Ok((raw, true)),
+        // A CLI can write both files. Prefer this flow's mode, and still
+        // verify the grant below for versions using the common filename.
+        let (selected, other) = if requested_unified {
+            (CLI_UNIFIED_TOKEN_FILE, CLI_TOKEN_FILE)
+        } else {
+            (CLI_TOKEN_FILE, CLI_UNIFIED_TOKEN_FILE)
+        };
+        match fs::read_to_string(profile_dir.join(selected)) {
+            Ok(raw) => Ok((raw, requested_unified)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                fs::read_to_string(profile_dir.join(CLI_TOKEN_FILE)).map(|raw| (raw, false))
+                fs::read_to_string(profile_dir.join(other)).map(|raw| (raw, !requested_unified))
             }
             Err(error) => Err(error),
         }
@@ -556,11 +563,11 @@ async fn finish_login(
     let (mut token, expected) = parse_cli_token_file(&raw, is_unified_file)?;
     // Only accept the grant requested for this session. A legacy grant must
     // retain its own client metadata for subsequent renewals.
-    if token.is_unified_oauth() != (session.mode == LoginMode::Unified)
-        || token.access_token.is_empty()
-        || token.expiry_timestamp <= chrono::Utc::now().timestamp()
-    {
-        return Err("ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE".into());
+    if token.is_unified_oauth() != requested_unified {
+        return Err("ANTIGRAVITY_OAUTH_MODE_MISMATCH".into());
+    }
+    if token.access_token.is_empty() || token.expiry_timestamp <= chrono::Utc::now().timestamp() {
+        return Err("ANTIGRAVITY_OAUTH_ACCESS_INVALID".into());
     }
     // The status check belongs to the same login. Do not re-resolve another
     // installation or start a second version probe after the code was accepted.
@@ -570,7 +577,11 @@ async fn finish_login(
         session.proxy.as_deref(),
         session.mode,
     )
-    .await?;
+    .await
+    .map_err(|reason| match reason.as_str() {
+        "ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE" => "ANTIGRAVITY_OAUTH_STATUS_UNKNOWN".to_owned(),
+        _ => reason,
+    })?;
     check_email(expected.as_deref(), &email)?;
     token.email = Some(email.clone());
     if session.mode == LoginMode::Legacy {
@@ -608,6 +619,18 @@ fn renewal_error(stdout: &[u8], stderr: &[u8]) -> String {
     format!("{reason}\n{}", detail.display())
 }
 
+pub(super) fn renewal_login_failure(error: &str) -> Option<super::antigravity_cli_quota::QuotaError> {
+    use super::antigravity_cli_quota::QuotaError;
+    // Only the structured first line is authoritative. A transport error may
+    // include arbitrary CLI diagnostics on the following lines.
+    match error.lines().next()? {
+        "error_code=invalid_grant: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE" => Some(QuotaError::InvalidGrant),
+        "error_code=invalid_token: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE"
+        | "ANTIGRAVITY_QUOTA_AUTH_REQUIRED" => Some(QuotaError::AuthRequired),
+        _ => None,
+    }
+}
+
 fn renewal_reason(stdout: &[u8], stderr: &[u8]) -> String {
     let output = format!(
         "{}\n{}",
@@ -629,6 +652,9 @@ fn renewal_reason(stdout: &[u8], stderr: &[u8]) -> String {
         if output.contains(code) {
             return format!("error_code={code}: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE");
         }
+    }
+    if super::antigravity_cli_quota::is_usage_sign_in_prompt(&output) {
+        return super::antigravity_cli_quota::QuotaError::AuthRequired.code().into();
     }
     if is_agy_transport_failure(&output) {
         return "刷新请求失败: [transient_transport] agy usage".into();
@@ -852,6 +878,10 @@ set -eu
 test "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = 1
 test "$1" = login
 if [ "$2" = --status ]; then
+    if test -f "$GEMINI_HOME/no-identity"; then
+        echo "Unexpected status for hidden@example.invalid"
+        exit 0
+    fi
     echo "Signed in as fixture@example.invalid (Google OAuth)."
     exit 0
 fi
@@ -863,17 +893,22 @@ case "$input" in
     ask_for_verification) echo "Error: verify the account" >&2; echo "Verify account: https://accounts.google.com/verify" >&2; exit 2 ;;
     wait) exec sleep 30 ;;
     wrong) email="another@example.invalid" ;;
-    success) email="fixture@example.invalid" ;;
+    success|no-identity|expired) email="fixture@example.invalid" ;;
     *) exit 3 ;;
 esac
 mkdir -p "$GEMINI_HOME/antigravity-cli"
-echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"expires_in\":3600},\"id_token_email\":\"$email\",\"unified\":true}" > "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token-unified"
+ttl=3600
+if [ "$input" = expired ]; then ttl=0; fi
+if [ "$input" = no-identity ]; then touch "$GEMINI_HOME/no-identity"; fi
+echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"expires_in\":$ttl},\"id_token_email\":\"$email\",\"unified\":true}" > "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token-unified"
 "#).unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
 
         for input in [
             "rejected",
             "ask_for_verification",
+            "no-identity",
+            "expired",
             "wrong",
             "wait",
             "cancel",
@@ -903,6 +938,8 @@ echo "{\"token\":{\"access_token\":\"fixture\",\"refresh_token\":\"fixture\",\"e
                 _ => {
                     let error = submit_and_finish(session, input).await.err().unwrap();
                     match input {
+                        "no-identity" => assert_eq!(error, "ANTIGRAVITY_OAUTH_STATUS_UNKNOWN"),
+                        "expired" => assert_eq!(error, "ANTIGRAVITY_OAUTH_ACCESS_INVALID"),
                         "rejected" => {
                             assert!(error.contains("invalid_grant"));
                             assert!(!error.contains(input));
@@ -946,6 +983,9 @@ echo "https://accounts.google.com/o/oauth2/auth?state=$AGY_UNIFIED_LOGIN"
 read -r input
 mkdir -p "$GEMINI_HOME/antigravity-cli"
 echo '{"token":{"access_token":"fixture","refresh_token":"legacy-rt","expires_in":3600},"id_token_email":"fixture@example.invalid"}' > "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token"
+if [ "$input" = ok ]; then
+    echo '{"token":{"access_token":"other","refresh_token":"other-rt","expires_in":3600},"id_token_email":"another@example.invalid"}' > "$GEMINI_HOME/antigravity-cli/antigravity-oauth-token-unified"
+fi
 "#).unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
         let (legacy, unified) = tokio::join!(
@@ -968,7 +1008,7 @@ echo '{"token":{"access_token":"fixture","refresh_token":"legacy-rt","expires_in
                 .await
                 .err()
                 .as_deref(),
-            Some("ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE")
+            Some("ANTIGRAVITY_OAUTH_MODE_MISMATCH")
         );
     }
 
@@ -1087,7 +1127,24 @@ esac
 
     #[test]
     fn renewal_errors_distinguish_revocation_from_transport_without_leaking_output() {
+        let prompt = b"Error: Please sign in to view account usage.";
+        for (stdout, stderr) in [(&prompt[..], &b""[..]), (&b""[..], &prompt[..])] {
+            let error = renewal_error(stdout, stderr);
+            assert_eq!(
+                renewal_login_failure(&error).map(|kind| kind.code()),
+                Some("ANTIGRAVITY_QUOTA_AUTH_REQUIRED")
+            );
+        }
+        for error in [
+            "ANTIGRAVITY_RENEWAL_FAILED\ninvalid_grant",
+            "[transient_transport] agy usage\nANTIGRAVITY_QUOTA_AUTH_REQUIRED",
+            "error_code=insufficient_scope: ANTIGRAVITY_UNIFIED_LOGIN_UNAVAILABLE",
+            LOCATION_ERROR,
+        ] {
+            assert!(renewal_login_failure(error).is_none());
+        }
         let error = renewal_error(b"secret", b"invalid_grant connection reset");
+        assert_eq!(renewal_login_failure(&error).map(|kind| kind.code()), Some("invalid_grant"));
         assert!(error.contains("invalid_grant"));
         assert!(!error.contains("secret"));
         assert!(!super::super::oauth::is_transient_refresh_transport_error(

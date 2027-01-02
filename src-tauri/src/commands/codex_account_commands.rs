@@ -2182,13 +2182,10 @@ async fn switch_codex_account_internal(
     logger::log_info(&format!(
         "已同步更新 Codex 默认实例绑定账号: {}", default_bind_account_id
     ));
-    let project_state_deferred = !launch_after_switch && desktop
-        && crate::commands::codex_instance::profile_switch::prepare_desktop_state_after_switch(
-            crate::commands::codex_instance::DEFAULT_INSTANCE_ID.to_string(),
-            codex_home,
-            previous_provider,
-        )
-        .await;
+    let project_state_deferred = crate::commands::codex_instance::profile_switch::prepare_project_state_after_switch(
+        crate::commands::codex_instance::DEFAULT_INSTANCE_ID.to_string(),
+        codex_home, previous_provider, desktop, launch_after_switch,
+    ).await;
     if is_reauth_handoff {
         let quota_account_id = account.id.clone();
         tokio::spawn(async move {
@@ -2309,6 +2306,7 @@ async fn switch_codex_account_internal(
                 Some(&default_bind_account_id),
                 Some(crate::commands::codex_instance::PreparedDesktopSwitch {
                     selection: selected_desktop_thread,
+                    project_state_prepared: desktop && !project_state_deferred,
                     country_check,
                 }),
             )
@@ -2821,8 +2819,12 @@ pub async fn import_codex_access_token_account(
     app: AppHandle,
     name: String,
     access_token: String,
+    proxy_url: Option<import_proxy::ImportProxy>,
 ) -> Result<CodexAccount, String> {
-    let account = codex_account::import_access_token_account(name, access_token)?;
+    let route = import_proxy::SelectedProxy::resolve(proxy_url).await?;
+    let account = tokio::task::spawn_blocking(move || {
+        codex_account::import_access_token_account(name, access_token, route.binding())
+    }).await.map_err(|error| error.to_string())??;
     let account_id = account.id.clone();
     if let Err(error) = codex_account::refresh_account_profile(&account_id).await {
         logger::log_warn(&format!(
@@ -2856,6 +2858,7 @@ fn resolve_codex_local_import_dir(instance_id: Option<&str>) -> Result<PathBuf, 
 pub async fn import_codex_from_local(
     app: AppHandle,
     instance_id: Option<String>,
+    proxy_url: Option<import_proxy::ImportProxy>,
 ) -> Result<CodexAccount, String> {
     let base_dir = resolve_codex_local_import_dir(instance_id.as_deref())?;
     logger::log_info(&format!(
@@ -2863,7 +2866,10 @@ pub async fn import_codex_from_local(
         instance_id.as_deref().unwrap_or("<default>"),
         base_dir.display()
     ));
-    let account = codex_account::import_from_local_at(&base_dir)?;
+    let route = import_proxy::SelectedProxy::resolve(proxy_url).await?;
+    let account = tokio::task::spawn_blocking(move || {
+        codex_account::import_from_local_with_proxy(&base_dir, route.binding())
+    }).await.map_err(|error| error.to_string())??;
     reactivate_imported_current_if_needed(std::slice::from_ref(&account)).await;
     schedule_imported_codex_quota_refresh(&app, std::slice::from_ref(&account));
     Ok(account)
@@ -2874,10 +2880,25 @@ pub async fn import_codex_from_local(
 pub async fn import_codex_from_json(
     app: AppHandle,
     json_content: String,
+    proxy_url: Option<import_proxy::ImportProxy>,
 ) -> Result<Vec<CodexAccount>, String> {
-    let accounts = codex_account::import_from_json(&json_content).await?;
+    let selected = proxy_url.is_some();
+    let route = import_proxy::SelectedProxy::resolve(proxy_url).await?;
+    let accounts = tokio::task::spawn_blocking(move || {
+        tokio::runtime::Handle::current().block_on(
+            codex_account::import_from_json_with_proxy(&json_content, route.binding())
+        )
+    }).await.map_err(|error| error.to_string())??;
     reactivate_imported_current_if_needed(&accounts).await;
-    schedule_imported_codex_quota_refresh(&app, &accounts);
+    if selected {
+        // A pasted web session cannot use an OAuth proxy. Do not probe it on the default route.
+        let bound: Vec<_> = accounts.iter().filter(|account| {
+            crate::modules::codex_account_proxy::eligible(account) && account.egress_proxy_url.is_some()
+        }).cloned().collect();
+        schedule_imported_codex_quota_refresh(&app, &bound);
+    } else {
+        schedule_imported_codex_quota_refresh(&app, &accounts);
+    }
     Ok(accounts)
 }
 
@@ -3154,10 +3175,11 @@ pub async fn codex_oauth_login_start(
     app_handle: AppHandle,
     proxy_url: Option<String>,
     reauth_account_id: Option<String>,
+    queued: Option<bool>,
 ) -> Result<codex_oauth::CodexOAuthLoginStartResponse, String> {
     logger::log_info("Codex OAuth start 命令触发");
     let response =
-        codex_oauth::start_oauth_login(app_handle, proxy_url, reauth_account_id).await?;
+        codex_oauth::start_oauth_login(app_handle, proxy_url, reauth_account_id, queued.unwrap_or(false)).await?;
     logger::log_info(&format!(
         "Codex OAuth start 命令成功: login_id={}",
         response.login_id
@@ -3169,9 +3191,11 @@ pub async fn codex_oauth_login_start(
 #[tauri::command]
 pub async fn codex_oauth_device_auth_start(
     app_handle: AppHandle,
+    proxy_url: Option<String>,
+    reauth_account_id: Option<String>,
 ) -> Result<codex_oauth::CodexDeviceAuthStartResponse, String> {
     logger::log_info("Codex OAuth device-auth 命令触发");
-    codex_oauth::start_device_auth(app_handle).await
+    codex_oauth::start_device_auth(app_handle, proxy_url, reauth_account_id).await
 }
 
 #[tauri::command]
@@ -3179,13 +3203,30 @@ pub fn codex_oauth_browser_proxy_supported() -> bool {
     codex_oauth::browser_proxy_supported()
 }
 
+#[test]
+fn codex_webview_open_is_an_async_tauri_command() {
+    // On Windows creating WebView2 in a synchronous Tauri command deadlocks the UI.
+    fn check<F: std::future::Future<Output = Result<(), String>> + Send>(
+        _: fn(AppHandle, String) -> F,
+    ) {
+    }
+    check(codex_oauth_open_incognito_window);
+}
+
 /// OAuth：在内置无痕 WebView 中打开当前授权地址
 #[tauri::command]
-pub fn codex_oauth_open_incognito_window(
+pub async fn codex_oauth_open_incognito_window(
     app_handle: AppHandle,
     auth_url: String,
 ) -> Result<(), String> {
-    codex_oauth::open_incognito_oauth_window(&app_handle, &auth_url)
+    tauri::async_runtime::spawn_blocking(move || {
+        codex_oauth::open_incognito_oauth_window(&app_handle, &auth_url)
+    })
+    .await
+    .map_err(|_| {
+        logger::log_warn("Codex OAuth WebView worker stopped before completing window creation");
+        "CODEX_OAUTH_WINDOW_OPEN_FAILED".to_owned()
+    })?
 }
 
 /// OAuth：使用系统浏览器无痕模式打开当前授权地址
@@ -3217,7 +3258,7 @@ pub async fn codex_oauth_login_completed(
         "Codex OAuth completed 命令开始: login_id={}, started_at_ms={}",
         login_id, started_at_ms
     ));
-    let completion = match codex_oauth::complete_oauth_login(&login_id).await {
+    let completion = match codex_oauth::complete_oauth_login(&login_id, reauth_account_id.as_deref()).await {
         Ok(completion) => completion,
         Err(e) => {
             logger::log_error(&format!(
@@ -3249,18 +3290,18 @@ pub fn codex_oauth_login_cancel(
 ) -> Result<(), String> {
     let source = match source.as_deref() {
         Some(value @ ("modal_closed" | "tab_changed" | "proxy_changed" | "stale_start"
-            | "unmount" | "device_start" | "stale_device" | "device_cancel")) => value,
+            | "unmount" | "device_start" | "stale_device" | "device_cancel" | "queue")) => value,
         _ => "unknown",
     };
     let result = codex_oauth::cancel_oauth_flow_for(login_id.as_deref());
     let outcome = match &result {
-        Ok(true) => "cancelled",
-        Ok(false) => "absent",
+        Ok(Some(_)) => "cancelled",
+        Ok(None) => "absent",
         Err(_) => "failed",
     };
     logger::log_info(&format!("Codex OAuth cancel source={source} outcome={outcome}"));
-    if result? {
-        codex_oauth::close_oauth_window(&app_handle)?;
+    if let Some(cancelled_id) = result? {
+        codex_oauth::close_oauth_window(&app_handle, &cancelled_id)?;
     }
     Ok(())
 }
@@ -3276,7 +3317,7 @@ pub fn codex_oauth_submit_callback_url(
     let payload = serde_json::json!({ "loginId": login_id });
     let _ = app_handle.emit("codex-oauth-login-completed", payload.clone());
     let _ = app_handle.emit("ghcp-oauth-login-completed", payload);
-    codex_oauth::close_oauth_window(&app_handle)?;
+    codex_oauth::close_oauth_window(&app_handle, &login_id)?;
     Ok(())
 }
 
@@ -3564,6 +3605,17 @@ pub async fn update_codex_account_tags(
     tags: Vec<String>,
 ) -> Result<CodexAccount, String> {
     codex_account::update_account_tags(&account_id, tags)
+}
+
+#[tauri::command]
+pub async fn update_codex_account_alias(
+    account_id: String,
+    alias: String,
+    only_if_missing: Option<bool>,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        codex_account::update_account_alias(&account_id, &alias, only_if_missing == Some(true))
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -3891,7 +3943,7 @@ pub async fn codex_wakeup_run_enabled_tasks(
 
 /// 启动时根据配置自动恢复可见模型目录与代理接管状态
 #[tauri::command]
-pub async fn restore_codex_active_takeover_if_enabled(app: AppHandle) -> Result<bool, String> {
+pub async fn restore_codex_active_takeover_if_enabled() -> Result<bool, String> {
     let cfg = config::get_user_config();
     if !cfg.codex_auto_restore_takeover_on_launch {
         return Ok(false);

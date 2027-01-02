@@ -38,10 +38,11 @@ export const T3CODE_PLATFORM_SPECS: readonly T3codePlatformSpec[] = [
     getAccounts: (workspace) => workspace?.claudeAccounts ?? [],
   },
   {
+    // Keep T3's stored driver and thread IDs. Only the CLI owns this login.
     driver: 'workbuddy',
-    label: 'WorkBuddy',
-    platformId: 'workbuddy',
-    navPage: 'workbuddy',
+    label: 'CodeBuddy CLI',
+    platformId: 'codebuddy_cli',
+    navPage: 'codebuddy-cli',
     getAccounts: (workspace) => workspace?.extraAccounts?.workbuddy ?? [],
   },
   {

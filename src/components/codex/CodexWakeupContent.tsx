@@ -680,7 +680,8 @@ export function CodexWakeupContent({
     accounts.forEach((account) => {
       const presentation = buildCodexAccountPresentation(account, t);
       map.set(account.id, {
-        email: isCodexApiKeyAccount(account) ? presentation.displayName : (account.email || account.id).trim() || account.id,
+        email: isCodexApiKeyAccount(account) ? presentation.displayName
+          : [...new Set([account.account_alias?.trim(), (account.email || account.id).trim() || account.id].filter(Boolean))].join(' · '),
         contextText: resolveAccountContextText(account, t),
         planLabel: presentation.planLabel,
         planClass: presentation.planClass || 'unknown',
@@ -2232,7 +2233,9 @@ export function CodexWakeupContent({
         const text = String(error);
         setExecutionSession((current) =>
           current && current.runId === runId
-            ? { ...current, running: false, errorText: text === 'CODEX_WAKEUP_POOL_EMPTY' ? t('codex.wakeup.taskAccountsApiPoolEmpty') : text }
+            ? { ...current, running: false, errorText: text === 'CODEX_WAKEUP_AUTH_REQUIRED'
+              ? t('codex.wakeup.skippedAuth')
+              : text === 'CODEX_WAKEUP_POOL_EMPTY' ? t('codex.wakeup.taskAccountsApiPoolEmpty') : text }
             : current,
         );
       }

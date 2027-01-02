@@ -2106,18 +2106,55 @@ fn normalize_schedule(raw: &CodexWakeupSchedule) -> CodexWakeupSchedule {
     }
 }
 
-pub(crate) fn is_pool_wakeup_account(account: &CodexAccount) -> bool {
-    !account.is_api_key_auth() && !account.is_web_session_auth()
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PoolWakeupResolution {
+    Ready(Vec<String>),
+    NoConfiguredAccounts,
+    AllAuthBlocked,
 }
 
-pub(crate) fn resolve_pool_wakeup_account_ids() -> Result<Vec<String>, String> {
+pub(crate) fn is_pool_wakeup_account(account: &CodexAccount) -> bool {
+    !account.is_api_key_auth()
+        && !account.is_web_session_auth()
+        && !codex_account::is_account_background_auth_blocked(account)
+}
+
+pub(crate) fn resolve_pool_wakeup_accounts(
+    confirmed: Option<&HashSet<String>>,
+) -> Result<PoolWakeupResolution, String> {
     let mut eligible = Vec::new();
+    let mut saw_wakeup_member = false;
     for id in codex_local_access::configured_active_pool_member_ids()? {
-        if codex_account::load_account_checked(&id)?.as_ref().is_some_and(is_pool_wakeup_account) {
+        if confirmed.is_some_and(|ids| !ids.contains(&id)) {
+            continue;
+        }
+        let Some(account) = codex_account::load_account_checked(&id)? else {
+            continue;
+        };
+        if account.is_api_key_auth() || account.is_web_session_auth() {
+            continue;
+        }
+        saw_wakeup_member = true;
+        if !codex_account::is_account_background_auth_blocked(&account) {
             eligible.push(id);
         }
     }
-    Ok(eligible)
+    if !eligible.is_empty() {
+        Ok(PoolWakeupResolution::Ready(eligible))
+    } else if saw_wakeup_member {
+        Ok(PoolWakeupResolution::AllAuthBlocked)
+    } else {
+        Ok(PoolWakeupResolution::NoConfiguredAccounts)
+    }
+}
+
+pub(crate) fn resolve_pool_wakeup_account_ids() -> Result<Vec<String>, String> {
+    match resolve_pool_wakeup_accounts(None)? {
+        PoolWakeupResolution::Ready(ids) => Ok(ids),
+        PoolWakeupResolution::AllAuthBlocked | PoolWakeupResolution::NoConfiguredAccounts => {
+            Ok(Vec::new())
+        }
+    }
 }
 
 /// Keep only non-empty account ids that still exist in the Codex account store.
@@ -3528,6 +3565,22 @@ pub fn update_task_after_run(
     run_store()?.save_run(task)
 }
 
+pub(crate) fn mark_task_run_skipped_auth(claimed: &CodexWakeupTask) -> Result<(), String> {
+    let _lock = TASKS_LOCK.lock().map_err(|_| "获取 Codex 唤醒任务锁失败")?;
+    let _file_lock = task_state::lock_task_state()?;
+    let mut state = read_state_file()?;
+    if let Some(task) = task_state::claimed_task_mut(&mut state, claimed) {
+        task.last_status = Some("skipped_auth_required".into());
+        task.last_message = None;
+        task.last_success_count = Some(0);
+        task.last_failure_count = Some(0);
+        task.last_duration_ms = None;
+        task.updated_at = now_ts();
+        run_store()?.save_run(task)?;
+    }
+    Ok(())
+}
+
 pub fn get_task(task_id: &str) -> Result<Option<CodexWakeupTask>, String> {
     Ok(load_state()?
         .tasks
@@ -3610,5 +3663,36 @@ mod wakeup_stack_tests {
             "oversized futures:\n{}",
             failures.join("\n")
         );
+    }
+
+    #[test]
+    fn pool_wakeup_skips_auth_blocked_accounts() {
+        use crate::models::codex::{CodexQuotaErrorInfo, CodexTokens};
+
+        let make = |id: &str| {
+            CodexAccount::new(
+                id.into(),
+                format!("{id}@example.invalid"),
+                CodexTokens {
+                    id_token: "fixture-id".into(),
+                    access_token: "fixture-access".into(),
+                    refresh_token: Some("fixture-refresh".into()),
+                },
+            )
+        };
+
+        let healthy = make("healthy");
+        let mut reauth = make("reauth");
+        reauth.requires_reauth = true;
+        let mut deactivated = make("deactivated");
+        deactivated.quota_error = Some(CodexQuotaErrorInfo {
+            code: Some("account_deactivated".into()),
+            message: "API 返回错误 403 Forbidden [error_code:account_deactivated]".into(),
+            timestamp: 1,
+        });
+
+        assert!(is_pool_wakeup_account(&healthy));
+        assert!(!is_pool_wakeup_account(&reauth));
+        assert!(!is_pool_wakeup_account(&deactivated));
     }
 }

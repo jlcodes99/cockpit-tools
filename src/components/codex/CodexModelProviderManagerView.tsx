@@ -719,11 +719,11 @@ export function CodexModelProviderManagerView(props: CodexModelProviderManagerVi
                               <div className="quota-bar high" style={{ width: `${newApiQuota.percent}%` }} />
                             </div>
                           )}
-                          <span className="quota-reset">
-                            {newApiQuota.expiresAt != null && newApiQuota.expiresAt > 0
-                              ? `${t("codex.modelProviders.usage.fields.expiresAt", "过期时间")} ${new Date(newApiQuota.expiresAt * 1000).toLocaleDateString()}`
-                              : t("dashboard.noData", "暂无数据")}
-                          </span>
+                          {newApiQuota.expiresAt != null && newApiQuota.expiresAt > 0 && (
+                            <span className="quota-reset">
+                              {t("codex.modelProviders.usage.fields.expiresAt", "过期时间")} {new Date(newApiQuota.expiresAt * 1000).toLocaleDateString()}
+                            </span>
+                          )}
                         </div>
                       </div>
                     ) : (

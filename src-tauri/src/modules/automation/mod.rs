@@ -2,7 +2,7 @@ use super::automation_protocol::{
     AccountPlatform as Platform, CodexAccountImport, CodexAccountProxyUpdate, Operation, Outcome,
     Reply, Request, CODEBUDDY_CN_CLI_TARGET, VERSION,
 };
-use super::codebuddy_cli::{AccountRef, LaunchTarget, Region};
+use super::codebuddy_cli::{AccountRef, LaunchAccount, LaunchTarget, Region};
 use super::{
     account_groups_store, codex_account, codex_local_access, codex_pelican, config, i18n, logger,
 };
@@ -927,12 +927,13 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
                 region: Region::China,
                 account_id: account_id.clone(),
             };
-            let working_dir = commands::codebuddy_cli::codebuddy_cli_working_dir(account.clone())
+            let working_dir =
+                commands::codebuddy_cli::codebuddy_cli_working_dir(LaunchAccount::Editor(account.clone()))
                 .await
                 .map_err(Failure::codebuddy_cli)?;
             commands::codebuddy_cli::codebuddy_cli_launch(
                 LaunchTarget::Account {
-                    account,
+                    account: LaunchAccount::Editor(account),
                     working_dir,
                     remember_working_dir: false,
                 },
@@ -1068,6 +1069,20 @@ async fn execute(command: Operation) -> Result<Value, Failure> {
         }
         Operation::CodexAccountProxyUpdate(request) => {
             update_codex_account_proxy(request).await
+        }
+        Operation::CodexAccountAliasUpdate { account_id, alias } => {
+            check_id(&account_id)?;
+            let id = account_id.clone();
+            let alias = blocking(move || codex_account::update_account_alias(&id, &alias, false))
+                .await?.ok_or_else(codex_account_not_found)?;
+            if let Some(app) = crate::get_app_handle() {
+                if let Err(error) = app.emit("accounts:changed", json!({
+                    "platformId": "codex", "reason": "account-alias"
+                })) {
+                    logger::log_warn(&format!("[Automation] alias notification: {error}"));
+                }
+            }
+            Ok(json!({"id":account_id, "alias":alias}))
         }
         Operation::CodexAccountTagsUpdate {
             account_ids,

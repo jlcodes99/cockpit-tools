@@ -32,7 +32,11 @@ pub async fn chatgpt_plan_open_incognito_window(
     app_handle: tauri::AppHandle,
     login_id: String,
 ) -> Result<(), String> {
-    chatgpt_plan::open_incognito_window(&app_handle, &login_id)
+    tauri::async_runtime::spawn_blocking(move || {
+        chatgpt_plan::open_incognito_window(&app_handle, &login_id)
+    })
+    .await
+    .map_err(|_| "CHATGPT_PLAN_OPEN_BROWSER".to_string())?
 }
 
 #[tauri::command]

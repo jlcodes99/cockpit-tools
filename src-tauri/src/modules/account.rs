@@ -1275,6 +1275,11 @@ pub enum QuotaRefreshTrigger {
 }
 
 impl QuotaRefreshTrigger {
+    fn skip_failed_login(self, account: &Account) -> bool {
+        // A direct endpoint's 401 may only require normal access-token renewal.
+        self == Self::Auto && !account.direct_quota && quota_policy::login_required(account)
+    }
+
     fn skip_cache(self) -> bool {
         matches!(self, Self::ManualBatch)
     }
@@ -1923,6 +1928,7 @@ fn can_be_auto_switch_candidate(
 ) -> bool {
     if account.id == current_id
         || account.disabled
+        || quota_policy::login_required(account)
         || account.require_saved_login().is_err()
         || matches!(
             account.disabled_reason.as_deref(),
@@ -2538,6 +2544,9 @@ pub async fn refresh_all_quotas_logic(
     let tasks: Vec<_> = accounts
         .into_iter()
         .filter(|account| {
+            if trigger.skip_failed_login(account) {
+                return false;
+            }
             if trigger == QuotaRefreshTrigger::Auto {
                 if account.disabled {
                     modules::logger::log_info("  - Skipping Disabled account (auto)");
@@ -2687,13 +2696,19 @@ fn merge_quota_refresh_state_blocking(
     if latest.token.is_gcp_tos != expected_token.is_gcp_tos {
         account.token.is_gcp_tos = latest.token.is_gcp_tos;
     }
-    latest.token = account.token.clone();
-    if let Some(check) = finished_check {
-        latest.agy_quota_check = Some(check);
-        latest.quota_error = account.quota_error.clone();
+    // Failed probes only supply diagnostics. A slow renewal must not restore
+    // an older token, account status or quota over a concurrent user edit.
+    if finished_check.as_ref().is_none_or(|check| check.error.is_none()) {
+        latest.token = account.token.clone();
+    }
+    if finished_check.as_ref().is_some_and(|check| check.error.is_none()) {
         latest.disabled = account.disabled;
         latest.disabled_at = account.disabled_at;
         latest.disabled_reason = account.disabled_reason.clone();
+    }
+    if let Some(check) = finished_check {
+        latest.agy_quota_check = Some(check);
+        latest.quota_error = account.quota_error.clone();
     }
     save_account(&latest).map_err(AppError::Account)?;
     *account = latest;
@@ -3159,7 +3174,7 @@ pub(crate) async fn prepare_antigravity_switch(account_id: &str) -> Result<Accou
 
 async fn prepare_saved_login(account_id: &str, switching: bool) -> Result<Account, String> {
     let id = account_id.to_owned();
-    let account = tokio::task::spawn_blocking(move || load_account(&id))
+    let mut account = tokio::task::spawn_blocking(move || load_account(&id))
         .await
         .map_err(|error| error.to_string())??;
     if switching {
@@ -3174,8 +3189,25 @@ async fn prepare_saved_login(account_id: &str, switching: bool) -> Result<Accoun
     let mut original = account.token.clone();
     original.email = Some(account.email.clone());
     ag_diag::event(format_args!("stage=token refresh_requested=true"));
-    let renewed =
-        modules::antigravity_unified_oauth::refresh_saved_token(&original, &proxy).await?;
+    let started_at = chrono::Utc::now().timestamp_micros();
+    let renewed = match modules::antigravity_unified_oauth::refresh_saved_token(&original, &proxy).await {
+        Ok(token) => token,
+        Err(error) => {
+            if let Some(kind) = modules::antigravity_unified_oauth::renewal_login_failure(&error) {
+                if let Err(save_error) = quota_policy::persist_failure(
+                    &mut account,
+                    started_at,
+                    kind.into(),
+                    merge_quota_refresh_state,
+                ).await {
+                    modules::logger::log_warn(&format!(
+                        "Antigravity renewal status not saved: {save_error}"
+                    ));
+                }
+            }
+            return Err(error);
+        }
+    };
     // Re-read under the index lock so a slow CLI cannot overwrite a reauthorization.
     let latest =
         tokio::task::spawn_blocking(move || save_refreshed_account_token(&account, renewed))
@@ -3248,6 +3280,22 @@ mod new_antigravity_model_tests {
             validation_url: None,
             timestamp: 0,
         });
+        for reason in ["invalid_grant", "invalid_token", "ANTIGRAVITY_QUOTA_AUTH_REQUIRED",
+            "ANTIGRAVITY_QUOTA_CLI_TIMEOUT", "ANTIGRAVITY_QUOTA_CLI_FAILED"] {
+            let mut cached = ready.clone();
+            cached.quota_error = denied.quota_error.clone();
+            let error = cached.quota_error.as_mut().unwrap();
+            error.reason = Some(reason.into());
+            error.code = None;
+            error.message = reason.into();
+            let transient = reason.ends_with("_TIMEOUT") || reason.ends_with("_FAILED");
+            assert_eq!(
+                can_be_auto_switch_candidate(&cached, "current", 0, &groups, false, 0, None),
+                transient, "{reason}"
+            );
+            assert_eq!(QuotaRefreshTrigger::Auto.skip_failed_login(&cached), !transient);
+            assert!(!QuotaRefreshTrigger::ManualBatch.skip_failed_login(&cached));
+        }
         for rejected in [
             denied,
             account("exhausted", &[("gemini-weekly", 0)], false),

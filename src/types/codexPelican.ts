@@ -50,6 +50,7 @@ export interface FingerprintSampleSummary {
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | string;
   expectedCount: number;
   acceptedCount: number;
+  reasoningTokens?: number;
   lang: string;
   imageMode: boolean;
   ttftMs?: number;

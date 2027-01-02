@@ -18,7 +18,7 @@ const UNAVAILABLE: &str = "quota_unavailable";
 
 // A frame can include login material. Keep only the one response needed
 // by this call, and never interpolate a provider error into the UI or logs.
-struct Frame(Vec<u8>);
+pub(in super::super) struct Frame(Vec<u8>);
 impl Drop for Frame {
     fn drop(&mut self) {
         self.0.fill(0);
@@ -43,7 +43,7 @@ impl Frame {
     fn envelope(&self) -> Result<Envelope<'_>> {
         serde_json::from_slice(&self.0).map_err(|_| UNAVAILABLE)
     }
-    fn result(&self) -> Result<&str> {
+    pub(in super::super) fn result(&self) -> Result<&str> {
         let reply = self.envelope()?;
         if let Some(error) = reply.error {
             return Err(match error.code {
@@ -56,9 +56,9 @@ impl Frame {
     }
 }
 
-// Fixed call sites below; this is not an arbitrary RPC relay. Limit the
+// Shared by the isolated interactive sign-in and the read-only billing probe. Limit the
 // number of irrelevant notifications and bytes even if the CLI misbehaves.
-async fn request(
+pub(in super::super) async fn request(
     stdin: &mut (impl AsyncWrite + Unpin),
     stdout: &mut (impl AsyncBufRead + Unpin),
     method: &'static str,
@@ -285,9 +285,8 @@ fn permission_still_valid(
     automatic: bool,
 ) -> std::result::Result<(), String> {
     if automatic {
-        let active = crate::modules::config::get_user_config().workbuddy_auto_refresh_minutes > 0
-            && crate::modules::codex_local_access::configured_active_pool_member_ids()
-                .is_ok_and(|ids| ids.contains(&cli.member_id));
+        let active = crate::modules::config::get_user_config().codebuddy_cli_auto_refresh_minutes > 0
+            && workbuddy_cli::credits::automatic_member(&cli.member_id);
         if !active {
             return Err("CLI_CREDITS_INACTIVE".into());
         }
@@ -301,11 +300,28 @@ fn permission_still_valid(
     Ok(())
 }
 
-pub(crate) async fn query(
-    cli: Arc<workbuddy_cli::Binding>,
+async fn check_permission(
+    cli: &Arc<workbuddy_cli::Binding>,
     automatic: bool,
+) -> std::result::Result<(), String> {
+    // Provider and CLI package checks access the filesystem. Keep them off
+    // the async worker, including the recheck when the response arrives.
+    let binding = cli.clone();
+    tokio::task::spawn_blocking(move || permission_still_valid(&binding, automatic))
+        .await.map_err(|_| "CLI_CREDITS_SOURCE_CHANGED".to_owned())?
+}
+
+enum Request {
+    Balance { automatic: bool },
+    RecentUsage,
+}
+
+async fn read(
+    cli: Arc<workbuddy_cli::Binding>,
+    request: Request,
     slot: tokio::sync::SemaphorePermit<'_>,
-) -> Result<CreditSnapshot> {
+) -> Result<serde_json::Value> {
+    let automatic = matches!(request, Request::Balance { automatic: true });
     // Only CLI metadata processes consume this shared resource. Release the
     // permit on process exit, before the separate HTTPS billing call.
     let frame = verified_identity(&cli, slot).await?;
@@ -315,10 +331,12 @@ pub(crate) async fn query(
         .strip_prefix("workbuddy-oauth:")
         .ok_or("identity_mismatch")?;
     let data = platform_account_proxy::with_route("workbuddy", id, async {
-        permission_still_valid(&cli, automatic)?;
+        check_permission(&cli, automatic).await?;
         #[cfg(test)]
         check_probe().map_err(str::to_owned)?;
-        workbuddy_oauth::read_cli_credits(access, &cli.subject).await
+        workbuddy_oauth::read_cli_credits(
+            access, &cli.subject, matches!(request, Request::RecentUsage),
+        ).await
     })
     .await
     .map_err(|e| {
@@ -328,12 +346,52 @@ pub(crate) async fn query(
         code
     })?;
     drop(frame);
+    Ok(data)
+}
+
+pub(crate) async fn query(
+    cli: Arc<workbuddy_cli::Binding>,
+    automatic: bool,
+    slot: tokio::sync::SemaphorePermit<'_>,
+) -> Result<CreditSnapshot> {
+    let data = read(cli, Request::Balance { automatic }, slot).await?;
     from_cli_resource(&data, chrono::Utc::now().timestamp_millis()).ok_or(UNAVAILABLE)
+}
+
+// Only project the time, charged amount and model. The resource can also
+// contain prompts from other clients using this identity.
+fn usage_rows(data: &serde_json::Value) -> Result<Vec<serde_json::Value>> {
+    let rows = data.as_array().ok_or(UNAVAILABLE)?;
+    Ok(rows.iter().take(5).map(|r| json!({
+        "requestTime": r["requestTime"].as_str(),
+        "credit": r["credit"].as_f64().or_else(|| r["credit"].as_str()?.parse::<f64>().ok()),
+        "model": r["model"].as_str(),
+    })).collect())
+}
+
+pub(crate) async fn recent_usage(
+    cli: Arc<workbuddy_cli::Binding>,
+    slot: tokio::sync::SemaphorePermit<'_>,
+) -> Result<Vec<serde_json::Value>> {
+    let data = read(cli.clone(), Request::RecentUsage, slot).await?;
+    check_permission(&cli, false).await.map_err(|_| "profile_unavailable")?;
+    usage_rows(&data)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_usage_omits_prompts_and_unrelated_fields() {
+        let row = json!({"requestTime":"2026-12-25 11:00:00","credit":"2.25","model":"test",
+            "input":"private","inputTrunc":"private","requestId":"secret"});
+        let rows = usage_rows(&serde_json::Value::Array(vec![row; 7])).unwrap();
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0], json!({"requestTime":"2026-12-25 11:00:00","credit":2.25,"model":"test"}));
+        assert!(usage_rows(&json!({"code":403})).is_err());
+        assert!(usage_rows(&json!([])).unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn cli_billing_probe_stops_before_next_launch_on_auth_failure() {

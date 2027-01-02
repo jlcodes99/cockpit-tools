@@ -172,7 +172,11 @@ pub(super) async fn fetch(
     {
         let renewed = antigravity_unified_oauth::refresh_saved_token(&account.token, proxy)
             .await
-            .map_err(|_| error("ANTIGRAVITY_DIRECT_RENEWAL_FAILED"))?;
+            .map_err(|message| {
+                antigravity_unified_oauth::renewal_login_failure(&message)
+                    .map(AgyQuotaError::from)
+                    .unwrap_or_else(|| error("ANTIGRAVITY_DIRECT_RENEWAL_FAILED"))
+            })?;
         let before = account.clone();
         let mut expected = before.clone();
         expected.token = renewed.clone();

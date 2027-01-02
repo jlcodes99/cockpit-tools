@@ -86,7 +86,7 @@ pub(crate) fn resolve_effective<'a>(
     account: &'a CodexAccount,
     unified: Option<String>,
 ) -> Option<Cow<'a, str>> {
-    if (account.egress_proxy_disabled || account.egress_proxy_client_defaults) { return None; }
+    if account.egress_proxy_disabled || account.egress_proxy_client_defaults { return None; }
     let own = account
         .egress_proxy_url
         .as_deref()

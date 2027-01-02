@@ -48,6 +48,18 @@ function fixture() {
   };
 }
 
+test('a newer login list snapshot takes precedence over an older observation for the same member', async () => {
+  const f = fixture();
+  const old = row(a, 32, 100);
+  f.initial.resolve([{ memberId: a, credits: { ...old.credits, revision: 4 } }]);
+  await settlePromises();
+  const changed = { ...old.credits, revision: 5, error: 'identity_unverified' };
+  assert.equal(f.read(a, changed)?.remaining, null);
+  f.send({ memberId: a, credits: { ...old.credits, revision: 6, remaining: 24 } });
+  assert.equal(f.read(a, changed)?.remaining, 24);
+  f.view.unmount();
+});
+
 test('CLI credit events are isolated by member and outrank an earlier snapshot or late manual result', async () => {
   const f = fixture();
   await settlePromises();
@@ -127,10 +139,11 @@ test('identity changes clear old values even when the API panel still has the la
   f.initial.resolve([old]);
   await settlePromises();
   const task = f.refresh(a);
-  f.send({ memberId: a, credits: { ...old.credits, error: 'identity_mismatch', updatedAt: null } });
+  f.send({ memberId: a, credits: { ...old.credits, groups: [{ kind: 'benefit', remaining: 7, total: 12, resetAtMs: null, expiresAtMs: null }], error: 'identity_mismatch', updatedAt: null } });
   f.requests[0].resolve(old);
   await task;
   assert.equal(f.read(a, old.credits)?.remaining, null);
+  assert.equal(f.read(a, old.credits)?.groups?.length, 0);
   assert.equal(f.read(a, old.credits)?.nextExpiryAt, null);
   assert.equal(f.read(a, old.credits)?.updatedAt, null);
   f.send(row(a, 11, 303));

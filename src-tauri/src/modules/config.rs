@@ -262,6 +262,9 @@ pub struct UserConfig {
     /// CodeBuddy CN 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_codebuddy_cn_auto_refresh")]
     pub codebuddy_cn_auto_refresh_minutes: i32,
+    /// Isolated CLI credit refresh, independent of desktop login and API pool.
+    #[serde(default = "default_workbuddy_auto_refresh")]
+    pub codebuddy_cli_auto_refresh_minutes: i32,
     /// WorkBuddy 自动刷新间隔（分钟），-1 表示禁用
     #[serde(default = "default_workbuddy_auto_refresh")]
     pub workbuddy_auto_refresh_minutes: i32,
@@ -1573,6 +1576,7 @@ impl Default for UserConfig {
             claude_auto_refresh_minutes: default_claude_auto_refresh(),
             codebuddy_auto_refresh_minutes: default_codebuddy_auto_refresh(),
             codebuddy_cn_auto_refresh_minutes: default_codebuddy_cn_auto_refresh(),
+            codebuddy_cli_auto_refresh_minutes: default_workbuddy_auto_refresh(),
             workbuddy_auto_refresh_minutes: default_workbuddy_auto_refresh(),
             workbuddy_ai_auto_refresh_minutes: default_workbuddy_auto_refresh(),
             minimax_code_auto_refresh_minutes: default_minimax_code_auto_refresh(),
@@ -2127,6 +2131,15 @@ pub fn load_user_config() -> Result<UserConfig, String> {
                 "workbuddy_auto_refresh_minutes".to_string(),
                 json!(inherited_refresh),
             );
+        }
+
+        if !obj.contains_key("codebuddy_cli_auto_refresh_minutes") {
+            // Before the CLI had its own interval the desktop setting also
+            // controlled CLI reads. Respect an existing opt-out on upgrade.
+            let prior = obj.get("workbuddy_auto_refresh_minutes")
+                .and_then(|v| v.as_i64()).unwrap_or_else(|| default_workbuddy_auto_refresh() as i64);
+            obj.insert("codebuddy_cli_auto_refresh_minutes".into(),
+                json!(if prior > 0 { prior.max(5) } else { -1 }));
         }
 
         if !obj.contains_key("minimax_code_auto_refresh_minutes") {
@@ -3093,6 +3106,7 @@ pub fn init_server_status(actual_port: u16, auth_token: String) -> Result<(), St
             super::automation_protocol::PELICAN_FINGERPRINT_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_ORGANIZATION_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_PIN_FEATURE.into(),
+            super::automation_protocol::CODEX_ACCOUNT_ALIAS_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_IMPORT_FEATURE.into(),
             super::automation_protocol::CODEX_ACCOUNT_PROXY_FEATURE.into(),
         ],

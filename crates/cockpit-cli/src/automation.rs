@@ -90,6 +90,8 @@ pub enum AccountCommand {
         #[arg(long = "clear-country", conflicts_with = "country")]
         clear_country: bool,
     },
+    /// Set a saved Codex display alias. Pass an empty string to clear it.
+    Alias { account_id: String, alias: String },
     /// Add or remove tags on saved Codex accounts
     Tags {
         #[arg(required = true, value_name = "ACCOUNT_ID")]
@@ -706,6 +708,7 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
                 clear_country,
             })
         }
+        AccountCommand::Alias { account_id, alias } => Operation::CodexAccountAliasUpdate { account_id, alias },
         AccountCommand::Tags {
             account_ids,
             add,

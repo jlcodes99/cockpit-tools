@@ -120,7 +120,6 @@ pub(crate) use agent_communication::ProtectedCalls;
 pub(crate) use workbuddy_delegate::{
     antigravity_delegate_catalog,
     standalone_workbuddy_catalog,
-    workbuddy_delegate_catalog_for_model, workbuddy_delegate_catalog_for_source,
 };
 
 // Direct wakeup requests use the same transport as the native API.

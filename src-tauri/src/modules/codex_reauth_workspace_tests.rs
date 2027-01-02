@@ -188,3 +188,26 @@ async fn pending_oauth_skips_quota_until_authorized() {
     assert!(renewed.token_generation > saved.token_generation);
     assert_eq!(renewed.quota_error.unwrap().message, "429");
 }
+
+#[test]
+fn queued_login_keeps_the_selected_record_and_rejects_a_different_account() {
+    let Some(_) = crate::modules::account_storage_tests::isolated_data(concat!(
+        module_path!(), "::queued_login_keeps_the_selected_record_and_rejects_a_different_account"
+    )) else { return };
+    let email = "queued@example.invalid";
+    let draft = create_pending_oauth_account(email.into(), Default::default()).unwrap();
+    check_queued_login_target(&draft.id).unwrap();
+    assert!(check_queued_login_target("../missing").is_err());
+    assert!(check_queued_login_target("missing").is_err());
+    let wrong = fixture_with_email("other@example.invalid", "A", "other", "org", "wrong");
+    assert!(upsert_account_for_reauth(wrong, &draft.id).is_err());
+    assert!(is_pending_oauth_account(&load_account(&draft.id).unwrap()));
+    assert_eq!(load_account_index().accounts.len(), 1);
+    let correct = fixture_with_email(email, "A", "u", "org", "correct");
+    let saved = upsert_account_for_reauth(correct, &draft.id).unwrap();
+    assert_eq!(saved.id, draft.id);
+    let other_workspace = fixture_with_email(email, "B", "u", "org", "wrong");
+    assert!(upsert_account_for_reauth(other_workspace, &draft.id).is_err());
+    assert_eq!(load_account(&draft.id).unwrap().tokens.refresh_token.as_deref(), Some("correct"));
+    assert_eq!(load_account_index().accounts.len(), 1);
+}

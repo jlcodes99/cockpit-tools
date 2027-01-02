@@ -240,6 +240,98 @@
   gap: 10px;
 }
 
+.codex-group-picker .group-account-picker-title,
+.codex-group-picker .group-account-search,
+.codex-group-picker .group-account-picker-title > span {
+  min-width: 0;
+}
+
+.codex-group-picker .group-account-picker-title > svg,
+.codex-group-picker .group-account-item input {
+  flex-shrink: 0;
+}
+
+.codex-group-picker .group-account-picker-target,
+.codex-group-picker .group-account-item.is-current {
+  background: color-mix(in srgb, var(--primary) 6%, var(--bg-card));
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+}
+
+.codex-group-picker .group-account-item {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+}
+
+.codex-group-picker .group-account-list {
+  gap: 6px;
+}
+
+.codex-group-picker-info {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.codex-group-picker-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.codex-group-picker .group-account-picker-title > span,
+.codex-group-picker-line > :not(.tier-badge) {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.codex-group-picker-line strong {
+  font-size: 13px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.codex-group-picker-line .tier-badge {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.codex-group-picker-member {
+  max-width: 35%;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.codex-group-picker-quota {
+  flex-shrink: 0;
+  max-width: 55%;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 520px) {
+  .codex-group-picker-line {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+
+  .codex-group-picker-line > :not(.tier-badge) {
+    max-width: 100%;
+  }
+
+  .codex-group-picker-line .tier-badge {
+    margin-inline-start: 0;
+  }
+}
+
 [data-theme="dark"] .group-account-picker-target {
   background: rgba(96, 165, 250, 0.18);
 }
@@ -280,4 +372,22 @@
   .group-account-picker-footer {
     flex-direction: column;
   }
+}
+
+.codex-group-assignment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  margin-block: 6px 10px;
+}
+.codex-group-assignment > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.codex-group-assignment .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

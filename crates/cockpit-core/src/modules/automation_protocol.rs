@@ -56,6 +56,7 @@ pub const CLIENT_ACTIONS_FEATURE: &str = "client_actions_v1";
 pub const PELICAN_TESTS_FEATURE: &str = "pelican_tests_v1";
 pub const PELICAN_FINGERPRINT_FEATURE: &str = "pelican_fingerprint_v1";
 pub const CODEX_ACCOUNT_ORGANIZATION_FEATURE: &str = "codex_account_organization_v1";
+pub const CODEX_ACCOUNT_ALIAS_FEATURE: &str = "codex_account_alias_v1";
 pub const CODEX_ACCOUNT_PIN_FEATURE: &str = "codex_account_pin_v1";
 pub const CODEX_ACCOUNT_IMPORT_FEATURE: &str = "codex_account_import_v1";
 pub const CODEX_ACCOUNT_PROXY_FEATURE: &str = "codex_account_proxy_v1";
@@ -214,6 +215,7 @@ pub enum Operation {
     },
     CodexAccountImport(CodexAccountImport),
     CodexAccountProxyUpdate(CodexAccountProxyUpdate),
+    CodexAccountAliasUpdate { account_id: String, alias: String },
     CodexAccountTagsUpdate {
         account_ids: Vec<String>,
         add: Vec<String>,
@@ -271,6 +273,7 @@ impl Operation {
                 CODEX_ACCOUNT_IMPORT_FEATURE
             }),
             Self::CodexAccountProxyUpdate(_) => Some(CODEX_ACCOUNT_PROXY_FEATURE),
+            Self::CodexAccountAliasUpdate { .. } => Some(CODEX_ACCOUNT_ALIAS_FEATURE),
             Self::CodexAccountTagsUpdate { .. }
             | Self::CodexAccountGroupsList
             | Self::CodexAccountGroupAdd { .. }
@@ -285,6 +288,15 @@ impl Operation {
 #[cfg(test)]
 mod pin_tests {
     use super::*;
+
+    #[test]
+    fn codex_alias_update_keeps_explicit_clear_and_checks_host_support() {
+        let command = Operation::CodexAccountAliasUpdate { account_id: "a".into(), alias: String::new() };
+        assert_eq!(serde_json::to_value(&command).unwrap(), serde_json::json!({
+            "operation":"codex_account_alias_update", "accountId":"a", "alias":""
+        }));
+        assert_eq!(command.required_feature(), Some(CODEX_ACCOUNT_ALIAS_FEATURE));
+    }
 
     #[test]
     fn codex_pin_update_serializes_and_requires_pin_feature() {

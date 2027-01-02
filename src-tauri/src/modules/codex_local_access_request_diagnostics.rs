@@ -659,6 +659,7 @@ fn merge_request_diagnostics(
                     attempt.client_reasoning = attempt.client_reasoning.or(old.client_reasoning);
                     attempt.upstream_reasoning = attempt.upstream_reasoning.or(old.upstream_reasoning);
                     attempt.session_affinity = attempt.session_affinity.or(old.session_affinity);
+                    attempt.quota_failover = attempt.quota_failover.or(old.quota_failover);
                     attempt.authorization_route = attempt.authorization_route.or_else(|| old.authorization_route.clone());
                     attempt.authorization_fallback = attempt.authorization_fallback.or_else(|| old.authorization_fallback.clone());
                     attempt.upstream_request_id = attempt.upstream_request_id.or_else(|| old.upstream_request_id.clone());

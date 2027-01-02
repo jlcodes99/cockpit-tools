@@ -97,6 +97,52 @@ fn set_owner_usable(host: &mut NativeHostBridge) {
         .hourly_percentage = 60;
 }
 
+#[tokio::test]
+async fn compaction_model_respects_key_prefix_alias_and_model_permissions() {
+    use native_contract::Host;
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    let upstream = request.model.clone();
+    let pool = host.collection_override.as_mut().unwrap();
+    normalize_collection_api_keys(pool);
+    let key = &mut pool.api_keys[0];
+    key.model_prefix = Some("team/".into());
+    key.allowed_models = vec!["main".into(), "relay/summary".into()];
+    let scoped = native_contract::Caller { id: key.id.clone(), label: "team".into() };
+    pool.model_aliases.push(CodexLocalAccessModelAlias {
+        source_model: upstream.clone(), alias: "relay/summary".into(), fork: true,
+    });
+    let target = host.scope_compaction_model(&scoped, "team/main", "relay/summary").await.unwrap();
+    assert_eq!(target, "team/relay/summary");
+    request.model = target;
+    let route = host.route(&scoped, request.clone()).await.unwrap();
+    assert_eq!(route.model, upstream);
+    drop(route);
+
+    for invalid in ["main", "other/main", "team/forbidden"] {
+        let err = host.scope_compaction_model(&scoped, invalid, "relay/summary").await.unwrap_err();
+        assert_eq!(err.code, "model_not_allowed");
+    }
+    request.model = host.scope_compaction_model(&scoped, "team/main", "forbidden").await.unwrap();
+    let err = host.route(&scoped, request).await.err().unwrap();
+    assert_eq!(err.code, "model_not_allowed");
+}
+
+#[tokio::test]
+async fn remote_compaction_skips_deepseek_even_when_its_catalog_advertises_the_model() {
+    let (_root, mut host, mut request) = fixture(None);
+    set_owner_usable(&mut host);
+    host.account_overrides.get_mut("pool-b").unwrap().api_base_url =
+        Some("https://api.deepseek.com/v1".into());
+    request.preferred_account_id = None;
+    request.required_capabilities.push("compact".into());
+    let route = native_contract::Host::route(&host, &caller(), request.clone()).await.unwrap();
+    assert_eq!(route.account_id, "pool-a");
+    drop(route);
+    request.excluded_account_ids.push("pool-a".into());
+    assert!(native_contract::Host::route(&host, &caller(), request).await.is_err());
+}
+
 #[test]
 fn api_oauth_pool_distinguishes_refresh_outage_from_reauthorization() {
     for reason in [
@@ -904,12 +950,13 @@ async fn partial_account_read_affinity_save_keeps_persisted_member_and_scoped_ke
     // This child exercises only the member save, independently of background cleanup.
     GATEWAY_COLLECTION_ACCOUNT_SANITIZE_COMPLETED.store(true, Ordering::SeqCst);
     let save = |ids| save_local_access_accounts_with_official_bindings(
-        ids, None, None, Some(false), None, None, None, Some(true), None, None,
+        ids, None, None, Some(false), None, None, None, Some(true), Some(true), None, None,
     );
     save(ids.clone()).await.unwrap();
     let stored = load_collection_from_disk().unwrap().unwrap();
     assert!(!stored.session_affinity);
     assert!(stored.chat_client_tool_search);
+    assert!(stored.chat_skip_old_reasoning);
     assert_eq!(stored.account_ids, ids);
     assert_eq!(stored.api_keys[0].account_ids, ["pool-b"]);
     assert_eq!(
@@ -2029,13 +2076,13 @@ async fn acp_member_save_commits_ready_members_and_never_clears_pool_on_failed_r
     }
     let missing = "workbuddy-oauth:missing".to_string();
     let save = |ids| save_local_access_accounts_with_official_bindings(
-        ids, None, None, None, None, None, None, None, None, None,
+        ids, None, None, None, None, None, None, None, None, None, None,
     );
     let partial = save(vec!["pool-a".into(), missing.clone(), "pool-b".into()]).await.unwrap();
     let payload = serde_json::to_value(partial).unwrap();
     assert_eq!(payload["collection"]["accountIds"], json!(["pool-a", "pool-b"]));
     assert_eq!(payload["skippedAccounts"], json!([{
-        "accountId": missing, "reason": "WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE",
+        "accountId": missing, "reason": "workbuddy_cli_login_required",
     }]));
     let saved = load_collection_from_disk().unwrap().unwrap();
     assert_eq!(saved.account_ids, ["pool-a", "pool-b"]);

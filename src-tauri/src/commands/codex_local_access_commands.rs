@@ -154,6 +154,7 @@ pub async fn codex_local_access_save_accounts(
         HashMap<String, CodexLocalAccessImageGenerationPolicy>,
     >,
     chat_client_tool_search: Option<bool>,
+    chat_skip_old_reasoning: Option<bool>,
     session_identity_mapping_enabled: Option<bool>,
     switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
 ) -> Result<codex_local_access::MemberSaveResult, String> {
@@ -166,6 +167,7 @@ pub async fn codex_local_access_save_accounts(
         image_generation_account_policies,
         Some(HashMap::new()),
         chat_client_tool_search,
+        chat_skip_old_reasoning,
         session_identity_mapping_enabled,
         switch_notice_mode,
     )
@@ -414,10 +416,13 @@ pub async fn release_codex_local_access_acp_idle() -> Result<CodexAcpStatus, Str
 
 #[tauri::command]
 pub async fn codex_local_access_update_model_rules(
-    model_aliases: Vec<CodexLocalAccessModelAlias>,
-    excluded_models: Vec<String>,
+    model_aliases: Option<Vec<CodexLocalAccessModelAlias>>,
+    excluded_models: Option<Vec<String>>,
+    compaction_model: Option<String>,
 ) -> Result<CodexLocalAccessState, String> {
-    codex_local_access::update_local_access_model_rules(model_aliases, excluded_models).await
+    codex_local_access::update_local_access_model_rules(
+        model_aliases, excluded_models, compaction_model,
+    ).await
 }
 
 #[tauri::command]
@@ -446,6 +451,7 @@ pub async fn codex_local_access_update_routing_options(
     max_account_concurrency: u16,
     account_concurrency_wait_ms: u64,
     chat_client_tool_search: Option<bool>,
+    chat_skip_old_reasoning: Option<bool>,
     session_identity_mapping_enabled: Option<bool>,
     switch_notice_mode: Option<crate::models::codex_local_access::SwitchNoticeMode>,
 ) -> Result<CodexLocalAccessState, String> {
@@ -461,6 +467,7 @@ pub async fn codex_local_access_update_routing_options(
         max_account_concurrency,
         account_concurrency_wait_ms,
         chat_client_tool_search,
+        chat_skip_old_reasoning,
         session_identity_mapping_enabled,
         switch_notice_mode,
     )
@@ -834,10 +841,9 @@ async fn codex_local_access_activate_internal(
         default_settings_started.elapsed().as_millis(),
         flow_started.elapsed().as_millis()
     ));
-    state.project_state_deferred = !launch_after_switch && desktop
-        && crate::commands::codex_instance::profile_switch::prepare_desktop_state_after_switch(
-            target_instance_id.clone(), codex_home.clone(), previous_provider,
-        ).await;
+    state.project_state_deferred = crate::commands::codex_instance::profile_switch::prepare_project_state_after_switch(
+        target_instance_id.clone(), codex_home.clone(), previous_provider, desktop, launch_after_switch,
+    ).await;
     let speed_started = Instant::now();
     if !launch_after_switch && !crate::modules::codex_config_format::client_initializes_config(&codex_home) {
         codex_speed::write_app_speed_for_launch(&codex_home, api_service_speed.clone(), desktop)?;
@@ -900,7 +906,7 @@ async fn codex_local_access_activate_internal(
         // 默认与非默认目标均继续进入 `codex_start_instance_internal`，使用与账号总览、
         // 多开实例一致的 profile 准备和客户端启动事务。
         let prepared = Some(crate::commands::codex_instance::PreparedDesktopSwitch {
-            country_check, selection: None,
+            country_check, selection: None, project_state_prepared: desktop && !state.project_state_deferred,
         });
         let launch_error = match if launch_target.is_default {
             crate::commands::codex_instance::codex_start_default_with_prepared_profile(

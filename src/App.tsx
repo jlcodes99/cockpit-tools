@@ -213,6 +213,9 @@ const CodebuddyAccountsPage = lazy(() =>
 const CodebuddyCnAccountsPage = lazy(() =>
   import('./pages/CodebuddyCnAccountsPage').then((module) => ({ default: module.CodebuddyCnAccountsPage })),
 );
+const CodebuddyCliAccountsPage = lazy(() =>
+  import('./pages/CodebuddyCliAccountsPage').then((module) => ({ default: module.CodebuddyCliAccountsPage })),
+);
 const QoderAccountsPage = lazy(() =>
   import('./pages/QoderAccountsPage').then((module) => ({ default: module.QoderAccountsPage })),
 );
@@ -306,6 +309,7 @@ const RENDERABLE_PAGE_VALUES: readonly Page[] = [
   'grok',
   'codebuddy',
   'codebuddy-cn',
+  'codebuddy-cli',
   'qoder',
   'qoder-cn',
   'zcode',
@@ -793,6 +797,8 @@ function MainApp() {
     if (preferred !== 'last') setCurrentPage(preferred);
   }, []);
   const setPage = useMainWindowNavigation(setCurrentPage, applyStartupPreference);
+  const [cliForT3, setCliForT3] = useState<string>();
+  const openCliInT3 = (id: string) => { setCliForT3(id); setPage('t3code'); };
   const { accounts: mountCodexAccounts, service: mountCodexService } = useCodexPageMounts(page);
 
   useEffect(() => {
@@ -876,6 +882,7 @@ function MainApp() {
   const [updateDownloadError, setUpdateDownloadError] = useState('');
   const [updateErrorDetails, setUpdateErrorDetails] = useState('');
   const pendingSilentUpdateRef = useRef<UpdaterUpdate | null>(null);
+  const applyingUpdateRef = useRef(false);
   const activeUpdateDownloadRef = useRef<UpdaterUpdate | null>(null);
   const updateCancelRequestedRef = useRef(false);
   const updateDownloadTaskIdRef = useRef(0);
@@ -1326,6 +1333,7 @@ function MainApp() {
 
   const {
     updateRuntimeInfo, updateRuntimeInfoLoaded, updateRuntimeInfoRef, loadUpdateRuntimeInfo, runUpdaterCheck,
+    recheckWindowsInstall,
   } = useUpdaterRuntime(writeUpdateLog);
 
   const openAutomaticUpdatePrompt = useCallback((
@@ -1484,6 +1492,8 @@ function MainApp() {
   const isLinuxManagedUpdate = updateRuntimeInfo?.platform === 'linux'
     && updateRuntimeInfo.linux_managed_install_supported;
   const canInstallUpdateInApp = canInstallUpdateInAppForRuntime(updateRuntimeInfo, isLinux || isWindowsPlatform());
+  const installPathUnavailable = updateRuntimeInfo?.platform === 'windows'
+    && !updateRuntimeInfo.windows_portable && updateRuntimeInfo.windows_update_path_safe === false;
 
   const closeUpdaterHandle = useCallback(async (handle: UpdaterUpdate | null | undefined) => {
     if (!handle) {
@@ -1600,7 +1610,9 @@ function MainApp() {
     writeUpdateLog,
   ]);
 
-  const handleApplyPendingUpdate = useCallback(async () => {
+  const handleApplyPendingUpdate = useCallback(async (): Promise<void | false> => {
+    if (applyingUpdateRef.current) return;
+    applyingUpdateRef.current = true;
     const targetVersion = updateAction.version || silentUpdateVersion || '';
     const shouldInstall = updateAction.state === 'ready'
       ? updateAction.requiresInstall
@@ -1611,6 +1623,25 @@ function MainApp() {
         'info',
         `用户点击立即重启应用更新: version=${targetVersion || 'unknown'}, install_before_restart=${shouldInstall}`,
       );
+      const pendingUpdate = pendingSilentUpdateRef.current;
+      if (shouldInstall && isWindowsPlatform()) {
+        if (!pendingUpdate) return false;
+        const runtime = await recheckWindowsInstall(pendingUpdate.rawJson);
+        if (pendingSilentUpdateRef.current !== pendingUpdate) return false;
+        if (!canInstallUpdateInAppForRuntime(runtime, true)) {
+          // Do not stop the API or reuse the old installer URL for a manual update.
+          pendingSilentUpdateRef.current = null;
+          setSilentUpdateVersion(null);
+          setUpdateRetryStatus('');
+          setUpdateErrorDetails('');
+          setUpdateDownloadError(runtime ? '' : t('update_notification.autoUpdateFailed'));
+          setUpdateAction({ state: 'available', version: pendingUpdate.version, progress: 0, requiresInstall: true });
+          setUpdateNotificationInfo(await prepareUpdateNotificationInfo(pendingUpdate));
+          openUpdateNotificationDetails();
+          await closeUpdaterHandle(pendingUpdate);
+          return false;
+        }
+      }
       setUpdateRetryStatus(
         t('update_notification.stoppingApiService', '正在关闭 API 服务...'),
       );
@@ -1618,7 +1649,6 @@ function MainApp() {
       setUpdateErrorDetails('');
       await prepareCodexLocalAccessBeforeRelaunch();
       failureStage = 'install';
-      const pendingUpdate = pendingSilentUpdateRef.current;
       if (shouldInstall && pendingUpdate) {
         await pendingUpdate.install();
       }
@@ -1674,10 +1704,15 @@ function MainApp() {
       setUpdateDownloadError(errorMessage);
       setUpdateErrorDetails(compactError);
       throw error;
+    } finally {
+      applyingUpdateRef.current = false;
     }
   }, [
     closeUpdaterHandle,
+    openUpdateNotificationDetails,
+    prepareUpdateNotificationInfo,
     prepareCodexLocalAccessBeforeRelaunch,
+    recheckWindowsInstall,
     restoreCodexLocalAccessAfterRelaunchFailure,
     silentUpdateVersion,
     updateAction,
@@ -2017,7 +2052,7 @@ function MainApp() {
 
     if (!inAppUpdateSupported) {
       const downloadUrl =
-        (updateNotificationInfo?.latest_version === expectedVersion
+        (!isWindowsPlatform() && updateNotificationInfo?.latest_version === expectedVersion
           ? updateNotificationInfo.download_url
           : '')
         || resolveUpdaterDownloadUrl(expectedVersion, undefined, runtimeInfo?.windows_portable);
@@ -3347,7 +3382,7 @@ function MainApp() {
       void useAccountStore.getState().fetchAccounts({ background: true });
     }
     if (payload?.platformId === 'codex' &&
-        (payload.reason === 'model-catalog-refresh' || payload.reason === 'account-pins')) {
+        (payload.reason === 'model-catalog-refresh' || payload.reason === 'account-pins' || payload.reason === 'account-alias')) {
       void useCodexAccountStore.getState().fetchAccounts();
     }
   }), []);
@@ -3481,7 +3516,7 @@ function MainApp() {
             manualDownloadOnly={!canInstallUpdateInApp}
             debPackagePath={updateAction.debPackagePath}
             actionRetryStatus={updateRetryStatus}
-            actionError={updateDownloadError}
+            actionError={installPathUnavailable ? t('update_notification.installPathUnavailable') : updateDownloadError}
             actionErrorDetails={updateErrorDetails}
             skipError={updateSkipError}
             onPrimaryAction={handleUpdatePrimaryAction}
@@ -3787,7 +3822,7 @@ function MainApp() {
               <WorkspaceTools onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
                 onOpenLogViewer={() => setLogViewerMode('expanded')} />
             ) : (
-              <DashboardPage onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
+              <DashboardPage onOpenT3={openCliInT3} onNavigate={setPage} onOpenPlatformLayout={openPlatformLayoutModal}
                 onEasterEggTriggerClick={handleBreakoutEntryTriggerClick} />
             )}
           </VisibleBootPage>
@@ -3858,6 +3893,9 @@ function MainApp() {
           <VisibleBootPage when={page === 'codebuddy-cn'}>
             <CodebuddyCnAccountsPage />
           </VisibleBootPage>
+          <VisibleBootPage when={page === 'codebuddy-cli'}>
+            <CodebuddyCliAccountsPage onOpenT3={openCliInT3} />
+          </VisibleBootPage>
           <VisibleBootPage when={page === 'qoder'}>
             <QoderAccountsPage />
           </VisibleBootPage>
@@ -3868,7 +3906,7 @@ function MainApp() {
             <ZcodeAccountsPage />
           </VisibleBootPage>
           <VisibleBootPage when={page === 't3code'}>
-            <T3codeAccountsPage onNavigate={setPage} />
+            <T3codeAccountsPage onNavigate={setPage} cliAccount={cliForT3} onCliHandled={() => setCliForT3(undefined)} />
           </VisibleBootPage>
           <VisibleBootPage when={page === 'orca'}>
             <OrcaAccountsPage onNavigate={setPage} />
@@ -3889,7 +3927,7 @@ function MainApp() {
             <WorkbuddyAiAccountsPage />
           </VisibleBootPage>
           <VisibleBootPage when={page === 'workbuddy'}>
-            <WorkbuddyAccountsPage />
+            <WorkbuddyAccountsPage onOpenCliLogin={() => setPage('codebuddy-cli')} />
           </VisibleBootPage>
           <VisibleBootPage when={page === 'minimaxcode'}>
             <MinimaxCodeAccountsPage />

@@ -146,6 +146,7 @@ export interface CodexAccount {
   organization_id?: string;
   agent_identity?: CodexAgentIdentity;
   account_name?: string;
+  account_alias?: string | null;
   account_structure?: string;
   account_note?: string;
   auto_switch_thresholds?: [number, number];
@@ -268,6 +269,8 @@ export function isCodexWebSessionAccount(account?: CodexAccount | null): boolean
 
 /** Codex 配额数据 */
 export interface CodexQuota {
+  hourly_sampled_at_ms?: number | null;
+  weekly_sampled_at_ms?: number | null;
   /** 5小时配额百分比 (0-100) */
   hourly_percentage: number;
   /** 5小时配额重置时间 (Unix timestamp) */
@@ -926,7 +929,7 @@ function normalizeCodeReviewWindow(
     limitWindowSeconds !== undefined && limitWindowSeconds > 0
       ? Math.ceil(limitWindowSeconds / 60)
       : undefined;
-  const resetAt = toFiniteNumber(window.reset_at);
+  const resetAt = normalizeCodexUnixSeconds(window.reset_at);
   const resetAfterSeconds = toFiniteNumber(window.reset_after_seconds);
   const resetTime =
     resetAt ??

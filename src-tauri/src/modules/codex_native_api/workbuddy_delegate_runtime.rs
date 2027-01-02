@@ -50,7 +50,6 @@ mod cli_process;
 #[path = "workbuddy_cli_billing.rs"]
 pub(super) mod cli_billing;
 
-const LAUNCHER: &str = include_str!("workbuddy_delegate_launcher.cjs");
 const MAX_INDEX_ENTRIES: usize = 4096;
 const MAX_PENDING: usize = 8;
 const MAX_FRAME: usize = 1024 * 1024;
@@ -1277,8 +1276,10 @@ impl Drop for DeliveryGuard {
     }
 }
 
+#[cfg(test)]
 struct SecretBootstrap(Vec<u8>);
 
+#[cfg(test)]
 impl Drop for SecretBootstrap {
     fn drop(&mut self) {
         self.0.fill(0);
@@ -1523,6 +1524,7 @@ impl Actor {
             mut command,
             profile,
             credentials,
+            #[cfg(test)]
             cli_path,
             workspace,
             metadata_slot,
@@ -1532,6 +1534,7 @@ impl Actor {
         // and usage belong to the account that launched this process.
         let profile_dir = workspace.parent().ok_or_else(expired)?.join("profile");
         let parent = entry.upgrade();
+        #[cfg(test)]
         let full_access = parent.as_ref().and_then(|e| e.full_access_workspace.as_deref());
         // Never expose the real project as agy's own workspace. A native
         // read can otherwise succeed silently without a Codex tool call.
@@ -1539,6 +1542,7 @@ impl Actor {
         let checkpoint = entry.upgrade().and_then(|entry| entry.checkpoint.clone());
         let resume_target = entry.upgrade().and_then(|e| e.resume_target.clone());
         let lease = entry.upgrade().and_then(|e| e.session_files.as_ref().map(|f| crate::modules::acp_storage::protect(&f.dir)));
+        #[cfg(test)]
         let persist_session = lease.is_some();
         let antigravity_started = std::time::SystemTime::now();
         let independent = config.standalone_cli.is_some();
@@ -1562,18 +1566,21 @@ impl Actor {
         let fixture_child = registry.upgrade().is_some_and(|reg| reg.antigravity_fixture);
         let mut stdin = child.stdin.take().ok_or_else(expired)?;
         let stdout = child.stdout.take().ok_or_else(expired)?;
-        // WorkBuddy receives its token over stdin. Antigravity owns a short-lived OAuth profile.
+        // Only the offline protocol fixture expects a bootstrap line. Real CLIs own their logins.
         let antigravity = config.antigravity_source.is_some();
+        #[cfg(test)]
         let web = parent.as_ref().is_some_and(|entry| entry.catalog.web);
         // Catalog discovery has no conversation or client tools.
         let capabilities = parent.as_ref().filter(|_| !independent).map(|e| native_tools::capabilities(&e.catalog))
             .unwrap_or_else(|| json!({}));
+        #[cfg(test)]
         let bootstrap = if antigravity || independent { Vec::new() } else {
             let mut payload = serde_json::to_vec(&json!({"accessToken":config.access_token,"domestic":config.domestic,"cliPath":cli_path,"model":config.model,"effort":config.effort,"persistSession":persist_session,"webSearch":web,"clientCapabilities":capabilities,"fullAccess":full_access.is_some()})).map_err(|_| expired())?;
             payload.push(b'\n');
             payload
         };
         drop(parent);
+        #[cfg(test)]
         let mut bootstrap = SecretBootstrap(bootstrap);
         let (outgoing, mut receive) = mpsc::channel::<Value>(32);
         let actor = Arc::new(Self {
@@ -1621,24 +1628,25 @@ impl Actor {
         let mcp_writer = mcp.as_ref().map(|(bridge, _)| bridge.clone());
         let (pipe_end, mut pipe_closed) = mpsc::channel(1);
         let writer_end = pipe_end.clone();
+        #[cfg(test)]
         let writer_actor = Arc::downgrade(&actor);
         let writer = tokio::spawn(async move {
-            // Register writer, reader and monitor synchronously before the
-            // launch future's first await. A full or non-reading bootstrap pipe
-            // is owned by the same cancellation/group-cleanup path as ACP.
-            let written = tokio::time::timeout(START_TIMEOUT, stdin.write_all(&bootstrap.0)).await;
-            bootstrap.0.fill(0);
-            if !matches!(written, Ok(Ok(()))) {
-                if let Some(actor) = writer_actor.upgrade() {
-                    actor.fail(error(
-                        504,
-                        "workbuddy_start_timeout",
-                        "WorkBuddy private bootstrap write timed out or failed",
-                    ));
+            #[cfg(test)]
+            {
+                let written = tokio::time::timeout(START_TIMEOUT, stdin.write_all(&bootstrap.0)).await;
+                bootstrap.0.fill(0);
+                if !matches!(written, Ok(Ok(()))) {
+                    if let Some(actor) = writer_actor.upgrade() {
+                        actor.fail(error(
+                            504,
+                            "workbuddy_start_timeout",
+                            "WorkBuddy private bootstrap write timed out or failed",
+                        ));
+                    }
+                    return;
                 }
-                return;
+                drop(bootstrap);
             }
-            drop(bootstrap);
             while let Some(frame) = receive.recv().await {
                 #[cfg(test)]
                 if frame["method"] == "session/prompt" {
@@ -3491,6 +3499,7 @@ struct PreparedProcess {
     credentials: Option<LaunchCredentials>,
     command: Command,
     profile: Option<TempDir>,
+    #[cfg(test)]
     cli_path: PathBuf,
     workspace: PathBuf,
     metadata_slot: Option<tokio::sync::SemaphorePermit<'static>>,
@@ -3547,11 +3556,15 @@ async fn prepare_process(
                 .await.map_err(|_| expired())?
         }
         None => {
-            let files = files.cloned();
-            let account_id = config.account_id.clone();
-            tokio::task::spawn_blocking(move || {
-                prepare_workbuddy_process(&account_id, files, fixture)
-            }).await.map_err(|_| expired())?
+            #[cfg(test)]
+            if fixture {
+                let files = files.cloned();
+                let account_id = config.account_id.clone();
+                return tokio::task::spawn_blocking(move || prepare_workbuddy_fixture(&account_id, files))
+                    .await.map_err(|_| expired())?;
+            }
+            Err(error(401, "workbuddy_cli_login_required",
+                "Sign in to CodeBuddy CLI.").with_upstream_not_sent(true))
         }
     }
 }
@@ -3629,31 +3642,16 @@ fn prepare_antigravity_process(
             if let Some(value) = std::env::var_os(key) { command.env(key, value); }
         }
     }
-    Ok(PreparedProcess { command, profile, credentials, cli_path, workspace, metadata_slot: None,
+    Ok(PreparedProcess { command, profile, credentials, #[cfg(test)] cli_path, workspace, metadata_slot: None,
         mcp: Some((listener, token)) })
 }
 
-fn prepare_workbuddy_process(
+#[cfg(test)]
+fn prepare_workbuddy_fixture(
     account_id: &str,
     files: Option<SessionFiles>,
-    fixture: bool,
 ) -> Result<PreparedProcess, ServiceError> {
-    #[cfg(test)]
-    let (executable, cli_path) = if fixture {
-        let path = fixture_node()?;
-        (path.clone(), path)
-    } else {
-        discover_cli()?
-    };
-    #[cfg(not(test))]
-    let (executable, cli_path) = discover_cli()?;
-    if !executable.is_absolute()
-        || !executable.is_file()
-        || !cli_path.is_absolute()
-        || !cli_path.is_file()
-    {
-        return Err(expired());
-    }
+    let cli_path = fixture_node()?;
     let profile_error = |_| error(
         503, "workbuddy_profile_unavailable", "Unable to prepare a private WorkBuddy profile",
     );
@@ -3679,23 +3677,8 @@ fn prepare_workbuddy_process(
     for name in ["home", "profile", "workspace", "tmp"] {
         std::fs::create_dir_all(root.join(name)).map_err(profile_error)?;
     }
-    let launcher = root.join("launcher.cjs");
-    std::fs::write(&launcher, LAUNCHER).map_err(|_| expired())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o600))
-            .map_err(|_| expired())?;
-    }
-    let mut command = Command::new(executable);
-    #[cfg(test)]
-    if fixture {
-        command.arg(fixture_script(&root)?);
-    } else {
-        command.arg(&launcher);
-    }
-    #[cfg(not(test))]
-    command.arg(&launcher);
+    let mut command = Command::new(&cli_path);
+    command.arg(fixture_script(&root)?);
     command
         .env_clear()
         .env("ELECTRON_RUN_AS_NODE", "1")
@@ -3709,14 +3692,8 @@ fn prepare_workbuddy_process(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    #[cfg(test)]
-    if fixture {
-        command.env("COCKPIT_WORKBUDDY_FIXTURE", root.join("profile"));
-        command.env("COCKPIT_FIXTURE_ACCOUNT", account_id.strip_prefix("workbuddy-oauth:").unwrap_or(account_id));
-    }
-    if !fixture {
-        crate::modules::process::apply_platform_proxy_env_to_command(command.as_std_mut(), "workbuddy");
-    }
+    command.env("COCKPIT_WORKBUDDY_FIXTURE", root.join("profile"));
+    command.env("COCKPIT_FIXTURE_ACCOUNT", account_id.strip_prefix("workbuddy-oauth:").unwrap_or(account_id));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -3759,93 +3736,6 @@ fn normalize_path(path: PathBuf) -> PathBuf {
         }
     }
     path
-}
-
-pub(super) fn discover_cli() -> Result<(PathBuf, PathBuf), ServiceError> {
-    let configured = crate::modules::config::get_user_config().workbuddy_app_path;
-    let mut candidates = Vec::new();
-    if !configured.trim().is_empty() {
-        let configured = PathBuf::from(configured.trim());
-        if configured.extension().is_some_and(|ext| ext == "app") {
-            candidates.push(configured.join("Contents/MacOS/Electron"));
-            candidates.push(configured.join("Contents/MacOS/WorkBuddy"));
-        } else if configured.is_dir() {
-            candidates.push(configured.join("WorkBuddy.exe"));
-        } else {
-            candidates.push(configured);
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        candidates.push(PathBuf::from(
-            "/Applications/WorkBuddy.app/Contents/MacOS/Electron",
-        ));
-        if let Some(home) = dirs::home_dir() {
-            candidates.push(home.join("Applications/WorkBuddy.app/Contents/MacOS/Electron"));
-        }
-    }
-    #[cfg(windows)]
-    {
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            candidates.push(PathBuf::from(local).join("Programs/WorkBuddy/WorkBuddy.exe"));
-        }
-        if let Some(programs) = std::env::var_os("PROGRAMFILES") {
-            candidates.push(PathBuf::from(programs).join("WorkBuddy/WorkBuddy.exe"));
-        }
-    }
-    discover_cli_from(candidates)
-}
-
-fn discover_cli_from(candidates: Vec<PathBuf>) -> Result<(PathBuf, PathBuf), ServiceError> {
-    for executable in candidates {
-        #[cfg(windows)]
-        let executable = crate::modules::workbuddy_auth_crypto::official_node_executable(&executable);
-        if !executable.is_file() {
-            continue;
-        }
-        let Some(parent) = executable.parent() else {
-            continue;
-        };
-        for relative in [
-            "../Resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs",
-            "resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs",
-        ] {
-            let cli = parent.join(relative);
-            if cli.is_file() {
-                let executable = executable.canonicalize().map(normalize_path).map_err(|_| expired())?;
-                if !crate::commands::cli_launch_path::executable_file(&executable) {
-                    continue;
-                }
-                return Ok((
-                    executable,
-                    cli.canonicalize()
-                        .map(normalize_path)
-                        .map_err(|_| expired())?,
-                ));
-            }
-        }
-    }
-    Err(error(503, "workbuddy_cli_unavailable", "Install a compatible WorkBuddy desktop CLI or configure its application path; no fallback is available"))
-}
-
-#[test]
-fn acp_workbuddy_recheck_requires_the_bundled_cli_and_detects_a_repair() {
-    let temp = tempfile::tempdir().unwrap();
-    let runner = temp.path().join("WorkBuddy.exe");
-    let probe = || discover_cli_from(vec![runner.clone()]);
-    assert_eq!(probe().unwrap_err().code, "workbuddy_cli_unavailable");
-    std::fs::write(&runner, b"fixture").unwrap();
-    #[cfg(unix)] {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    assert_eq!(probe().unwrap_err().code, "workbuddy_cli_unavailable");
-    let cli = temp.path().join("resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs");
-    std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
-    std::fs::write(&cli, b"fixture").unwrap();
-    assert!(probe().is_ok());
-    std::fs::remove_file(cli).unwrap();
-    assert_eq!(probe().unwrap_err().code, "workbuddy_cli_unavailable");
 }
 
 #[cfg(unix)]

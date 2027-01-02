@@ -8,7 +8,7 @@ const models = [
   { id: 'one', name: 'One', reasoningEfforts: ['low', 'high'], defaultReasoningEffort: 'low' },
   { id: 'two', name: 'Two', reasoningEfforts: [], defaultReasoningEffort: null },
 ];
-function fixture(platform: string, fixed = false, cold = false, failSave = false) {
+function fixture(platform: string, fixed = false, cold = false, failSave = false, needsLogin = false) {
   const calls: any[] = [];
   const fresh = deferred<any[]>();
   const account = { id: platform + '-account', api_credential_kind: platform + '_acp', api_credential_ref: 'source' };
@@ -61,7 +61,7 @@ function fixture(platform: string, fixed = false, cold = false, failSave = false
     '../../utils/codexDeepSeekAccess': { resolveCodexProviderBindAccountId: () => 'bound' },
     '../../utils/codexLaunchPreviewInstancePreference': { persistCodexLaunchPreviewLastInstanceId: () => {} },
     '../../utils/privacy': { maskSensitiveValue: (value: string) => value, isPrivacyModeEnabledByDefault: () => false },
-    './CodexPlatformAccount': { usePlatformSummary: () => ({ name: platform }), usePlatformAccountData() {} },
+    './CodexPlatformAccount': { usePlatformSummary: () => ({ name: platform, needsLogin }), usePlatformAccountData() {} },
     './CodexVisibleModelPicker': { CodexVisibleModelPicker: ModelPicker },
   });
   h.render(() => h.exports.useCodexPlatformLaunch(account, '__default__', fixed, () => {}));
@@ -77,14 +77,20 @@ function fixture(platform: string, fixed = false, cold = false, failSave = false
 }
 
 test('a cached model still reports a missing runtime and unrelated errors keep their own message', async () => {
-  for (const [platform, code] of [['workbuddy','workbuddy_cli_unavailable'],['antigravity','antigravity_acp_cli_missing']]) {
-    const f = fixture(platform);
-    await f.preview();
-    f.fresh.reject(new Error(code));
-    assert.equal((await f.preview()).canLaunch,true);
-    assert.equal(f.help().platform,platform);
-    assert.equal(f.calls.length,0);
-  }
+  const ag = fixture('antigravity');
+  await ag.preview();
+  ag.fresh.reject(new Error('antigravity_acp_cli_missing'));
+  assert.equal((await ag.preview()).canLaunch, true);
+  assert.equal(ag.help().platform, 'antigravity');
+  assert.equal(ag.calls.length, 0);
+  const unbound = fixture('workbuddy', false, false, false, true);
+  await unbound.preview();
+  unbound.fresh.reject(new Error('workbuddy_cli_login_required'));
+  const stale = await unbound.preview();
+  assert.equal(stale.canLaunch, false);
+  await assert.rejects(stale.execute(false), /workbuddy_cli_login_required/);
+  assert.equal(unbound.help(), undefined);
+  assert.equal(unbound.calls.length, 0);
   const f = fixture('antigravity',false,true);
   await f.preview();
   f.fresh.reject('ANTIGRAVITY_ACP_SOURCE_UNAVAILABLE');

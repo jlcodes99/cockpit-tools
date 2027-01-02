@@ -6,7 +6,7 @@ import { proxySummary } from '../../utils/codexProxyPresentation';
 import { canUseCodexAccountProxy } from '../../utils/codexAccountProxy';
 import type { ProxyBindingValue } from '../../utils/codexProxyBatch';
 import { singleManualNode } from '../../utils/codexProxySelection';
-import { filterProxyAccounts, proxyAccountLabels, resolveExitMode, unifiedFollowingIds, type CodexProxyExitFilter } from '../../utils/codexProxyDraft';
+import { filterProxyAccounts, proxyLocationFilters, proxyAccountLabels, resolveExitMode, unifiedFollowingIds, type CodexProxyExitFilter } from '../../utils/codexProxyDraft';
 import { applyCodexProxyAccountSnapshot, type CodexProxyTargetAccount } from '../../services/codexProxyTargetService';
 import { CodexAccountPlanBadge } from './CodexAccountPlanBadge';
 import { SingleSelectDropdown } from '../SingleSelectDropdown';
@@ -28,6 +28,8 @@ export function CodexProxyAccountsSection() {
   const [selection, setSelection] = useState<string[]>([]);
   const [batchOpen, setBatchOpen] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
+  const [locatedId, setLocatedId] = useState<string | null>(null);
+  const locatedRow = useRef<HTMLTableRowElement>(null);
   const entryRow = useRef<HTMLTableRowElement>(null);
   const [dialog, setDialog] = useState<{ id: string; tab: 'edit' | 'details' } | null>(null);
 
@@ -47,6 +49,19 @@ export function CodexProxyAccountsSection() {
     if (!entryAccountId) return;
     entryRow.current?.scrollIntoView({ block: 'nearest' });
   }, [entryAccountId, eligible.length]);
+  useEffect(() => {
+    if (!locatedId) return;
+    locatedRow.current?.focus({ preventScroll: true });
+    locatedRow.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [locatedId]);
+  const locateFailure = (id: string) => {
+    const next = proxyLocationFilters(eligible, id, search, filter, savedValue);
+    if (!next) return false;
+    setSearch(next.search);
+    setFilter(next.filter);
+    setLocatedId(id);
+    return true;
+  };
   const toggle = (id: string) => setSelection((old) => old.includes(id) ? old.filter((entry) => entry !== id) : [...old, id]);
   const toggleAll = () => {
     const ids = visible.filter(ready).map((entry) => entry.id);
@@ -89,7 +104,9 @@ export function CodexProxyAccountsSection() {
           const shortName = source && binding?.itemId && singleManualNode(source)?.id === binding.itemId ? source.name : '';
           const mode = entry.egress_proxy_error ? 'stale' : resolveExitMode(binding, { catalog, loading: catalogLoading, failed: Boolean(catalogError) }, following.has(entry.id), entry.egress_proxy_disabled, entry.egress_proxy_client_defaults);
           const proxy = (entry as CodexProxyTargetAccount).proxyTargetError ? t('codex.proxy.runtimeReadFailed') : (entry as CodexProxyTargetAccount).proxyTargetLoading ? t('common.loading') : entry.egress_proxy_error ? t('codex.proxy.modeStale') : entry.egress_proxy_client_defaults ? t('codex.proxy.modeClient') : entry.egress_proxy_disabled ? t('codex.proxy.modeDisabled') : binding ? shortName || proxySummary(binding) : following.has(entry.id) ? unifiedLabel : t('codex.proxy.modeDefault');
-          return <tr key={entry.id} ref={entry.id === entryAccountId ? entryRow : undefined} className={selection.includes(entry.id) ? 'is-selected' : entry.id === selectedId ? 'is-current' : undefined}>
+          return <tr key={entry.id} ref={entry.id === locatedId ? locatedRow : entry.id === entryAccountId ? entryRow : undefined}
+            tabIndex={entry.id === locatedId ? -1 : undefined} onBlur={entry.id === locatedId ? () => setLocatedId(null) : undefined}
+            className={selection.includes(entry.id) ? 'is-selected' : entry.id === selectedId ? 'is-current' : undefined}>
             <td className="codex-proxy-accounts-check-cell"><button type="button" role="checkbox" aria-checked={selection.includes(entry.id)}
               className="btn btn-secondary compact codex-proxy-accounts-check" disabled={!ready(entry)} onClick={() => toggle(entry.id)} aria-label={full}>
               {selection.includes(entry.id) ? <CheckSquare size={17} /> : <Square size={17} />}</button></td>
@@ -116,7 +133,7 @@ export function CodexProxyAccountsSection() {
       onClose={() => setDialog(null)} onApplied={(account) => { setApplied((old) => ({ ...old, [account.id]: account.egress_proxy ?? null })); reloadUnified(); }} />}
     {batchOpen && <CodexProxyBatchBindDialog accounts={pickedAccounts} catalog={catalog} resolveDisplayName={(account) => proxyAccountLabels(account, resolveName).full} savedValue={savedValue} onCatalogChange={acceptCatalog}
       onClose={() => { setBatchOpen(false); reloadUnified(); }} onApplied={recordApplied} />}
-    {followOpen && <CodexProxyFollowDialog accounts={pickedAccounts.filter((entry) => savedValue(entry) || entry.egress_proxy_disabled || entry.egress_proxy_client_defaults)} onApplied={recordApplied}
+    {followOpen && <CodexProxyFollowDialog onLocate={locateFailure} accounts={pickedAccounts.filter((entry) => savedValue(entry) || entry.egress_proxy_disabled || entry.egress_proxy_client_defaults)} onApplied={recordApplied}
       onClose={() => { setFollowOpen(false); reloadUnified(); }} />}
   </section>;
 }

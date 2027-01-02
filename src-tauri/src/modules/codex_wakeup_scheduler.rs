@@ -114,10 +114,14 @@ fn quota_reset_timing(task: &codex_wakeup::CodexWakeupTask, now: i64) -> QuotaRe
         quota_reset_window == "either" || quota_reset_window == "secondary_window";
 
     let accounts = if task.use_api_service_pool {
-        account_ids.iter().filter_map(|id| codex_account::load_account(id))
-            .filter(codex_wakeup::is_pool_wakeup_account).collect::<Vec<_>>()
+        codex_account::load_accounts_for_routing(account_ids)
+            .filter(codex_wakeup::is_pool_wakeup_account)
+            .collect::<Vec<_>>()
     } else {
         codex_account::load_indexed_accounts_by_ids(account_ids)
+            .into_iter()
+            .filter(|account| !codex_account::is_account_background_auth_blocked(account))
+            .collect()
     };
     let after = task.last_run_at.unwrap_or(task.created_at);
     // Compare each scheduled event with the last exhausted window, even on a late tick.
@@ -409,6 +413,142 @@ async fn refresh_after_wakeup(
     refreshed
 }
 
+enum RunOutcome {
+    Completed(codex_wakeup::CodexWakeupBatchResult),
+    SkippedAuth,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum TaskAuthOutcome {
+    Proceed(Vec<String>),
+    SkippedAuth,
+    PoolEmpty,
+}
+
+fn resolve_task_accounts_for_run(
+    task: &codex_wakeup::CodexWakeupTask,
+    candidate_ids: Vec<String>,
+    blocked: &HashMap<String, i64>,
+    require_enabled: bool,
+) -> Result<TaskAuthOutcome, String> {
+    if task.use_api_service_pool {
+        return resolve_pool_for_run(None, blocked);
+    }
+    let mut ids = candidate_ids;
+    ids.retain(|id| !blocked.contains_key(id));
+    if !require_enabled {
+        return Ok(TaskAuthOutcome::Proceed(ids));
+    }
+    let had_candidates = !ids.is_empty();
+    let mut available = Vec::with_capacity(ids.len());
+    let mut skipped_auth = false;
+    for id in ids {
+        let Some(account) = codex_account::load_account_checked(&id)? else {
+            continue;
+        };
+        if codex_account::is_account_background_auth_blocked(&account) {
+            skipped_auth = true;
+        } else {
+            available.push(id);
+        }
+    }
+    if had_candidates && available.is_empty() {
+        if skipped_auth {
+            return Ok(TaskAuthOutcome::SkippedAuth);
+        }
+        return Err("CODEX_STALE_ACCOUNT".into());
+    }
+    Ok(TaskAuthOutcome::Proceed(available))
+}
+
+fn resolve_pool_for_run(
+    confirmed: Option<&HashSet<String>>,
+    blocked: &HashMap<String, i64>,
+) -> Result<TaskAuthOutcome, String> {
+    match codex_wakeup::resolve_pool_wakeup_accounts(confirmed)? {
+        codex_wakeup::PoolWakeupResolution::Ready(mut ids) => {
+            ids.retain(|id| !blocked.contains_key(id));
+            Ok(TaskAuthOutcome::Proceed(ids))
+        }
+        codex_wakeup::PoolWakeupResolution::AllAuthBlocked => Ok(TaskAuthOutcome::SkippedAuth),
+        codex_wakeup::PoolWakeupResolution::NoConfiguredAccounts => Ok(TaskAuthOutcome::PoolEmpty),
+    }
+}
+
+// Confirmation may sit open while credentials or the pool change. Never expand
+// the approved set and never label a removed member as a revoked credential.
+fn resolve_confirmed_accounts(
+    task: &codex_wakeup::CodexWakeupTask,
+    ids: Vec<String>,
+) -> Result<TaskAuthOutcome, String> {
+    if task.use_api_service_pool {
+        let approved = ids.into_iter().collect();
+        resolve_pool_for_run(Some(&approved), &HashMap::new())
+    } else {
+        resolve_task_accounts_for_run(task, ids, &HashMap::new(), true)
+    }
+}
+
+fn finalize_task_outcome(
+    completed: &codex_wakeup::CodexWakeupTask,
+    stagger_claim: Option<stagger::Claim>,
+    outcome: Result<RunOutcome, String>,
+) -> Result<Option<codex_wakeup::CodexWakeupBatchResult>, String> {
+    match outcome {
+        Ok(RunOutcome::SkippedAuth) => {
+            if let Some(claim) = stagger_claim {
+                if let Err(err) = stagger::skip_claim(&claim, "skipped_auth_required") {
+                    logger::log_warn(&format!(
+                        "[CodexWakeup] 更新错位唤醒跳过状态失败: task_id={}, error={}",
+                        completed.id, err
+                    ));
+                }
+            }
+            if let Err(err) = codex_wakeup::mark_task_run_skipped_auth(completed) {
+                logger::log_warn(&format!(
+                    "[CodexWakeup] 记录唤醒鉴权跳过状态失败: task_id={}, error={}",
+                    completed.id, err
+                ));
+            }
+            Ok(None)
+        }
+        Ok(RunOutcome::Completed(batch)) => {
+            if let Some(claim) = stagger_claim {
+                if let Err(err) = stagger::finish_claim(&claim, batch.success_count == 1) {
+                    logger::log_warn(&format!(
+                        "[CodexWakeup] 更新错位唤醒完成状态失败: task_id={}, error={}",
+                        completed.id, err
+                    ));
+                }
+            }
+            if let Err(err) = codex_wakeup::update_task_after_run(completed, &batch.records) {
+                logger::log_warn(&format!(
+                    "[CodexWakeup] 更新唤醒任务状态失败: task_id={}, error={}",
+                    completed.id, err
+                ));
+            }
+            Ok(Some(batch))
+        }
+        Err(error) => {
+            if let Some(claim) = stagger_claim {
+                if let Err(err) = stagger::finish_claim(&claim, false) {
+                    logger::log_warn(&format!(
+                        "[CodexWakeup] 更新错位唤醒失败状态失败: task_id={}, error={}",
+                        completed.id, err
+                    ));
+                }
+            }
+            if let Err(err) = codex_wakeup::mark_task_run_failed(completed, &error) {
+                logger::log_warn(&format!(
+                    "[CodexWakeup] 记录唤醒任务失败状态失败: task_id={}, error={}",
+                    completed.id, err
+                ));
+            }
+            Err(error)
+        }
+    }
+}
+
 enum ScheduledRun {
     Due(i64),
     Stagger,
@@ -506,28 +646,44 @@ async fn run_task(
         task_id: Some(task.id.clone()),
         task_name: Some(task.name.clone()),
     };
-    let result = async {
+    let result: Result<RunOutcome, String> = async {
         let mut batch_task = task.clone();
-        if let Some(claim) = &stagger_claim {
-            batch_task.account_ids = vec![claim.account_id.clone()];
-        }
-        if task.use_api_service_pool {
-            batch_task.account_ids = codex_wakeup::run_state_task(codex_wakeup::resolve_pool_wakeup_account_ids).await?;
-            if batch_task.account_ids.is_empty() {
-                return Err("CODEX_WAKEUP_POOL_EMPTY".to_string());
+        let initial_ids = if let Some(claim) = &stagger_claim {
+            vec![claim.account_id.clone()]
+        } else {
+            batch_task.account_ids.clone()
+        };
+        let resolve_task = task.clone();
+        let blocked_ids = blocked.clone();
+        match codex_wakeup::run_state_task(move || {
+            match resolve_task_accounts_for_run(
+                &resolve_task,
+                initial_ids,
+                &blocked_ids,
+                require_enabled,
+            )? {
+                TaskAuthOutcome::Proceed(ids) => Ok(Some(ids)),
+                TaskAuthOutcome::SkippedAuth => Ok(None),
+                TaskAuthOutcome::PoolEmpty => Err("CODEX_WAKEUP_POOL_EMPTY".to_string()),
             }
+        })
+        .await?
+        {
+            Some(ids) => batch_task.account_ids = ids,
+            None => return Ok(RunOutcome::SkippedAuth),
         }
-        batch_task.account_ids.retain(|id| !blocked.contains_key(id));
         Box::pin(crate::modules::codex_wakeup_confirmation::dispatch(
             app, &batch_task, require_enabled, cancel_flag, async {
                 let mut ids = batch_task.account_ids.clone();
-                if task.use_api_service_pool && require_enabled && task.execution_mode.as_deref() == Some("confirm") {
-                    let active = codex_wakeup::run_state_task(codex_wakeup::resolve_pool_wakeup_account_ids).await?;
-                    let active = active.into_iter().collect::<HashSet<_>>();
-                    ids.retain(|id| active.contains(id));
-                    if ids.is_empty() {
-                        return Err("CODEX_WAKEUP_POOL_EMPTY".to_string());
-                    }
+                if require_enabled && task.execution_mode.as_deref() == Some("confirm") {
+                    let approved = task.clone();
+                    ids = match codex_wakeup::run_state_task(move || {
+                        resolve_confirmed_accounts(&approved, ids)
+                    }).await? {
+                        TaskAuthOutcome::Proceed(active) => active,
+                        TaskAuthOutcome::SkippedAuth => return Ok(RunOutcome::SkippedAuth),
+                        TaskAuthOutcome::PoolEmpty => return Err("CODEX_WAKEUP_POOL_EMPTY".into()),
+                    };
                 }
                 let expected = task.clone();
                 codex_wakeup::run_state_task(move || {
@@ -541,29 +697,31 @@ async fn run_task(
                         model_reasoning_effort: task.model_reasoning_effort.clone(),
                     }, context, run_id, Some(&scope),
                 )).await
+                .map(RunOutcome::Completed)
             },
         )).await
     }.await;
 
     let completed = task.clone();
     let stagger_id = stagger_claim.as_ref().map(|claim| claim.account_id.clone());
-    let (result, update_result) = codex_wakeup::run_state_task(move || {
-        if let Some(claim) = stagger_claim {
-            let success = result.as_ref().is_ok_and(|batch| batch.success_count == 1);
-            stagger::finish_claim(&claim, success)?;
-        }
-        let update = match &result {
-            Ok(batch) => codex_wakeup::update_task_after_run(&completed, &batch.records),
-            Err(error) => codex_wakeup::mark_task_run_failed(&completed, error),
-        };
-        Ok((result, update))
+    let finalized = codex_wakeup::run_state_task(move || {
+        Ok(finalize_task_outcome(&completed, stagger_claim, result))
     }).await?;
     drop(_guard);
-    if let Err(error) = update_result {
-        logger::log_warn(&format!("[CodexWakeup] 更新任务执行结果失败: {}", error));
-    } else if let Some(app) = app {
+    if let Some(app) = app {
         let _ = app.emit("codex://wakeup-task-finished", ());
     }
+    let result = match finalized {
+        Ok(Some(batch)) => Ok(batch),
+        Ok(None) => {
+            return if !require_enabled {
+                Err("CODEX_WAKEUP_AUTH_REQUIRED".into())
+            } else {
+                Ok(None)
+            };
+        }
+        Err(error) => Err(error),
+    };
     // Manual runs already report failure in their execution results dialog.
     if let Some(app) = app.filter(|_| require_enabled) {
         crate::modules::wakeup_failure_alerts::report_codex(app, &task.name, &result);
@@ -672,15 +830,25 @@ pub async fn run_enabled_tasks_now(
                         return;
                     }
                 };
-                let should_run = current_state.enabled
-                    && current_state.tasks.iter().any(|task| {
+                let runnable_task = current_state
+                    .tasks
+                    .into_iter()
+                    .find(|task| {
                         task.id == task_id && task.enabled && task.schedule.kind == "startup"
                     });
+                let should_run = current_state.enabled && runnable_task.is_some();
                 if !should_run {
                     return;
                 }
 
-                if let Err(err) = run_task_now(app_handle.as_ref(), &task_id, "startup", None).await
+                if let Err(err) = Box::pin(run_task(
+                    app_handle.as_ref(),
+                    &task_id,
+                    "startup",
+                    None,
+                    None,
+                ))
+                .await
                 {
                     logger::log_warn(&format!(
                         "[CodexWakeup] 启动后执行任务失败: task_id={}, error={}",
@@ -697,11 +865,11 @@ pub async fn run_enabled_tasks_now(
         if !task.enabled || task.schedule.kind == "startup" {
             continue;
         }
-
-        match run_task_now(app, &task.id, normalized_trigger, None).await {
-            Ok(_) => {
+        match Box::pin(run_task(app, &task.id, normalized_trigger, None, None)).await {
+            Ok(Some(_)) => {
                 started_count += 1;
             }
+            Ok(None) => {}
             Err(err) => {
                 logger::log_warn(&format!(
                     "[CodexWakeup] 执行任务失败: task_id={}, error={}",
@@ -858,3 +1026,201 @@ mod stack_test;
 #[cfg(test)]
 #[path = "codex_wakeup_early_reset_tests.rs"]
 mod early_reset_tests;
+
+#[cfg(test)]
+mod auth_skip_tests {
+    use super::*;
+    use crate::models::codex::{
+        CodexAccount, CodexAccountIndex, CodexAccountSummary, CodexQuotaErrorInfo, CodexTokens,
+    };
+    use crate::modules::account_storage_tests::isolated_data;
+    use serde_json::json;
+
+    fn save_account_with_index(accounts: Vec<CodexAccount>) {
+        let mut index = CodexAccountIndex::default();
+        for account in accounts {
+            index.accounts.push(CodexAccountSummary {
+                id: account.id.clone(),
+                email: account.email.clone(),
+                plan_type: None,
+                subscription_active_until: None,
+                created_at: account.created_at,
+                last_used: account.last_used,
+            });
+            codex_account::save_account(&account).unwrap();
+        }
+        codex_account::save_account_index(&index).unwrap();
+    }
+
+    fn make_account(id: &str, requires_reauth: bool, deactivated: bool) -> CodexAccount {
+        let mut account = CodexAccount::new(
+            id.into(),
+            format!("{id}@example.invalid"),
+            CodexTokens {
+                id_token: "fixture-id".into(),
+                access_token: "fixture-access".into(),
+                refresh_token: Some("fixture-refresh".into()),
+            },
+        );
+        account.requires_reauth = requires_reauth;
+        if deactivated {
+            account.quota_error = Some(CodexQuotaErrorInfo {
+                code: Some("account_deactivated".into()),
+                message: "API 返回错误 403 Forbidden [error_code:account_deactivated]".into(),
+                timestamp: 1,
+            });
+        }
+        account
+    }
+
+    #[test]
+    fn pool_all_auth_blocked_skips_without_error_and_distinguishes_empty_pool() {
+        let Some(_) = isolated_data(concat!(
+            module_path!(),
+            "::pool_all_auth_blocked_skips_without_error_and_distinguishes_empty_pool"
+        )) else {
+            return;
+        };
+        let task: codex_wakeup::CodexWakeupTask = serde_json::from_value(json!({
+            "id": "pool-job", "name": "pool", "enabled": true,
+            "accountIds": [], "useApiServicePool": true,
+            "schedule": {"kind": "interval", "intervalHours": 4},
+            "createdAt": 1, "updatedAt": 1
+        }))
+        .unwrap();
+
+        // Truly empty pool stays PoolEmpty.
+        assert_eq!(
+            resolve_task_accounts_for_run(&task, vec![], &HashMap::new(), true).unwrap(),
+            TaskAuthOutcome::PoolEmpty
+        );
+
+        let mut fixed = task.clone();
+        fixed.use_api_service_pool = false;
+        assert_eq!(
+            resolve_task_accounts_for_run(&fixed, vec!["deleted".into()], &HashMap::new(), true),
+            Err("CODEX_STALE_ACCOUNT".into())
+        );
+
+        // Pool with only auth-blocked OAuth members skips cleanly without error.
+        let blocked_a = make_account("pool-a", true, false);
+        let blocked_b = make_account("pool-b", false, true);
+        save_account_with_index(vec![blocked_a, blocked_b, make_account("ready", false, false)]);
+        assert_eq!(
+            resolve_confirmed_accounts(&fixed, vec!["pool-a".into(), "deleted".into(), "ready".into()]).unwrap(),
+            TaskAuthOutcome::Proceed(vec!["ready".to_owned()])
+        );
+        assert_eq!(
+            resolve_confirmed_accounts(&fixed, vec!["pool-a".into()]).unwrap(),
+            TaskAuthOutcome::SkippedAuth
+        );
+        let pool_path = crate::modules::account::get_data_dir()
+            .unwrap()
+            .join("codex_local_access.json");
+        std::fs::write(
+            pool_path,
+            serde_json::to_vec(&json!({
+                "enabled": true,
+                "port": 1455,
+                "apiKey": "fixture-primary-key",
+                "accountIds": ["pool-a", "pool-b"],
+                "createdAt": 1,
+                "updatedAt": 2
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            resolve_task_accounts_for_run(&task, vec![], &HashMap::new(), true).unwrap(),
+            TaskAuthOutcome::SkippedAuth
+        );
+
+        // This member was removed after confirmation. The remaining (blocked)
+        // members were never approved and must not change the reported status.
+        assert_eq!(
+            resolve_confirmed_accounts(&task, vec!["ready".into()]).unwrap(),
+            TaskAuthOutcome::PoolEmpty
+        );
+        codex_wakeup::save_state(&codex_wakeup::CodexWakeupState {
+            enabled: true,
+            tasks: vec![task],
+            ..Default::default()
+        })
+        .unwrap();
+        let _lease = codex_wakeup::try_task_run_lease("pool-job")
+            .unwrap()
+            .unwrap();
+        let (claimed, _) = codex_wakeup::claim_task_run("pool-job", None, true)
+            .unwrap()
+            .unwrap();
+        let finalized = finalize_task_outcome(&claimed, None, Ok(RunOutcome::SkippedAuth));
+        assert!(matches!(finalized, Ok(None)));
+        let saved = codex_wakeup::get_task("pool-job").unwrap().unwrap();
+        assert_eq!(
+            saved.last_status.as_deref(),
+            Some("skipped_auth_required")
+        );
+        assert!(saved.last_message.is_none());
+        assert_eq!(saved.last_failure_count, Some(0));
+    }
+
+    #[test]
+    fn stagger_claim_turning_auth_blocked_finalizes_as_skipped_not_failed() {
+        let Some(_) = isolated_data(concat!(
+            module_path!(),
+            "::stagger_claim_turning_auth_blocked_finalizes_as_skipped_not_failed"
+        )) else {
+            return;
+        };
+        let a = make_account("a", false, false);
+        let b = make_account("b", false, false);
+        save_account_with_index(vec![a, b]);
+        let task: codex_wakeup::CodexWakeupTask = serde_json::from_value(json!({
+            "id": "stagger-job", "name": "stagger", "enabled": true,
+            "accountIds": ["a", "b"],
+            "schedule": {"kind": "quota_reset", "accountStaggerMinutes": 10},
+            "createdAt": 1, "updatedAt": 1
+        }))
+        .unwrap();
+        codex_wakeup::save_state(&codex_wakeup::CodexWakeupState {
+            enabled: true,
+            tasks: vec![task],
+            ..Default::default()
+        })
+        .unwrap();
+        let _lease = codex_wakeup::try_task_run_lease("stagger-job")
+            .unwrap()
+            .unwrap();
+        let (claimed, claim) = stagger::start_manual_round("stagger-job")
+            .unwrap()
+            .unwrap();
+
+        // Account becomes auth-blocked right after claim before dispatch.
+        let blocked_a = make_account("a", true, false);
+        codex_account::save_account(&blocked_a).unwrap();
+        assert_eq!(
+            resolve_task_accounts_for_run(
+                &claimed,
+                vec![claim.account_id.clone()],
+                &HashMap::new(),
+                true
+            )
+            .unwrap(),
+            TaskAuthOutcome::SkippedAuth
+        );
+
+        let finalized = finalize_task_outcome(&claimed, Some(claim), Ok(RunOutcome::SkippedAuth));
+        assert!(matches!(finalized, Ok(None)));
+        let saved = codex_wakeup::get_task("stagger-job").unwrap().unwrap();
+        assert_eq!(
+            saved.last_status.as_deref(),
+            Some("skipped_auth_required")
+        );
+        assert!(saved.last_message.is_none());
+        let progress = saved.stagger_progress.unwrap();
+        assert_eq!(progress.skipped_count, 1);
+        assert_eq!(progress.failure_count, 0);
+        assert_eq!(progress.next_account_id.as_deref(), Some("b"));
+    }
+}

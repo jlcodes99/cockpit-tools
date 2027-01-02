@@ -177,3 +177,73 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.ag-quota-totals {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-quota-totals > span {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ag-quota-totals > span > span,
+.ag-quota-usage-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ag-quota-totals .ag-quota-local-usage {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+}
+
+.ag-quota-local-usage .ag-quota-usage-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ag-quota-usage-trigger bdi {
+  flex: none;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.ag-quota-local-usage .ag-quota-usage-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--primary);
+}
+
+.ag-quota-local-usage .ag-quota-usage-trigger:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.ag-quota-usage-details > div {
+  align-items: baseline;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.ag-quota-usage-details > div dd {
+  margin-inline-start: auto;
+}

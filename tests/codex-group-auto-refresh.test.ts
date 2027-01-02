@@ -44,10 +44,17 @@ test('Codex automatic jobs respect disabled groups and dispatch each eligible me
   let platformMinutes = 30;
   let currentRefreshes = 0;
   let revision = 1;
+  const scheduled: Array<[string,unknown]> = [];
+  const simulated = new Set(['workbuddy','cursor']);
   mockIPC((command, args) => {
     if (command === 'get_general_config') return {
+      workbuddy_auto_refresh_minutes: 10, cursor_auto_refresh_minutes: 10,
       codex_auto_refresh_minutes: platformMinutes, codex_auto_refresh_plan_types: ['plus'], gemini_desktop_auto_refresh_minutes: -1,
     };
+    if (['refresh_all_workbuddy_tokens', 'refresh_all_cursor_tokens'].includes(command)) {
+      scheduled.push([command, args]);
+      return 0;
+    }
     if (command === 'load_account_group_snapshot') return { data: JSON.stringify(groups), revision };
     if (command === 'save_codex_account_groups') {
       groups = JSON.parse((args as { data: string }).data);
@@ -68,7 +75,7 @@ test('Codex automatic jobs respect disabled groups and dispatch each eligible me
   for (const provider of ['Codex', 'Claude', 'GitHubCopilot', 'Windsurf', 'Kiro', 'Cursor', 'Grok', 'Codebuddy',
     'CodebuddyCn', 'Workbuddy', 'WorkbuddyAi', 'MinimaxCode', 'Qoder', 'QoderCn', 'Zcode', 'T3code', 'Trae', 'Zed']) {
     const name = `use${provider}AccountStore`;
-    const store = provider === 'Codex' ? codex : createStore(() => ({ accounts: [] }));
+    const store = provider === 'Codex' ? codex : createStore(() => ({ accounts: [], fetchAccounts: async () => {}, fetchCurrentAccountId: async () => 'a' }));
     const useStore = Object.assign((select: (value: unknown) => unknown) => select(store.getState()), store);
     stores[`../stores/${name}`] = { [name]: useStore };
   }
@@ -87,7 +94,7 @@ test('Codex automatic jobs respect disabled groups and dispatch each eligible me
       },
     },
     '../utils/durableUiSettings': { hydrateDurableUiSettings: async () => {} },
-    '../utils/currentAccountRefresh': { loadCurrentAccountRefreshMinutesMap: () => ({ codex: 1 }) },
+    '../utils/currentAccountRefresh': { loadCurrentAccountRefreshMinutesMap: () => ({ codex: 1, cursor: 1, workbuddy: 1 }) },
     '../services/traeService': { getTraeCurrentAccounts: async () => ({}) },
     '../services/antigravityWakeupStateService': {
       loadAntigravityWakeupState: async () => ({}), hasActiveWakeupQuotaReset: () => false,
@@ -126,6 +133,15 @@ test('Codex automatic jobs respect disabled groups and dispatch each eligible me
     }]));
   };
   await reload(30);
+  for (const key of simulated) {
+    await tasks.find(task => task.key === 'current:' + key)!.run();
+    await tasks.find(task => task.key === 'full:' + key)!.run();
+    const command = 'refresh_all_' + key + '_tokens';
+    assert.deepEqual(structuredClone(scheduled.splice(0)), [
+      [command, { automatic: true, accountId: 'a' }],
+      [command, { automatic: true, accountId: null }],
+    ]);
+  }
   // The first tick discovers the current account. Its old fallback timer must not refresh it.
   const startup = tasks.find(task => task.key === 'current:codex');
   assert.ok(startup);

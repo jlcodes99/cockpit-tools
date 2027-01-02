@@ -229,7 +229,7 @@ pub(super) fn rejection(event: &Value) -> Option<(u16, Value)> {
     } else if [&*code, &*kind].iter().any(|v| {
         matches!(
             *v,
-            "usage_limit_reached" | "insufficient_quota" | "quota_exceeded"
+            "usage_limit_reached" | "usage_limit_exceeded" | "insufficient_quota" | "quota_exceeded"
         )
     }) {
         429

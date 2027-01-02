@@ -14,7 +14,7 @@ pub mod monitor;
 #[path = "codex_pelican_provider.rs"]
 mod provider;
 pub use provider::{
-    list_targets as provider_targets, ProviderSource, ProviderTarget, ProviderTargetInfo,
+    list_targets as provider_targets, ProviderSource, ProviderTarget,
 };
 
 #[path = "codex_pelican_fingerprint_types.rs"]

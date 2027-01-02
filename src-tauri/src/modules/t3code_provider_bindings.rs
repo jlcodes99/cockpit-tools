@@ -2118,6 +2118,9 @@ async fn prepare_provider_binding_entry(
         })
         .await
         .map_err(|error| error.to_string())??;
+        if driver == extensions::PLATFORM_WORKBUDDY {
+            workbuddy_sync::update_cli_label(entry, None);
+        }
         extensions::merge_managed_environment(entry, &outcome.environment, true);
         remove_provider_status_cache(state_dir, instance_id);
         let mut binding = outcome.binding;

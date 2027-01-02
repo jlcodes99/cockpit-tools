@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Instant;
 
 use crate::models::kiro::{KiroAccount, KiroAccountIndex, KiroOAuthCompletePayload};
 use crate::modules::{account, kiro_oauth, logger};

@@ -1610,6 +1610,46 @@
   min-width: 0;
 }
 
+.codex-service-compaction {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-block: 10px 12px;
+}
+
+.codex-service-compaction-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.codex-service-compaction-field > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.codex-service-compaction-field .codex-compaction-select {
+  flex: 1 1 180px;
+  min-width: 0;
+  --compact-select-height: 32px;
+}
+
+.codex-service-compaction p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .codex-api-service-policy-grid.model-rules {
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;

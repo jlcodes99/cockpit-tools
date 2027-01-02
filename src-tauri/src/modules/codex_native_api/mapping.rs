@@ -18,6 +18,10 @@ pub(super) use official_fallback::retry as retry_official_local;
 #[path = "mapping_continuation.rs"]
 mod continuation;
 pub(super) use continuation::recover as recover_previous;
+#[path = "mapping_replay.rs"]
+mod replay;
+use replay::{local_quota_references_are_clean, prepare_rebuilt};
+pub(super) use replay::{local_quota_prepared_replay_is_safe, local_quota_replay_is_portable, websocket_checkpoint_plan};
 
 #[derive(Clone)]
 pub(super) struct Prepared {
@@ -246,16 +250,29 @@ async fn prepare_excluding_inner(
 ) -> Result<Prepared, ServiceError> {
     body = super::request_compat::ingress(body)?;
     apply_request_image_policy(incoming, &mut body);
-    let model = body
+    let mut model = body
         .get("model")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|model| !model.is_empty())
         .ok_or_else(|| ServiceError::new(400, "model_required", "A model is required"))?
         .to_string();
+    let execution = super::execution::current_or_new(state).await?;
+    // Select the public model before account selection, so normal key scope,
+    // catalog checks, retry and replay policies also apply to summaries.
+    let remote_compaction = super::capabilities::is_remote_compaction(&body, compact);
+    if let Some(target) = execution.policy.compaction_model.as_deref().map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        if remote_compaction || super::identity::is_summary_request(incoming, &body)? {
+            model = super::execution::within(
+                state, state.host.scope_compaction_model(caller, &model, target),
+            ).await?;
+            body["model"] = Value::String(model.clone());
+        }
+    }
     let (prepared_body, boundary_tools_prepared) = super::multi_agent_transport::ingress(state, caller, incoming, body, &model).await?;
     body = prepared_body;
-    let execution = super::execution::current_or_new(state).await?;
     let requested_rebuild = execution.policy.account_switch_rebuild;
     let mut context =
         inspect_mode(state, caller, incoming, &body, requested_rebuild || compact).await?;
@@ -354,7 +371,7 @@ async fn prepare_excluding_inner(
         image_input: image_input(&body),
         excluded_account_ids,
         requires_permit: true,
-        required_capabilities: super::capabilities::collect(&body, compact),
+        required_capabilities: super::capabilities::collect(&body, remote_compaction),
         capability_fallback_from,
         auxiliary: websocket.then(|| "responses.websocket".to_owned()),
     };
@@ -447,6 +464,9 @@ async fn prepare_excluding_inner(
                     excluded.push(account.clone());
                 }
             }
+            let rejected_account = error.local_rejected_account_id.as_deref().unwrap_or_default();
+            let transport = if websocket { "websocket" } else { "http" };
+            let excluded_count = excluded.len();
             let replacement = prepare_rebuilt(
                 state,
                 caller,
@@ -460,12 +480,49 @@ async fn prepare_excluding_inner(
             )
             .await;
             return match replacement {
+                Ok(next) => {
+                    tracing::info!(
+                        target: "codex_api",
+                        transport,
+                        reason = error.code,
+                        from_account_tag = %routing_log_tag(rejected_account),
+                        had_preference = request.preferred_account_id.is_some(),
+                        to_account_tag = %routing_log_tag(&next.route.account_id),
+                        excluded_count,
+                        "[NativeAPI][mapping] quota_reserved_rebuilt=succeeded"
+                    );
+                    Ok(next)
+                }
                 Err(replacement_error)
                     if matches!(replacement_error.code, "no_available_account" | "quota_reserved") =>
                 {
+                    tracing::info!(
+                        target: "codex_api",
+                        transport,
+                        reason = error.code,
+                        from_account_tag = %routing_log_tag(rejected_account),
+                        had_preference = request.preferred_account_id.is_some(),
+                        replacement_code = replacement_error.code,
+                        replacement_status = replacement_error.status,
+                        excluded_count,
+                        "[NativeAPI][mapping] quota_reserved_rebuilt=fallback_original"
+                    );
                     Err(error)
                 }
-                result => result,
+                Err(replacement_error) => {
+                    tracing::warn!(
+                        target: "codex_api",
+                        transport,
+                        reason = error.code,
+                        from_account_tag = %routing_log_tag(rejected_account),
+                        had_preference = request.preferred_account_id.is_some(),
+                        replacement_code = replacement_error.code,
+                        replacement_status = replacement_error.status,
+                        excluded_count,
+                        "[NativeAPI][mapping] quota_reserved_rebuilt=failed"
+                    );
+                    Err(replacement_error)
+                }
             };
         }
         Err(error)
@@ -1008,6 +1065,10 @@ async fn route(
     result
 }
 
+fn routing_log_tag(account: &str) -> String {
+    super::compat_http::cache_digest(["routing-log", account])[..12].to_owned()
+}
+
 /// Exclude only a locally rejected, unsent candidate. Scope and authorization
 /// are re-evaluated by the host for every selection, and each identity is tried
 /// at most once within the same opening deadline.
@@ -1021,7 +1082,19 @@ async fn route_skipping_local_rejections(
     let mut first_local_error: Option<ServiceError> = None;
     loop {
         match route(state, caller, request.clone()).await {
-            Ok(selected) => return Ok(selected),
+            Ok(selected) => {
+                if let Some(first_error) = &first_local_error {
+                    tracing::info!(
+                        target: "codex_api",
+                        reason = first_error.code,
+                        from_account_tag = %routing_log_tag(first_error.local_rejected_account_id.as_deref().unwrap_or_default()),
+                        to_account_tag = %routing_log_tag(&selected.account_id),
+                        excluded_count = request.excluded_account_ids.len(),
+                        "[NativeAPI][mapping] local_rejection_reselect=succeeded"
+                    );
+                }
+                return Ok(selected);
+            }
             Err(error)
                 if allow_reselect
                     && error.upstream_not_sent
@@ -1036,9 +1109,16 @@ async fn route_skipping_local_rejections(
                 if account_id.is_empty() || request.excluded_account_ids.contains(account_id) {
                     return Err(first_local_error.unwrap_or(error));
                 }
-                if error.code == "official_fallback_authorization_changed" {
-                    tracing::debug!(account_id = %account_id, "Reselecting after local authorization rejection");
-                }
+                let excluded_count = request.excluded_account_ids.len() + 1;
+                tracing::info!(
+                    target: "codex_api",
+                    reason = error.code,
+                    status = error.status,
+                    from_account_tag = %routing_log_tag(account_id),
+                    initial_selection,
+                    excluded_count,
+                    "[NativeAPI][mapping] local_rejection_reselect=skipped"
+                );
                 request.excluded_account_ids.push(account_id.clone());
                 if first_local_error.is_none() {
                     first_local_error = Some(error);
@@ -1050,275 +1130,6 @@ async fn route_skipping_local_rejections(
             Err(error) => return Err(error),
         }
     }
-}
-
-/// Check only the inputs to a new local-quota fallback. A validated rebuild
-/// may preserve portable encrypted history, but no owner-scoped routing token.
-fn local_quota_references_are_clean(
-    headers: &HeaderMap,
-    body: &Value,
-    allow_portable_opaque: bool,
-) -> bool {
-    #[derive(Clone, Copy)]
-    enum Scope {
-        Body,
-        Input,
-        InputItem,
-        Tools,
-        Tool,
-        Other,
-    }
-
-    fn account_bound(value: &Value, allow_portable_opaque: bool, scope: Scope) -> bool {
-        match value {
-            Value::Object(fields) => {
-                if !allow_portable_opaque
-                    && super::agent_communication::encrypted_message(value).is_some()
-                {
-                    return true;
-                }
-                let kind = fields.get("type").and_then(Value::as_str);
-                let function_definition = matches!(scope, Scope::Tool)
-                    && fields.get("name").is_some_and(Value::is_string)
-                    && (matches!(kind, Some("function" | "custom"))
-                        || (kind.is_none()
-                            && (fields.contains_key("parameters")
-                                || fields.contains_key("input_schema"))));
-                fields.iter().any(|(key, value)| {
-                    // These fields describe future arguments in a tool
-                    // definition. Continue scanning actual call arguments.
-                    if function_definition
-                        && matches!(key.as_str(), "parameters" | "input_schema" | "schema")
-                    {
-                        return false;
-                    }
-                    let child_scope = match scope {
-                        Scope::Body if key == "tools" => Scope::Tools,
-                        Scope::Body if key == "input" => Scope::Input,
-                        Scope::InputItem
-                            if key == "tools"
-                                && matches!(
-                                    kind,
-                                    Some("additional_tools" | "tool_search_output")
-                                ) =>
-                        {
-                            Scope::Tools
-                        }
-                        Scope::Tool if key == "tools" && kind == Some("namespace") => Scope::Tools,
-                        Scope::Tool if key == "function" && kind == Some("function") => Scope::Tool,
-                        _ => Scope::Other,
-                    };
-                    ((!value.is_null())
-                        && (key.eq_ignore_ascii_case("x-codex-turn-state")
-                            || key.eq_ignore_ascii_case("previous_response_id")
-                            || key.eq_ignore_ascii_case("parent_response_id")
-                            || key.eq_ignore_ascii_case("conversation_id")
-                            || (!allow_portable_opaque
-                                && (key == "encrypted_content"
-                                    || key == "signature"
-                                    || (key == "encrypted_function_args"
-                                        && value
-                                            .as_array()
-                                            .is_none_or(|items| !items.is_empty()))))))
-                        || account_bound(value, allow_portable_opaque, child_scope)
-                })
-            }
-            Value::Array(items) => {
-                let child_scope = match scope {
-                    Scope::Input => Scope::InputItem,
-                    Scope::Tools => Scope::Tool,
-                    _ => Scope::Other,
-                };
-                items
-                    .iter()
-                    .any(|item| account_bound(item, allow_portable_opaque, child_scope))
-            }
-            _ => false,
-        }
-    }
-    // Identity inspection accepts this JSON in either location. Looking only
-    // at the outer string would miss an upstream-owned routing token inside it.
-    fn metadata_is_safe(raw: &str, allow_portable_opaque: bool) -> bool {
-        serde_json::from_str::<Value>(raw)
-            .ok()
-            .is_some_and(|value| {
-                value.is_object() && !account_bound(&value, allow_portable_opaque, Scope::Other)
-            })
-    }
-    let header_metadata_portable = headers
-        .get_all("x-codex-turn-metadata")
-        .iter()
-        .all(|value| {
-            value
-                .to_str()
-                .ok()
-                .is_some_and(|raw| metadata_is_safe(raw, allow_portable_opaque))
-        });
-    let body_metadata_portable = body
-        .pointer("/client_metadata/x-codex-turn-metadata")
-        .is_none_or(|value| {
-            value
-                .as_str()
-                .is_some_and(|raw| metadata_is_safe(raw, allow_portable_opaque))
-        });
-    body.get("conversation").is_none_or(Value::is_null)
-        && body.get("conversation_id").is_none_or(Value::is_null)
-        && !headers.contains_key("x-codex-turn-state")
-        && !headers.contains_key("conversation_id")
-        && header_metadata_portable
-        && body_metadata_portable
-        && !account_bound(body, allow_portable_opaque, Scope::Body)
-}
-
-/// A local pre-dispatch rejection permits ordinary reselection only for input
-/// that carries no upstream-owned references. A validated rebuild plan is the
-/// separate path for continuations and encrypted history.
-pub(super) fn local_quota_replay_is_portable(headers: &HeaderMap, body: &Value) -> bool {
-    let portable_input = match body.get("input") {
-        Some(Value::String(_)) => true,
-        Some(Value::Array(items)) => {
-            // Incomplete tool calls may depend on prior upstream state even
-            // when they carry no explicit opaque reference.
-            super::identity::rebuild::replay_items(items)
-                && super::identity::rebuild::paired_tools(items)
-        }
-        _ => false,
-    };
-    portable_input
-        && super::identity::rebuild::replay_tools(body.get("tools"))
-        && local_quota_references_are_clean(headers, body, false)
-}
-
-/// Match the branch `retry_other_account_inner` will actually execute. A
-/// rebuild plan is not used for raw Chat or dedicated Images requests.
-pub(super) fn local_quota_prepared_replay_is_safe(prepared: &Prepared) -> bool {
-    if prepared.execution.selected_account().is_some() || prepared.request.capability_fallback_from.is_some() {
-        return false;
-    }
-    if let Some(plan) = prepared
-        .rebuild_plan
-        .as_ref()
-        .filter(|_| prepared.raw_chat.is_none() && prepared.image_route_request.is_none())
-    {
-        return (prepared.route.wire_api == super::contract::WireApi::Responses
-            || !super::capabilities::encrypted(&plan.body))
-            && local_quota_references_are_clean(&plan.headers, &plan.body, true);
-    }
-    prepared.request.preferred_account_id.is_none()
-        && local_quota_replay_is_portable(&prepared.source_headers, &prepared.source_body)
-}
-
-/// Validate a complete connection-local transcript using the same identity and
-/// portability checks as other cross-account rebuilds.
-pub(super) async fn websocket_checkpoint_plan(
-    state: &AppState,
-    prepared: &Prepared,
-    body: Value,
-) -> Result<Option<super::identity::rebuild::Plan>, ServiceError> {
-    let identity = state.identity.clone();
-    let caller = prepared.caller.id.clone();
-    let headers = prepared.source_headers.clone();
-    let limit = state.options.max_body_bytes;
-    let execution = prepared.execution.renew_open();
-    execution
-        .run(super::blocking::run_prepared(state, move || {
-            if limit != usize::MAX && json_byte_len(&body) > limit {
-                return Ok(None);
-            }
-            let mut context = identity.inspect_for_forwarding(&caller, &headers, &body, true)?;
-            let plan = identity.configure_rebuild(&mut context, &headers, &body, true)?;
-            Ok(plan.filter(|plan| {
-                local_quota_references_are_clean(&plan.headers, &plan.body, true)
-                    && (limit == usize::MAX || json_byte_len(&plan.body) <= limit)
-            }))
-        }))
-        .await
-}
-
-// A rebuild can run inside a cooldown retry. Allocate its transport and
-// history future here so nested preparation does not put a copy of each
-// branch on the HTTP worker stack.
-fn prepare_rebuilt<'a>(
-    state: &'a AppState,
-    caller: &'a Caller,
-    original_headers: &'a HeaderMap,
-    original_body: &'a Value,
-    mut plan: super::identity::rebuild::Plan,
-    excluded: Vec<String>,
-    capability_fallback_from: Option<String>,
-    websocket: bool,
-    compact: bool,
-) -> futures_util::future::BoxFuture<'a, Result<Prepared, ServiceError>> {
-    Box::pin(async move {
-        let model = plan.body["model"].as_str().unwrap_or_default().to_owned();
-        let (body, boundary_tools_prepared) = super::multi_agent_transport::ingress(
-            state, caller, &plan.headers, plan.body, &model,
-        ).await?;
-        plan.body = body;
-        let mut context = inspect_mode(state, caller, &plan.headers, &plan.body, true).await?;
-        let identity = state.identity.clone();
-        let headers = plan.headers.clone();
-        let body = plan.body.clone();
-        context = super::blocking::run_prepared(state, move || {
-            identity.configure_rebuild(&mut context, &headers, &body, true)?;
-            Ok::<_, ServiceError>(context)
-        })
-        .await?;
-        context.start_rebuild_generation(&plan);
-        let execution = super::execution::current_or_new(state).await?;
-        let mut request = RouteRequest {
-            model: plan.body["model"].as_str().unwrap_or_default().to_owned(),
-            session_id: context.session_id.clone(),
-            thread_id: context.thread_id.clone(),
-            parent_thread_id: context.parent_thread_id.clone(),
-            preferred_account_id: execution.selected_account().map(str::to_owned),
-            soft_preferred_account_id: None,
-            target_account_id: target_account(original_headers),
-            force_refresh: false,
-            image_generation_requested: image_generation_requested(&plan.body),
-            image_input: image_input(&plan.body),
-            excluded_account_ids: excluded,
-            requires_permit: true,
-            required_capabilities: super::capabilities::collect(&plan.body, compact),
-            capability_fallback_from,
-            auxiliary: websocket.then(|| "responses.websocket".to_owned()),
-        };
-        let allow_local_reselect = request.preferred_account_id.is_none()
-            && request.target_account_id.is_none()
-            && request.capability_fallback_from.is_none()
-            && local_quota_references_are_clean(&plan.headers, &plan.body, true);
-        let selected = route_skipping_local_rejections(state, caller, &mut request, allow_local_reselect, false).await?;
-        if selected.wire_api != super::contract::WireApi::Responses
-            && (compact || super::capabilities::encrypted(&plan.body))
-        {
-            return Err(ServiceError::new(
-                503,
-                "rebuild_protocol_unavailable",
-                "Context rebuilding requires a Responses account",
-            ));
-        }
-        let mut next = finalize(
-            state,
-            caller,
-            &plan.headers,
-            plan.body.clone(),
-            context,
-            selected,
-            request,
-            None,
-            compact,
-            false,
-            boundary_tools_prepared,
-        )
-        .await?;
-        if !compact {
-            next.source_headers = original_headers.clone();
-            next.source_body = original_body.clone();
-            next.rebuild_plan = Some(plan);
-        }
-        next.rebuild_applied = true;
-        Ok(next)
-    })
 }
 
 fn target_account(headers: &HeaderMap) -> Option<String> {
@@ -1804,6 +1615,62 @@ async fn retry_other_account_inner(
     state: &AppState,
     prepared: &mut Prepared,
 ) -> Result<(), ServiceError> {
+    let excluded = alternate_exclusions(prepared);
+    *prepared = prepare_alternate(state, prepared, excluded).await?;
+    Ok(())
+}
+
+fn alternate_exclusions(prepared: &Prepared) -> Vec<String> {
+    let mut excluded = prepared.request.excluded_account_ids.clone();
+    if !excluded.contains(&prepared.route.account_id) {
+        excluded.push(prepared.route.account_id.clone());
+    }
+    excluded
+}
+
+/// A failed WebSocket upgrade provides no evidence against the account. Look
+/// for a different transport without dispatching to (or cooling) skipped peers.
+/// If none is found the original remains available for a normal reconnect.
+pub(super) async fn retry_different_transport(
+    state: &AppState,
+    prepared: &mut Prepared,
+    eligible: impl Fn(&Route) -> bool + Send,
+) -> Result<bool, ServiceError> {
+    let execution = prepared.execution.renew_open();
+    let mut excluded = alternate_exclusions(prepared);
+    let next = execution.clone().run(super::execution::prepare(state, async {
+        loop {
+            let next = match prepare_alternate(state, prepared, excluded.clone()).await {
+                Ok(candidate) => candidate,
+                Err(e) if matches!(e.code, "no_available_account" | "account_cooling"
+                    | "quota_reserved" | "usage_limit_reached" | "account_busy") => return Ok(None),
+                Err(e) => return Err(e),
+            };
+            if excluded.contains(&next.route.account_id) {
+                return Ok(None);
+            }
+            if next.route.wire_api == super::contract::WireApi::Responses && eligible(&next.route) {
+                return Ok(Some(next));
+            }
+            excluded.push(next.route.account_id.clone());
+            tokio::task::yield_now().await;
+        }
+    })).await?;
+    if let Some(mut next) = next {
+        // Skipped peers are valid alternatives for subsequent auth/quota errors.
+        next.request.excluded_account_ids = alternate_exclusions(prepared);
+        next.execution = execution;
+        *prepared = next;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+async fn prepare_alternate(
+    state: &AppState,
+    prepared: &mut Prepared,
+    excluded: Vec<String>,
+) -> Result<Prepared, ServiceError> {
     if prepared.execution.selected_account().is_some() {
         return Err(choice_unavailable());
     }
@@ -1812,10 +1679,6 @@ async fn retry_other_account_inner(
         .clone()
         .filter(|_| prepared.raw_chat.is_none() && prepared.image_route_request.is_none())
     {
-        let mut excluded = prepared.request.excluded_account_ids.clone();
-        if !excluded.contains(&prepared.route.account_id) {
-            excluded.push(prepared.route.account_id.clone());
-        }
         prepared.route.permit = None;
         let mut next = prepare_rebuilt(
             state,
@@ -1830,8 +1693,7 @@ async fn retry_other_account_inner(
         )
         .await?;
         inherit_capability_trace(prepared, &mut next);
-        *prepared = next;
-        return Ok(());
+        return Ok(next);
     }
     if prepared.request.preferred_account_id.is_some() {
         return Err(ServiceError::new(
@@ -1841,10 +1703,6 @@ async fn retry_other_account_inner(
         ));
     }
     prepared.route.permit = None;
-    let mut excluded = prepared.request.excluded_account_ids.clone();
-    if !excluded.contains(&prepared.route.account_id) {
-        excluded.push(prepared.route.account_id.clone());
-    }
     let mut next = if let Some(mut image_request) = prepared.image_route_request.clone() {
         image_request.preferred_account_id = None;
         image_request.excluded_account_ids = excluded;
@@ -1892,8 +1750,7 @@ async fn retry_other_account_inner(
     };
     inherit_capability_trace(prepared, &mut next);
     next.raw_chat = prepared.raw_chat.clone();
-    *prepared = next;
-    Ok(())
+    Ok(next)
 }
 
 pub(super) async fn retry_cooldown_round(
@@ -2084,5 +1941,519 @@ mod managed_speed_tests {
         let member = RouteServiceTier::MemberOverride(crate::models::codex::CodexAppSpeed::Standard);
         apply_route_service_tier(&mut external, &managed, Some(&member));
         assert_eq!(external["service_tier"], "default");
+    }
+}
+
+#[cfg(test)]
+mod quota_reserved_logging_tests {
+    use super::*;
+    use crate::modules::codex_native_api::contract::{
+        ExecutionPolicy, Host, RequestReport, WireApi,
+    };
+    use futures_util::future::BoxFuture;
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+    use tracing::instrument::WithSubscriber;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    #[derive(Clone, Default)]
+    struct LogSink(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogSink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn codex_api_info_subscriber() -> (impl tracing::Subscriber + Send + Sync, LogSink) {
+        let sink = LogSink::default();
+        let writer = sink.clone();
+        let fmt_layer = tracing_subscriber::fmt::layer()
+            .without_time()
+            .with_ansi(false)
+            .with_target(true)
+            .with_level(true)
+            .with_writer(move || writer.clone());
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::filter::LevelFilter::INFO)
+            .with(tracing_subscriber::Layer::with_filter(
+                fmt_layer,
+                tracing_subscriber::filter::filter_fn(|meta| meta.target() == "codex_api"),
+            ));
+        (subscriber, sink)
+    }
+
+    fn capture_text(sink: &LogSink) -> String {
+        String::from_utf8(sink.0.lock().unwrap().clone()).unwrap()
+    }
+
+    fn make_route(account: &str, model: String) -> Route {
+        Route {
+            session_affinity: None,
+            continuity_account_id: None,
+            installation_profile: None,
+            official_authorization_revision: None,
+            official_registration_id: None,
+            client_tool_search: None,
+            official_fallback_registration_id: None,
+            official_fallback_authorization_revision: None,
+            authorization_scope_fingerprint: None,
+            official_fallback_failure: None,
+            transport_identity: None,
+            account_id: account.into(),
+            owner_id: format!("owner-{account}"),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model,
+            headers: HeaderMap::new(),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            proxy_url: None,
+            proxy_route: None,
+            chatgpt: true,
+            chatgpt_plan: false,
+            wire_api: WireApi::Responses,
+            compact_endpoint: None,
+            websocket_endpoint: None,
+            default_service_tier: None,
+            permit: None,
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum FirstOutcome {
+        AllowA,
+        QuotaReservedA,
+        AuthChangedA,
+        UnauthorizedA,
+        Upstream500A,
+    }
+
+    #[derive(Clone, Copy)]
+    enum FallbackOutcome {
+        AllowB,
+        NoAvailable,
+        ServiceUnavailable,
+    }
+
+    struct FixtureHost {
+        first: Mutex<FirstOutcome>,
+        fallback: Mutex<FallbackOutcome>,
+        calls: Mutex<Vec<RouteRequest>>,
+    }
+
+    impl Default for FixtureHost {
+        fn default() -> Self {
+            Self {
+                first: Mutex::new(FirstOutcome::AllowA),
+                fallback: Mutex::new(FallbackOutcome::AllowB),
+                calls: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Host for FixtureHost {
+        fn authorize<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
+            Box::pin(async move {
+                Ok(Caller {
+                    id: "secret-caller-id".into(),
+                    label: "fixture".into(),
+                })
+            })
+        }
+
+        fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
+            Box::pin(async {
+                Ok(ExecutionPolicy {
+                    compaction_model: Some("gpt-6.1-terra".into()),
+                    account_switch_rebuild: true,
+                    ..ExecutionPolicy::default()
+                })
+            })
+        }
+
+        fn route<'a>(
+            &'a self,
+            _: &'a Caller,
+            request: RouteRequest,
+        ) -> BoxFuture<'a, Result<Route, ServiceError>> {
+            Box::pin(async move {
+                self.calls.lock().unwrap().push(request.clone());
+                if !request.excluded_account_ids.iter().any(|id| id == "acct-a") {
+                    return match *self.first.lock().unwrap() {
+                        FirstOutcome::AllowA => Ok(make_route("acct-a", request.model)),
+                        FirstOutcome::QuotaReservedA => Err(ServiceError::new(
+                            429,
+                            "quota_reserved",
+                            "secret-token-SHOULD_NOT_LOG",
+                        )
+                        .with_upstream_not_sent(true)
+                        .with_local_rejected_account("acct-a")),
+                        FirstOutcome::AuthChangedA => Err(ServiceError::new(
+                            409,
+                            "official_fallback_authorization_changed",
+                            "secret-auth-SHOULD_NOT_LOG",
+                        )
+                        .with_upstream_not_sent(true)
+                        .with_local_rejected_account("acct-a")),
+                        FirstOutcome::UnauthorizedA => Err(ServiceError::new(
+                            401,
+                            "unauthorized",
+                            "secret-unauth-SHOULD_NOT_LOG",
+                        )
+                        .with_upstream_not_sent(true)
+                        .with_local_rejected_account("acct-a")),
+                        FirstOutcome::Upstream500A => Err(ServiceError::new(
+                            500,
+                            "upstream_error",
+                            "secret-500-SHOULD_NOT_LOG",
+                        )),
+                    };
+                }
+                match *self.fallback.lock().unwrap() {
+                    FallbackOutcome::AllowB => Ok(make_route("acct-b", request.model)),
+                    FallbackOutcome::NoAvailable => Err(ServiceError::new(
+                        503,
+                        "no_available_account",
+                        "secret-none-SHOULD_NOT_LOG",
+                    )),
+                    FallbackOutcome::ServiceUnavailable => Err(ServiceError::new(
+                        503,
+                        "service_unavailable",
+                        "secret-fail-SHOULD_NOT_LOG",
+                    )),
+                }
+            })
+        }
+
+        fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
+            Box::pin(async { Ok(json!({"data": []})) })
+        }
+
+        fn record(&self, _: RequestReport) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    fn caller() -> Caller {
+        Caller {
+            id: "secret-caller-id".into(),
+            label: "fixture".into(),
+        }
+    }
+
+    fn session_headers(session: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("session_id", session.parse().unwrap());
+        headers.insert("x-codex-thread-id", session.parse().unwrap());
+        headers.insert("authorization", "Bearer secret-api-key-123".parse().unwrap());
+        headers
+    }
+
+    async fn seed_completed_turn(
+        state: &AppState,
+        session: &str,
+        response_id: &str,
+        user_content: Value,
+    ) {
+        let headers = session_headers(session);
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "input": [{"type": "message", "role": "user", "content": user_content}],
+            "stream": false
+        });
+        let first = prepare(state, &caller(), &headers, body, None)
+            .await
+            .unwrap();
+        assert_eq!(first.route.account_id, "acct-a");
+        observe_event(
+            state,
+            &first,
+            &json!({
+                "type": "response.completed",
+                "response": {
+                    "id": response_id,
+                    "status": "completed",
+                    "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok"}]}]
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn compaction_v2_keeps_the_capability_and_model_after_owner_reselection() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FixtureHost::default());
+        let (state, _stop) =
+            AppState::test_state(host.clone(), dir.path().join("identity.sqlite")).await;
+        let session = "compaction-rebuild";
+        seed_completed_turn(
+            &state, session, "resp_before_compaction",
+            json!([{"type": "input_text", "text": "before"}]),
+        ).await;
+        host.calls.lock().unwrap().clear();
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_before_compaction",
+            "input": [{"type": "compaction_trigger"}],
+            "stream": false,
+        });
+        let next = prepare(&state, &caller(), &session_headers(session), body, None)
+            .await.unwrap();
+        assert!(next.rebuild_applied);
+        assert_eq!(next.route.account_id, "acct-b");
+        assert!(!next.compact, "v2 still uses the ordinary Responses endpoint");
+        let calls = host.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        for call in calls.iter() {
+            assert_eq!(call.model, "gpt-6.1-terra");
+            assert!(call.required_capabilities.iter().any(|id| id == "compact"));
+        }
+    }
+
+    #[tokio::test]
+    async fn quota_reserved_rebuilt_logs_outcomes_without_secrets_and_guards_unsafe_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FixtureHost::default());
+        let (state, _stop) =
+            AppState::test_state(host.clone(), dir.path().join("identity.sqlite")).await;
+
+        // 1. Safe rebuild succeeds on WebSocket and emits structured codex_api INFO log.
+        seed_completed_turn(
+            &state,
+            "secret-session-ok",
+            "resp_ok",
+            json!([{"type": "input_text", "text": "secret-chat-prompt"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::AllowB;
+        let (sub, sink) = codex_api_info_subscriber();
+        let followup = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_ok",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "secret-followup"}]}],
+            "stream": false
+        });
+        let headers = session_headers("secret-session-ok");
+        let switched = prepare_excluding(&state, &caller(), &headers, followup.clone(), None, None, None, false, true)
+            .with_subscriber(sub)
+            .await
+            .unwrap();
+        assert_eq!(switched.route.account_id, "acct-b");
+        assert!(switched.rebuild_applied);
+        let log = capture_text(&sink);
+        for expected in [
+            "codex_api",
+            "[NativeAPI][mapping] quota_reserved_rebuilt=succeeded",
+            "transport=\"websocket\"",
+            "reason=\"quota_reserved\"",
+            &format!("from_account_tag={}", super::routing_log_tag("acct-a")),
+            &format!("to_account_tag={}", super::routing_log_tag("acct-b")),
+            "excluded_count=1",
+        ] {
+            assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+        }
+        for forbidden in [
+            "acct-a", "acct-b", "SHOULD_NOT_LOG",
+            "secret-api-key-123",
+            "secret-session-ok",
+            "secret-chat-prompt",
+            "secret-followup",
+            "secret-caller-id",
+        ] {
+            assert!(!log.contains(forbidden), "leaked `{forbidden}` in log:\n{log}");
+        }
+
+        // 2. Fallback candidate exhausted returns original quota_reserved and logs fallback_original.
+        *host.first.lock().unwrap() = FirstOutcome::AllowA;
+        seed_completed_turn(
+            &state,
+            "secret-session-fallback",
+            "resp_fallback",
+            json!([{"type": "input_text", "text": "hello"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::NoAvailable;
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-fallback");
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_fallback",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "next"}]}],
+            "stream": false
+        });
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, body, None, None, None, false, false)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected original quota_reserved error");
+        };
+        assert_eq!(err.code, "quota_reserved");
+        let log = capture_text(&sink);
+        for expected in [
+            "[NativeAPI][mapping] quota_reserved_rebuilt=fallback_original",
+            "transport=\"http\"",
+            &format!("from_account_tag={}", super::routing_log_tag("acct-a")),
+            "replacement_code=\"no_available_account\"",
+        ] {
+            assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+        }
+        assert!(!log.contains("SHOULD_NOT_LOG"), "leaked error message:\n{log}");
+
+        // 3. Other rebuild error propagates and logs WARN failed without leaking error text.
+        *host.first.lock().unwrap() = FirstOutcome::AllowA;
+        seed_completed_turn(
+            &state,
+            "secret-session-fail",
+            "resp_fail",
+            json!([{"type": "input_text", "text": "hello"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::ServiceUnavailable;
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-fail");
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_fail",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "next"}]}],
+            "stream": false
+        });
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, body, None, None, None, false, false)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected replacement service_unavailable error");
+        };
+        assert_eq!(err.code, "service_unavailable");
+        let log = capture_text(&sink);
+        for expected in [
+            "WARN",
+            "[NativeAPI][mapping] quota_reserved_rebuilt=failed",
+            "replacement_code=\"service_unavailable\"",
+            "replacement_status=503",
+        ] {
+            assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+        }
+        assert!(!log.contains("SHOULD_NOT_LOG"), "leaked error message:\n{log}");
+
+        // 4. Unsafe rebuild (account-bound file_id) must NOT switch accounts or log rebuilt.
+        *host.first.lock().unwrap() = FirstOutcome::AllowA;
+        seed_completed_turn(
+            &state,
+            "secret-session-unsafe",
+            "resp_unsafe",
+            json!([{"type": "input_file", "file_id": "file_private_123"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::AllowB;
+        let calls_before = host.calls.lock().unwrap().len();
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-unsafe");
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_unsafe",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "next"}]}],
+            "stream": false
+        });
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, body, None, None, None, false, true)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected unsafe rebuild to keep original quota_reserved error");
+        };
+        assert_eq!(err.code, "quota_reserved");
+        assert_eq!(host.calls.lock().unwrap().len(), calls_before + 1);
+        assert!(!capture_text(&sink).contains("quota_reserved_rebuilt="));
+
+        // 5. Non-quota_reserved error on safe history must NOT trigger rebuilt switch.
+        *host.first.lock().unwrap() = FirstOutcome::UnauthorizedA;
+        let calls_before = host.calls.lock().unwrap().len();
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-ok");
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, followup, None, None, None, false, true)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected unauthorized error to propagate unchanged");
+        };
+        assert_eq!(err.code, "unauthorized");
+        assert_eq!(host.calls.lock().unwrap().len(), calls_before + 1);
+        assert!(!capture_text(&sink).contains("quota_reserved_rebuilt="));
+    }
+
+    #[tokio::test]
+    async fn route_skipping_local_rejections_logs_skips_and_preserves_other_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FixtureHost::default());
+        let (state, _stop) =
+            AppState::test_state(host.clone(), dir.path().join("identity.sqlite")).await;
+        let make_req = || RouteRequest {
+            model: "gpt-6.3-astra".into(),
+            session_id: Some("secret-session".into()),
+            thread_id: Some("secret-thread".into()),
+            parent_thread_id: None,
+            preferred_account_id: None,
+            soft_preferred_account_id: None,
+            target_account_id: None,
+            force_refresh: false,
+            image_generation_requested: false,
+            image_input: false,
+            excluded_account_ids: vec![],
+            requires_permit: true,
+            auxiliary: Some("responses.websocket".into()),
+            required_capabilities: vec![],
+            capability_fallback_from: None,
+        };
+
+        for (outcome, reason) in [
+            (FirstOutcome::QuotaReservedA, "quota_reserved"),
+            (FirstOutcome::AuthChangedA, "official_fallback_authorization_changed"),
+        ] {
+            *host.first.lock().unwrap() = outcome;
+            *host.fallback.lock().unwrap() = FallbackOutcome::AllowB;
+            let (sub, sink) = codex_api_info_subscriber();
+            let mut req = make_req();
+            let selected = route_skipping_local_rejections(&state, &caller(), &mut req, true, true)
+                .with_subscriber(sub)
+                .await
+                .unwrap();
+            assert_eq!(selected.account_id, "acct-b");
+            let log = capture_text(&sink);
+            for expected in [
+                "codex_api",
+                "[NativeAPI][mapping] local_rejection_reselect=skipped",
+                "[NativeAPI][mapping] local_rejection_reselect=succeeded",
+                &format!("reason=\"{reason}\""),
+                &format!("from_account_tag={}", super::routing_log_tag("acct-a")),
+                &format!("to_account_tag={}", super::routing_log_tag("acct-b")),
+            ] {
+                assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+            }
+            for forbidden in ["acct-a", "acct-b", "SHOULD_NOT_LOG", "secret-session", "secret-thread", "secret-caller-id"] {
+                assert!(!log.contains(forbidden), "leaked `{forbidden}` in log:\n{log}");
+            }
+        }
+
+        // Non-local failure returns unchanged with no reselect log.
+        *host.first.lock().unwrap() = FirstOutcome::Upstream500A;
+        let (sub, sink) = codex_api_info_subscriber();
+        let mut req = make_req();
+        let Err(err) = route_skipping_local_rejections(&state, &caller(), &mut req, true, true)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected upstream_error unchanged");
+        };
+        assert_eq!(err.code, "upstream_error");
+        assert!(capture_text(&sink).is_empty());
     }
 }

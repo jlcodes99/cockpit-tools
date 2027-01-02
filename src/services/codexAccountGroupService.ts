@@ -391,22 +391,35 @@ export async function setCodexGroupAccounts(groupId: string, accountIds: string[
   });
 }
 
-export async function assignAccountsToCodexGroup(groupId: string, accountIds: string[]): Promise<CodexAccountGroup | null> {
+export type CodexGroupAssignment = 'join' | 'exclusive';
+
+export function assignAccountsToCodexGroup(
+  groupId: string, accountIds: string[], mode: CodexGroupAssignment = 'join',
+): Promise<CodexAccountGroup | null> {
+  return editCodexGroupMembers(groupId, [], accountIds, mode);
+}
+
+/** Apply only the picker's delta to the latest revision. An exclusive move
+ * affects newly added accounts, leaving previously selected members alone. */
+export function editCodexGroupMembers(
+  groupId: string, originalIds: string[], selectedIds: string[], mode: CodexGroupAssignment,
+): Promise<CodexAccountGroup | null> {
+  const original = new Set(originalIds);
+  const selected = new Set(selectedIds);
+  const additions = new Set([...selected].filter(id => !original.has(id)));
+  const removals = new Set([...original].filter(id => !selected.has(id)));
   return enqueue(async () => {
     const groups = await loadGroups();
-    const group = groups.find((g) => g.id === groupId);
-    if (!group) return null;
-
-    // 添加到目标分组
-    const existing = new Set(group.accountIds);
-    for (const id of accountIds) {
-      if (!existing.has(id)) {
-        group.accountIds.push(id);
-        existing.add(id);
+    const target = groups.find(group => group.id === groupId);
+    if (!target) return null;
+    target.accountIds = [...new Set([...target.accountIds.filter(id => !removals.has(id)), ...additions])];
+    if (mode === 'exclusive') {
+      for (const group of groups) {
+        if (group !== target) group.accountIds = group.accountIds.filter(id => !additions.has(id));
       }
     }
     await saveGroups(groups);
-    return group;
+    return target;
   });
 }
 

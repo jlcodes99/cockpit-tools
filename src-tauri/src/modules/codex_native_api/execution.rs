@@ -17,7 +17,9 @@ use super::{
 
 #[derive(Clone)]
 pub(super) struct Execution {
-    pub policy: ExecutionPolicy,
+    // A compact retry nests another complete route preparation. Keep a single
+    // immutable snapshot per turn instead of copying the policy onto each frame.
+    pub policy: Arc<ExecutionPolicy>,
     pub total_deadline: Deadline,
     pub open_deadline: Instant,
     // All retries of one logical turn share the initial choice, including
@@ -38,7 +40,7 @@ impl Execution {
         let total_deadline = total_deadline.into();
         let open_deadline = total_deadline.cap(Instant::now() + policy.open_timeout);
         Self {
-            policy,
+            policy: Arc::new(policy),
             total_deadline,
             open_deadline,
             thread_choice: Arc::default(),
@@ -92,7 +94,7 @@ pub(super) fn current() -> Option<Execution> {
 }
 
 pub(super) fn policy() -> Option<ExecutionPolicy> {
-    current().map(|execution| execution.policy)
+    CURRENT.try_with(|execution| (*execution.policy).clone()).ok()
 }
 
 pub(super) async fn current_or_new(state: &AppState) -> Result<Execution, ServiceError> {

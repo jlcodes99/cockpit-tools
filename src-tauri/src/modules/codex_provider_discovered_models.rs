@@ -132,7 +132,6 @@ pub(crate) async fn fetch_provider_models(
         let body: serde_json::Value = if launch_discovery {
             let mut response = response;
             let mut bytes = Vec::new();
-            let limit = crate::modules::codex_model_catalog::MAX_CATALOG_BYTES;
             while let Some(chunk) = response
                 .chunk()
                 .await

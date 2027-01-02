@@ -1,4 +1,4 @@
-import { getCodexPlanFilterKey, getCodexPlanBadgePresentation, isCodexChatgptPlanAccount, type CodexAccount } from '../types/codex';
+import { getCodexPlanFilterKey, getCodexPlanBadgePresentation, getCodexSkydiveUsage, isCodexChatgptPlanAccount, type CodexAccount } from '../types/codex';
 import type { ChatGptPlanAccount } from '../services/chatgptPlanService';
 
 export const chatGptPlanOverviewId = (id: string) => `chatgpt_plan_${id}`;
@@ -14,6 +14,7 @@ export function codexServiceOriginalAccounts(accounts: readonly CodexAccount[], 
 export interface CodexServiceSourceDisplay {
   sourceId: string;
   planFilterKey: string;
+  skydiveUsage?: NonNullable<ReturnType<typeof getCodexSkydiveUsage>>;
   account: Pick<CodexAccount, 'email' | 'account_name' | 'plan_type' | 'auth_file_plan_type'
     | 'tags' | 'account_note' | 'quota' | 'subscription_active_until'
     | 'subscription_query_last_attempt_at' | 'subscription_query_last_success_at'
@@ -41,6 +42,29 @@ export function getCodexServiceAccountDisplay(account: CodexAccount): CodexAccou
 export function getCodexServiceSourceId(account: CodexAccount): string {
   return (account as CodexServiceDisplayAccount).service_source_display?.sourceId
     ?? ((isCodexChatgptPlanAccount(account) ? account.api_service_source_account_id?.trim() : undefined) || account.id);
+}
+
+/** Pool badges for the original accounts. Never use this set for membership edits. */
+export function codexPoolDisplayIds(
+  memberIds: readonly string[],
+  accounts: readonly CodexAccount[],
+  displaySourceIds: ReadonlyMap<string, string>,
+): Set<string> {
+  const members = new Set(memberIds);
+  const sources = new Set(members);
+  const attributed = new Set<string>();
+  for (const account of accounts) {
+    if (!members.has(account.id)) continue;
+    const source = getCodexServiceSourceId(account);
+    if (source === account.id) continue;
+    attributed.add(account.id);
+    sources.add(source);
+  }
+  for (const [grantId, sourceId] of displaySourceIds) {
+    const endpoint = chatGptPlanOverviewId(grantId);
+    if (members.has(endpoint) && !attributed.has(endpoint)) sources.add(sourceId);
+  }
+  return sources;
 }
 
 export function getCodexServicePlanFilterKey(account: CodexAccount): string {
@@ -97,6 +121,7 @@ function withSourceDisplay(endpoint: CodexAccount, source: CodexAccount): CodexS
     plan_type: source.plan_type, auth_file_plan_type: source.auth_file_plan_type,
     service_source_plan_badge: getCodexPlanBadgePresentation(source), tags: source.tags,
     service_source_display: { sourceId: source.id, planFilterKey: getCodexPlanFilterKey(source),
+      skydiveUsage: getCodexSkydiveUsage(source) ?? undefined,
       account: { email, account_name, plan_type, auth_file_plan_type, tags, account_note, quota,
         subscription_active_until, subscription_query_last_attempt_at, subscription_query_last_success_at,
         subscription_query_next_retry_at, subscription_query_last_error, egress_proxy } } };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, BarChart3, ChevronDown, CircleAlert, RefreshCw, RotateCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { T3CodeIcon } from '../components/icons/T3CodeIcon';
@@ -10,15 +10,27 @@ import { useT3codeWorkspaceController } from '../components/t3code/useT3codeWork
 import type { Page } from '../types/navigation';
 import './T3codeAccountLinkPage.css';
 
-interface T3codeAccountLinkPageProps {
+export interface T3codeAccountLinkPageProps {
+  cliAccount?: string;
+  onCliHandled?: () => void;
   onNavigate?: (page: Page) => void;
 }
 
-export function T3codeAccountLinkPage({ onNavigate }: T3codeAccountLinkPageProps = {}) {
+export function T3codeAccountLinkPage({ onNavigate, cliAccount, onCliHandled }: T3codeAccountLinkPageProps = {}) {
   const { t } = useTranslation();
   const controller = useT3codeWorkspaceController();
   const [activeTab, setActiveTab] = useState<'overview' | 'usage'>('overview');
   const [modal, setModal] = useState<T3codeModalState | null>(null);
+
+  useEffect(() => {
+    if (!cliAccount || !controller.activeWorkspace) return;
+    setActiveTab('overview');
+    const bound = controller.activeWorkspace.providerInstances.some(
+      item => item.driver === 'workbuddy' && item.boundAccountId === cliAccount,
+    );
+    if (!bound) setModal({ kind: 'add', driver: 'workbuddy', accountId: cliAccount });
+    onCliHandled?.();
+  }, [cliAccount, controller.activeWorkspace, onCliHandled]);
 
   const instanceOptions = controller.instances.map((instance) => ({
     value: instance.id,
@@ -166,6 +178,7 @@ export function T3codeAccountLinkPage({ onNavigate }: T3codeAccountLinkPageProps
           setModal({ kind: 'add', driver });
           if (driver === 'codex') void controller.loadApiServiceQuota();
         }}
+        onOpenCliLogin={onNavigate && (() => onNavigate('codebuddy-cli'))}
         onSetDefault={(instance) => void controller.promoteProviderAccount(instance)}
         onSwitch={(instance) => setModal({ kind: 'switch', instance })}
         onRemove={(instance) => setModal({ kind: 'remove', instance })}

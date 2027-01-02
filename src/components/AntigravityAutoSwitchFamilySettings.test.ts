@@ -49,6 +49,7 @@ async function openQuickSettings(loadWakeup = async () => false, hooks: {
       hasActiveWakeupQuotaReset: (active: boolean) => active,
     },
     './AntigravityAutoSwitchFamilySettings': { AntigravityAutoSwitchFamilySettings: Family },
+    './codebuddy/CodebuddyCliSettings': { CodebuddyCliSettings: Empty },
     './gemini/GeminiDesktopSettingsPanel': { GeminiDesktopSettingsPanel: Empty },
     './PlatformProxySettings': { getPlatformProxyId: () => null, PlatformProxySettings: Empty },
     './antigravity/AntigravityDesktopSettings': { AntigravityCommonSettingsVisibility: Empty, AntigravityDesktopSettingsFields: Empty, readAntigravityDesktopSettings: () => ({}) },

@@ -1285,6 +1285,7 @@ async fn native_select_route_once<'a>(
             .with_upstream_not_sent(true));
     }
     let requires_mapping = native_plan_requires_account_mapping(&plan, &accounts);
+    let remote_compaction = request.required_capabilities.iter().any(|id| id == "compact");
     accounts.retain(|account| {
         native_eligible(account)
             && (!requires_mapping || native_account_mapped_model(account, &plan.model).is_some())
@@ -1306,7 +1307,8 @@ async fn native_select_route_once<'a>(
                 request.image_input,
             )
             .is_some_and(|upstream| {
-                !native_excluded(&collection.excluded_models, &upstream)
+                (!remote_compaction || native_remote_compaction_allowed(account, &upstream))
+                    && !native_excluded(&collection.excluded_models, &upstream)
                     && !key.is_some_and(|key| native_excluded(&key.excluded_models, &upstream))
                     && !collection.account_model_rules.iter().any(|rule| {
                         rule.account_id == account.id
@@ -1655,7 +1657,7 @@ async fn native_select_route_once<'a>(
         && request.target_account_id.is_none()
         && request.soft_preferred_account_id.is_none()
         && request.capability_fallback_from.is_none()
-        && request.auxiliary.is_none()
+        && request.auxiliary.as_deref().is_none_or(|op| op == "responses.websocket")
         && !confirmed_quota_failover
         && request.requires_permit
         && !native_api::execution::has_thread_choice())

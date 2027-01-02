@@ -26,8 +26,10 @@ export function probeCell(accountId: string, model: string, result?: WorkbuddyMo
   if (result?.httpStatus && Number.isInteger(result.httpStatus)) cell.httpStatus = result.httpStatus;
   const message = result?.message ?? (error instanceof Error ? error.message : String(error ?? ''));
   // Never store the actual reply, conversation ID, free-form error text or a credential.
-  if (/^WORKBUDDY_PROBE_(?:BUSY|INVALID_RESPONSE|INVALID_SESSION|MODEL_MISMATCH|MODEL_REQUIRED|NO_REPLY|RATE_LIMITED|REJECTED|TIMEOUT)$/.test(message)) {
-    cell.diagnostic = message;
+  const diagnostic = message.startsWith('WORKBUDDY_PROBE_RATE_LIMITED ') && parseProbeResetAt(message)
+    ? 'WORKBUDDY_PROBE_RATE_LIMITED' : message;
+  if (/^WORKBUDDY_PROBE_(?:BUSY|INVALID_RESPONSE|INVALID_SESSION|MODEL_MISMATCH|MODEL_REQUIRED|NO_REPLY|RATE_LIMITED|REJECTED|TIMEOUT)$/.test(diagnostic)) {
+    cell.diagnostic = diagnostic;
   }
   const reset = status === 'rate_limited' && parseProbeResetAt(message);
   if (reset) cell.resetAt = reset;
