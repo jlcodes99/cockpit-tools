@@ -75,7 +75,7 @@ fn primary_mac() -> Option<String> {
     let mut candidates: Vec<String> = networks
         .iter()
         .filter(|(_, net)| !net.ip_networks().is_empty())
-        .map(|(_, net)| net.mac().to_string())
+        .map(|(_, net)| net.mac_address().to_string())
         .filter(|mac| !is_virtual_mac(mac))
         .collect();
     candidates.sort();
