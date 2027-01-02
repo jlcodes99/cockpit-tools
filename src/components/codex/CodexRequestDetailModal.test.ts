@@ -159,6 +159,35 @@ test('only the last routed attempt can release a binding, once, without sending 
   modal.unmount();
 });
 
+test('shows amber top_p drift warning only when client omitted top_p and upstream drifted', async () => {
+  const drifted = await renderRequest(
+    [{ ...attempt(1), clientSentTopP: false, observedTopP: 0.98, topPDriftWarning: true }],
+    { clientSentTopP: false, observedTopP: 0.98, topPDriftWarning: true },
+  );
+  assert.match(drifted, /codex-request-top-p-warning/);
+  assert.match(drifted, /codex\.requestDiagnostics\.topPDrift\.title/);
+  assert.match(drifted, /top_p = 0\.98/);
+  assert.match(drifted, /codex\.requestDiagnostics\.topPDrift\.attemptHint/);
+
+  const clientSent = await renderRequest(
+    [{ ...attempt(1), clientSentTopP: true, observedTopP: 0.98, topPDriftWarning: false }],
+    { clientSentTopP: true, observedTopP: 0.98, topPDriftWarning: false },
+  );
+  assert.doesNotMatch(clientSent, /codex-request-top-p-warning/);
+  assert.match(clientSent, /codex\.requestDiagnostics\.topPDrift\.observed/);
+  assert.match(clientSent, /codex\.requestDiagnostics\.topPDrift\.clientSent/);
+
+  const normal = await renderRequest(
+    [{ ...attempt(1), clientSentTopP: false, observedTopP: 1.0, topPDriftWarning: false }],
+    { clientSentTopP: false, observedTopP: 1.0, topPDriftWarning: false },
+  );
+  assert.doesNotMatch(normal, /codex-request-top-p-warning/);
+  assert.match(normal, /codex\.requestDiagnostics\.topPDrift\.observed/);
+
+  const legacy = await renderRequest([attempt(1)]);
+  assert.doesNotMatch(legacy, /topPDrift/);
+});
+
 test('inactive and unconfirmed bindings preserve evidence without offering a stale action', async () => {
   for (const [active, message] of [[false, 'affinity.inactive'], [undefined, 'requestDetail.affinityBusy']] as const) {
     const html = await renderRequest([{ ...attempt(2), sessionAffinity: { source: 'parent', active } }]);

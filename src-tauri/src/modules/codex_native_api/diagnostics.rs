@@ -249,6 +249,36 @@ pub struct ClientOutcome {
     pub local_rejection: bool,
 }
 
+pub const TOP_P_DRIFT_THRESHOLD: f64 = 0.005;
+const TOP_P_DRIFT_EPSILON: f64 = 1e-12;
+
+pub(crate) fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+pub(crate) fn client_sent_top_p(body: &Value) -> bool {
+    body.get("top_p").is_some_and(|value| !value.is_null())
+}
+
+pub(crate) fn extract_observed_top_p(value: &Value) -> Option<f64> {
+    value
+        .get("response")
+        .and_then(|response| response.get("top_p"))
+        .or_else(|| value.get("top_p"))
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite())
+}
+
+pub(crate) fn compute_top_p_drift_warning(
+    client_sent_top_p: bool,
+    observed_top_p: Option<f64>,
+) -> bool {
+    !client_sent_top_p
+        && observed_top_p.is_some_and(|value| {
+            value.is_finite() && (value - 1.0).abs() + TOP_P_DRIFT_EPSILON >= TOP_P_DRIFT_THRESHOLD
+        })
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticAttempt {
@@ -320,6 +350,12 @@ pub struct DiagnosticAttempt {
     pub service_tier_adaptation: Option<crate::models::codex_local_access::CodexLocalAccessServiceTierAdaptation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream_request_id: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub client_sent_top_p: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_top_p: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub top_p_drift_warning: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

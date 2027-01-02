@@ -7730,6 +7730,15 @@
       "cloudflareGatewayError": "Cloudflare ゲートウェイエラー（HTTP {{status}}、Ray ID {{ray}}）",
       "responseModel": "応答のモデル",
       "responseModelDiffers": "応答のモデルは送信したモデルと異なります。",
+      "topPDrift": {
+        "title": "top_p パラメータずれ警告",
+        "badge": "top_p {{value}}",
+        "detail": "クライアントは top_p を指定していませんが、上流が {{value}} を返しました。パラメータのずれが疑われます。Pelican フィンガープリント再確認をおすすめします（警告のみ、アカウントは自動停止されません）。",
+        "observed": "観測された top_p",
+        "clientSent": "クライアントが top_p を送信",
+        "attemptHint": "top_p 未指定で {{value}} を観測しました。Pelican 再確認を推奨します（警告のみ、停止なし）。",
+        "accountTooltip": "直近の top_p 未指定リクエストで上流が {{value}} を返しました。Pelican フィンガープリント再確認をおすすめします（警告のみ、自動停止なし）。"
+      },
       "requestSizeTitle": "リクエストサイズ",
       "requestSizeHint": "展開後のクライアント JSON のサイズ。各項目は空白を省いた JSON のバイト数で、サイズのみ記録します。",
       "requestBytes": "リクエスト",

@@ -373,6 +373,12 @@ fn normalize_request_diagnostics(
         attempt.account_email = diagnostic_optional(attempt.account_email.take(), 256);
         attempt.model_id = diagnostic_truncate(&attempt.model_id, 256);
         attempt.response_model = diagnostic_optional(attempt.response_model.take(), 256);
+        attempt.observed_top_p = attempt.observed_top_p.filter(|value| value.is_finite());
+        attempt.top_p_drift_warning =
+            crate::modules::codex_native_api::diagnostics::compute_top_p_drift_warning(
+                attempt.client_sent_top_p,
+                attempt.observed_top_p,
+            );
         if let Some(models) = &mut attempt.image_request {
             models.requested_model = diagnostic_optional(models.requested_model.take(), 256);
             models.upstream_model = diagnostic_truncate(&models.upstream_model, 256);
@@ -665,6 +671,13 @@ fn merge_request_diagnostics(
                     attempt.responses_history_rejection = attempt.responses_history_rejection
                         .or_else(|| old.responses_history_rejection.clone());
                     attempt.response_model = attempt.response_model.or_else(|| old.response_model.clone());
+                    attempt.client_sent_top_p = attempt.client_sent_top_p || old.client_sent_top_p;
+                    attempt.observed_top_p = attempt.observed_top_p.or(old.observed_top_p);
+                    attempt.top_p_drift_warning =
+                        crate::modules::codex_native_api::diagnostics::compute_top_p_drift_warning(
+                            attempt.client_sent_top_p,
+                            attempt.observed_top_p,
+                        );
                     attempt.transport_error = attempt.transport_error.or_else(|| old.transport_error.clone());
                     attempt.transport_pool_retired = match (old.transport_pool_retired, attempt.transport_pool_retired) {
                         (Some(old), Some(new)) => Some(old || new),

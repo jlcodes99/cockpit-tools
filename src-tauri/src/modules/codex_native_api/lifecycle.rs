@@ -454,6 +454,9 @@ impl RequestTracker {
                 requested_service_tier: None,
                 response_service_tier: None,
                 reasoning_effort: None,
+                client_sent_top_p: self.request_size.as_ref().is_some_and(|size| size.client_sent_top_p),
+                observed_top_p: None,
+                top_p_drift_warning: false,
             });
         }
     }
@@ -528,6 +531,11 @@ impl RequestTracker {
             report.credential_scope = false;
             report.error_message = None;
             report.official_authorization_error = None;
+            report.observed_top_p = None;
+            report.top_p_drift_warning = false;
+            let client_sent_top_p = self.request_size.as_ref().is_some_and(|size| size.client_sent_top_p)
+                || report.client_sent_top_p;
+            report.client_sent_top_p = client_sent_top_p;
             let previous = self.diagnostics.as_ref().and_then(|context| context.attempts.last());
             let mut attempt = next.unwrap_or_else(|| DiagnosticAttempt {
                 session_affinity: previous.and_then(|attempt| attempt.session_affinity),
@@ -541,6 +549,9 @@ impl RequestTracker {
             });
             attempt.client_reasoning = self.request_size.as_ref().and_then(|size| size.client_reasoning);
             attempt.request_size = self.request_size.clone();
+            attempt.client_sent_top_p = client_sent_top_p || attempt.client_sent_top_p;
+            attempt.observed_top_p = None;
+            attempt.top_p_drift_warning = false;
             if let Some(trace) = self.pending_overload_retry.take() { attempt.overload_retry = Some(trace); }
             checkpoint.retry = Some(Box::new(PendingDispatch {
                 report: report.clone(),
@@ -1292,6 +1303,9 @@ impl RequestTracker {
             reasoning_effort: self.request_size.as_ref()
                 .and_then(|size| size.client_reasoning)
                 .map(|snapshot| snapshot.summary().to_owned()),
+            client_sent_top_p: self.request_size.as_ref().is_some_and(|size| size.client_sent_top_p),
+            observed_top_p: None,
+            top_p_drift_warning: false,
         };
         self.pending_dispatch = Some(Box::new(PendingDispatch {
             report,
@@ -1304,6 +1318,15 @@ impl RequestTracker {
 
     pub(super) fn prepared_metadata(&mut self, prepared: &super::mapping::Prepared) {
         self.request_metadata(&prepared.body);
+        let client_sent_top_p = self.request_size.as_ref().is_some_and(|size| size.client_sent_top_p)
+            || super::diagnostics::client_sent_top_p(&prepared.source_body);
+        if let Some(report) = self.metadata_report() {
+            report.client_sent_top_p |= client_sent_top_p;
+            report.top_p_drift_warning = super::diagnostics::compute_top_p_drift_warning(
+                report.client_sent_top_p,
+                report.observed_top_p,
+            );
+        }
         use super::contract::RouteServiceTier;
         use crate::modules::codex_speed::{CLIENT_SERVICE_TIER_HEADER, CLIENT_SERVICE_TIER_VALUE};
         let sent = prepared.body.get("service_tier").and_then(serde_json::Value::as_str);
@@ -1333,6 +1356,11 @@ impl RequestTracker {
             self.diagnostics.as_mut().and_then(|context| context.attempts.last_mut())
         };
         if let Some(attempt) = attempt {
+            attempt.client_sent_top_p |= client_sent_top_p;
+            attempt.top_p_drift_warning = super::diagnostics::compute_top_p_drift_warning(
+                attempt.client_sent_top_p,
+                attempt.observed_top_p,
+            );
             attempt.service_tier_adaptation = adjustment
                 .map(|(requested, sent, reason)| crate::models::codex_local_access::CodexLocalAccessServiceTierAdaptation {
                     requested_tier: requested.into(), sent_tier: sent.into(), reason: reason.into(),
@@ -1402,6 +1430,34 @@ impl RequestTracker {
     pub(super) fn response_tier(&mut self, value: Option<&str>) {
         if let (Some(report), Some(value)) = (self.report.as_mut(), value) {
             report.response_service_tier = Some(value.to_string());
+        }
+    }
+
+    pub(super) fn observe_top_p(&mut self, value: Option<f64>) {
+        let Some(value) = value.filter(|value| value.is_finite()) else {
+            return;
+        };
+        let client_sent = self.request_size.as_ref().is_some_and(|size| size.client_sent_top_p)
+            || self.report.as_ref().is_some_and(|report| report.client_sent_top_p)
+            || self
+                .diagnostics
+                .as_ref()
+                .and_then(|context| context.attempts.last())
+                .is_some_and(|attempt| attempt.client_sent_top_p);
+        let drift = super::diagnostics::compute_top_p_drift_warning(client_sent, Some(value));
+        if let Some(report) = self.report.as_mut() {
+            report.client_sent_top_p = client_sent;
+            report.observed_top_p = Some(value);
+            report.top_p_drift_warning = drift;
+        }
+        if let Some(attempt) = self
+            .diagnostics
+            .as_mut()
+            .and_then(|context| context.attempts.last_mut())
+        {
+            attempt.client_sent_top_p = client_sent;
+            attempt.observed_top_p = Some(value);
+            attempt.top_p_drift_warning = drift;
         }
     }
 

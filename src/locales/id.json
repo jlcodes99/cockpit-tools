@@ -7778,6 +7778,15 @@
       "cloudflareGatewayError": "Kesalahan gateway Cloudflare (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Model yang dilaporkan",
       "responseModelDiffers": "Model yang dilaporkan berbeda dari model yang dikirim.",
+      "topPDrift": {
+        "title": "Peringatan penyimpangan top_p",
+        "badge": "top_p {{value}}",
+        "detail": "Klien tidak mengirim top_p, tetapi upstream mengembalikan {{value}}. Kemungkinan penyimpangan parameter — pertimbangkan menjalankan pemeriksaan ulang sidik jari Pelican (hanya peringatan; akun tidak dinonaktifkan).",
+        "observed": "top_p teramati",
+        "clientSent": "Klien mengirim top_p",
+        "attemptHint": "Teramati {{value}} tanpa top_p klien; pertimbangkan pemeriksaan ulang Pelican (hanya peringatan, tidak dinonaktifkan).",
+        "accountTooltip": "Permintaan terakhir tanpa top_p klien mengamati upstream top_p = {{value}}. Pertimbangkan pemeriksaan ulang Pelican (hanya peringatan; akun tidak dinonaktifkan)."
+      },
       "requestSizeTitle": "Ukuran permintaan",
       "requestSizeHint": "Ukuran JSON klien setelah dekompresi; kolom dalam byte JSON ringkas. Hanya ukuran yang dicatat.",
       "requestBytes": "Permintaan",

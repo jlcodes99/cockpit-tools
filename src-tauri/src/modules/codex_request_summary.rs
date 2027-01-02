@@ -127,6 +127,9 @@ struct Attempt {
     status: Option<u16>,
     error_category: Option<String>,
     failure_phase: Option<String>,
+    #[serde(default)]
+    client_sent_top_p: bool,
+    observed_top_p: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -419,6 +422,23 @@ pub(crate) fn display_row(row: &rusqlite::Row<'_>) -> Result<Value, String> {
         if let Some(ms) = acp_ms {
             data["acpGenerationMs"] = json!(ms);
         }
+        if let Some(top_p_attempt) = attempts
+            .iter()
+            .rev()
+            .find(|attempt| attempt.observed_top_p.is_some_and(|value| value.is_finite()))
+        {
+            if let Some(observed) = top_p_attempt.observed_top_p.filter(|value| value.is_finite()) {
+                let drift = crate::modules::codex_native_api::diagnostics::compute_top_p_drift_warning(
+                    top_p_attempt.client_sent_top_p,
+                    Some(observed),
+                );
+                data["clientSentTopP"] = json!(top_p_attempt.client_sent_top_p);
+                data["observedTopP"] = json!(observed);
+                if drift {
+                    data["topPDriftWarning"] = json!(true);
+                }
+            }
+        }
         Ok(data)
     };
     let data = read().map_err(|error| error.to_string())?;
@@ -504,6 +524,11 @@ fn retain_pruned_evidence(conn: &Connection, summary: &mut Summary) -> Result<()
         "serviceTierAdaptation",
     ] {
         summary.data[name] = previous[name].clone();
+    }
+    for name in ["clientSentTopP", "observedTopP", "topPDriftWarning"] {
+        if previous.get(name).is_some_and(|value| !value.is_null()) {
+            summary.data[name] = previous[name].clone();
+        }
     }
     Ok(())
 }

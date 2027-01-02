@@ -150,3 +150,28 @@ test('masked source details and quota stay distinct from the official endpoint a
   c.find('aria-label', zh.codex.localAccess.removeMember).onClick();
   assert.deepEqual(c.removed, ['chatgpt_plan_test']);
 });
+
+test('pool card shows compact amber top_p drift warning without marking the account unavailable', t => {
+  const c = card();
+  t.after(c.unmount);
+  const { id } = c.props.account;
+  c.page.healthByAccountId.set(id, {
+    available: true,
+    cooldowns: [],
+    lastObservedTopP: 0.98,
+    lastObservedTopPAt: 1700000000000,
+    topPDriftWarning: true,
+  });
+  const html = c.html();
+  assert.ok(html.includes('codex-pool-card-top-p-warning'));
+  assert.match(html, /top_p 0\.98/);
+  assert.match(html, /data-tone="available"/);
+
+  c.page.healthByAccountId.set(id, {
+    available: true,
+    cooldowns: [],
+    lastObservedTopP: 1.0,
+    topPDriftWarning: false,
+  });
+  assert.ok(!c.html().includes('codex-pool-card-top-p-warning'));
+});

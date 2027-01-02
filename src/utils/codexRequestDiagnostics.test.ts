@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CodexTokenBreakdown } from '../types/codexLocalAccess';
-import { accountQueueTimeout, requestUsageStatus, requestDiagnosticErrorSource, requestDiagnosticPhaseKey } from './codexRequestDiagnostics';
+import { accountQueueTimeout, formatObservedTopP, hasTopPDriftWarning, requestUsageStatus, requestDiagnosticErrorSource, requestDiagnosticPhaseKey, resolveRequestTopPDrift } from './codexRequestDiagnostics';
 import type { CodexLocalAccessRequestDetail } from '../types/codexLocalAccess';
 
 test('unsent upload preparation stays a local gateway stage', () => {
@@ -39,4 +39,36 @@ test('only a confirmed local queue timeout reports an unsent request and its rec
   assert.equal(accountQueueTimeout(event, { ...detail, attempts: Array(1) }), null);
   assert.equal(accountQueueTimeout({ ...event, errorCategory: 'quota_reserved' }, detail), null);
   assert.equal(accountQueueTimeout({ ...event, errorMessage: 'Account concurrency wait queue is full' }, detail), null);
+});
+
+test('passive top_p drift warning only triggers when client omitted top_p and observed value drifted', () => {
+  assert.equal(formatObservedTopP(0.98), '0.98');
+  assert.equal(formatObservedTopP(1), '1');
+  assert.equal(formatObservedTopP(Number.NaN), null);
+  assert.equal(formatObservedTopP(Number.POSITIVE_INFINITY), null);
+  assert.equal(formatObservedTopP(null), null);
+
+  assert.equal(hasTopPDriftWarning({ clientSentTopP: false, observedTopP: 1.0, topPDriftWarning: false }), false);
+  assert.equal(hasTopPDriftWarning({ clientSentTopP: false, observedTopP: 0.996 }), false);
+  assert.equal(hasTopPDriftWarning({ clientSentTopP: false, observedTopP: 0.995, topPDriftWarning: true }), true);
+  assert.equal(hasTopPDriftWarning({ clientSentTopP: false, observedTopP: 1.005, topPDriftWarning: true }), true);
+  assert.equal(hasTopPDriftWarning({ clientSentTopP: false, observedTopP: 0.98, topPDriftWarning: true }), true);
+  assert.equal(hasTopPDriftWarning({ clientSentTopP: true, observedTopP: 0.98, topPDriftWarning: true }), false);
+  assert.equal(hasTopPDriftWarning({ clientSentTopP: true, observedTopP: 0.98, topPDriftWarning: false }), false);
+  assert.equal(hasTopPDriftWarning({}), false);
+
+  assert.deepEqual(
+    resolveRequestTopPDrift(
+      { clientSentTopP: false, observedTopP: 0.98, topPDriftWarning: true },
+      null,
+    ),
+    { observedTopP: 0.98, formatted: '0.98' },
+  );
+  assert.equal(
+    resolveRequestTopPDrift(
+      { clientSentTopP: true, observedTopP: 0.98, topPDriftWarning: false },
+      { attempts: [{ sequence: 1, accountId: 'a', modelId: 'm', transport: 'http', startedAtMs: 0, latencyMs: 1, success: true, clientSentTopP: true, observedTopP: 0.98, topPDriftWarning: false }] },
+    ),
+    null,
+  );
 });

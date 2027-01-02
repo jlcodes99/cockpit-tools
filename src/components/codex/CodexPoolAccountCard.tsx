@@ -1,9 +1,10 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowUpRight, ChartNoAxesColumn, ChevronDown, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, ChartNoAxesColumn, ChevronDown, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { CodexApiServiceViewProps } from '../../pages/CodexApiServiceView';
 import { buildCodexAccountPresentation } from '../../presentation/platformAccountPresentation';
 import { isCodexChatgptPlanAccount, type CodexAccount } from '../../types/codex';
 import type { CodexLocalAccessUsageStats } from '../../types/codexLocalAccess';
+import { formatObservedTopP, hasTopPDriftWarning } from '../../utils/codexRequestDiagnostics';
 import { CodexApiServiceAccountLabel } from './CodexApiServiceFields';
 import { getServiceAccountDetails, imageStatuses, poolStatus } from './CodexServiceAccountDetails';
 import './CodexPoolAccountCard.css';
@@ -32,6 +33,12 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
   const email = info.email !== displayName ? info.email : undefined;
   const tags = info.tags?.join(' · ');
   const health = page.healthByAccountId.get(account.id);
+  const topPDriftValue = hasTopPDriftWarning({
+    observedTopP: health?.lastObservedTopP,
+    topPDriftWarning: health?.topPDriftWarning,
+  })
+    ? formatObservedTopP(health?.lastObservedTopP)
+    : null;
   const status = poolStatus(t, !!collection?.pausedAccountIds?.includes(account.id), health);
   const ready = !!page.selectedStatsWindow;
   const requests = usage?.requestCount ?? 0;
@@ -88,6 +95,15 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
             onClick={() => onOverload(account.id, presentation.displayName)}>
             {t('codex.overload.count', { count: overloadCount })}<ArrowUpRight size={13} />
           </button>
+        )}
+        {topPDriftValue && (
+          <span
+            className="codex-pool-card-top-p-warning"
+            title={t('codex.requestDiagnostics.topPDrift.accountTooltip', { value: topPDriftValue })}
+          >
+            <AlertTriangle size={12} aria-hidden="true" />
+            {t('codex.requestDiagnostics.topPDrift.badge', { value: topPDriftValue })}
+          </span>
         )}
       </div>
       <div className="codex-pool-card-actions">

@@ -96,6 +96,39 @@ export function hasRequestFirstResponse(value: number | null | undefined): value
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+export const TOP_P_DRIFT_THRESHOLD = 0.005;
+const TOP_P_DRIFT_EPSILON = 1e-12;
+
+export function formatObservedTopP(value: number | null | undefined): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Number(value.toFixed(6)).toString();
+}
+
+export function hasTopPDriftWarning(input: {
+  clientSentTopP?: boolean | null;
+  observedTopP?: number | null;
+  topPDriftWarning?: boolean | null;
+} | null | undefined): boolean {
+  if (!input || input.clientSentTopP) return false;
+  if (typeof input.observedTopP !== 'number' || !Number.isFinite(input.observedTopP)) return false;
+  if (input.topPDriftWarning === false) return false;
+  return Math.abs(input.observedTopP - 1) + TOP_P_DRIFT_EPSILON >= TOP_P_DRIFT_THRESHOLD;
+}
+
+export function resolveRequestTopPDrift(
+  event: Pick<CodexLocalAccessUsageEvent, 'clientSentTopP' | 'observedTopP' | 'topPDriftWarning'>,
+  detail?: Pick<CodexLocalAccessRequestDetail, 'attempts'> | null,
+): { observedTopP: number; formatted: string } | null {
+  const attempts = detail?.attempts ?? [];
+  const matchedAttempt = [...attempts]
+    .reverse()
+    .find((attempt) => attempt.transport !== 'preflight' && hasTopPDriftWarning(attempt));
+  const source = matchedAttempt ?? (hasTopPDriftWarning(event) ? event : null);
+  if (!source || source.observedTopP == null) return null;
+  const formatted = formatObservedTopP(source.observedTopP);
+  return formatted ? { observedTopP: source.observedTopP, formatted } : null;
+}
+
 // A 429 alone does not identify a local rejection. Never attribute a retry
 // with previous upstream attempts or incomplete diagnostics to an unsent request.
 export function accountQueueTimeout(

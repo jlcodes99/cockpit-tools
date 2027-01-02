@@ -7730,6 +7730,15 @@
       "cloudflareGatewayError": "Cloudflare ağ geçidi hatası (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Bildirilen model",
       "responseModelDiffers": "Bildirilen model gönderilen modelden farklı.",
+      "topPDrift": {
+        "title": "top_p sapma uyarısı",
+        "badge": "top_p {{value}}",
+        "detail": "İstemci top_p göndermedi ancak üst akış {{value}} döndürdü. Olası parametre sapması — Pelican parmak izi yeniden kontrolü çalıştırmanız önerilir (yalnızca uyarı; hesap devre dışı bırakılmadı).",
+        "observed": "Gözlemlenen top_p",
+        "clientSent": "İstemci top_p gönderdi",
+        "attemptHint": "İstemci top_p olmadan {{value}} gözlemlendi; Pelican yeniden kontrolü önerilir (yalnızca uyarı, devre dışı bırakılmadı).",
+        "accountTooltip": "İstemci top_p olmadan son istekte üst akış top_p = {{value}} gözlemlendi. Pelican yeniden kontrolü önerilir (yalnızca uyarı; hesap devre dışı bırakılmadı)."
+      },
       "requestSizeTitle": "İstek boyutu",
       "requestSizeHint": "Sıkıştırması açılmış istemci JSON boyutu; alanlar sıkıştırılmış biçimli JSON baytlarıyla ölçülür. Yalnızca boyutlar kaydedilir.",
       "requestBytes": "İstek",

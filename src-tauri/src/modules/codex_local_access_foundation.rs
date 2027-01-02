@@ -805,6 +805,9 @@ struct RuntimeAccountHealth {
     sidecar_scheduler_available: Option<bool>,
     sidecar_scheduler_reason: Option<String>,
     sidecar_scheduler_next_retry_at: Option<i64>,
+    last_observed_top_p: Option<f64>,
+    last_observed_top_p_at: Option<i64>,
+    top_p_drift_warning: bool,
 }
 
 #[derive(Debug, Clone, Default)]

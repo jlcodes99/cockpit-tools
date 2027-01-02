@@ -7730,6 +7730,15 @@
       "cloudflareGatewayError": "Błąd bramy Cloudflare (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Zgłoszony model",
       "responseModelDiffers": "Zgłoszony model różni się od wysłanego.",
+      "topPDrift": {
+        "title": "Ostrzeżenie o odchyleniu top_p",
+        "badge": "top_p {{value}}",
+        "detail": "Klient nie wysłał top_p, ale upstream zwrócił {{value}}. Możliwe odchylenie parametru — rozważ ponowne sprawdzenie odcisku Pelican (tylko ostrzeżenie; konto nie zostało wyłączone).",
+        "observed": "Zaobserwowany top_p",
+        "clientSent": "Klient wysłał top_p",
+        "attemptHint": "Zaobserwowano {{value}} bez top_p klienta; zalecana ponowna weryfikacja Pelican (tylko ostrzeżenie, bez wyłączania).",
+        "accountTooltip": "Ostatnie żądanie bez top_p klienta zaobserwowało upstream top_p = {{value}}. Rozważ ponowne sprawdzenie Pelican (tylko ostrzeżenie; konto nie zostało wyłączone)."
+      },
       "requestSizeTitle": "Rozmiar żądania",
       "requestSizeHint": "Rozmiar rozpakowanego JSON klienta; pola w bajtach zwartego JSON. Zapisywane są tylko rozmiary.",
       "requestBytes": "Żądanie",

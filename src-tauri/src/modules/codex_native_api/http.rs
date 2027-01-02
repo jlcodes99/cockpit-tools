@@ -966,6 +966,7 @@ async fn forward_with_policy(
         tracker.payload_with("upstream_response", "http", &headers, || response.to_string());
         tracker.set_retry_after(observation.retry_after);
         tracker.response_tier(observation.service_tier.as_deref());
+        tracker.observe_top_p(observation.observed_top_p);
         tracker.capture_response_error(
             observation.error_message.as_deref(),
             observation.credential_scope,
@@ -1093,6 +1094,7 @@ async fn forward_with_policy(
             tracker.record_response_model(&prepared.route, value);
         }
         tracker.response_tier(value.get("service_tier").and_then(Value::as_str));
+        tracker.observe_top_p(super::diagnostics::extract_observed_top_p(value));
         if let Err(error) = mapping::observe_event(&state, &prepared, value).await {
             tracker.fail(&error).await;
             return Err(error);
@@ -1375,6 +1377,7 @@ impl StreamingResponse {
                 let changed = super::replay_wire::instructions(&self.prepared.source_body, &mut event) | self.wire.stamp_event(&mut event);
                 self.tracker
                     .response_tier(self.observation.service_tier.as_deref());
+                self.tracker.observe_top_p(self.observation.observed_top_p);
                 self.tracker.capture_usage(&self.observation.usage);
                 self.tracker.capture_transient_rate_limit(self.observation.transient_rate_limit);
                 if matches!(

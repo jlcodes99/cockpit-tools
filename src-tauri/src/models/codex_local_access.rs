@@ -1460,6 +1460,12 @@ pub struct CodexLocalAccessUsageEvent {
     /// Request reasoning effort (e.g. low/medium/high/xhigh/max), when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub client_sent_top_p: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_top_p: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub top_p_drift_warning: bool,
     #[serde(default)]
     pub success: bool,
     #[serde(default)]
@@ -1763,6 +1769,12 @@ pub struct CodexLocalAccessRequestAttempt {
     pub model_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_model: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub client_sent_top_p: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_top_p: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub top_p_drift_warning: bool,
     #[serde(default)]
     pub transport: String,
     #[serde(default)]
@@ -1875,6 +1887,12 @@ pub struct CodexLocalAccessAccountHealth {
     pub scheduler_reason: Option<String>,
     pub scheduler_next_retry_at: Option<i64>,
     pub cooldowns: Vec<CodexLocalAccessAccountCooldown>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_observed_top_p: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_observed_top_p_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub top_p_drift_warning: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

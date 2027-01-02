@@ -7730,6 +7730,15 @@
       "cloudflareGatewayError": "Chyba brány Cloudflare (HTTP {{status}}, Ray ID {{ray}})",
       "responseModel": "Hlášený model",
       "responseModelDiffers": "Hlášený model se liší od odeslaného.",
+      "topPDrift": {
+        "title": "Upozornění na odchylku top_p",
+        "badge": "top_p {{value}}",
+        "detail": "Klient neposlal top_p, ale upstream vrátil {{value}}. Možná odchylka parametru — zvažte opětovnou kontrolu otisku Pelican (pouze upozornění; účet nebyl zakázán).",
+        "observed": "Zjištěné top_p",
+        "clientSent": "Klient poslal top_p",
+        "attemptHint": "Zjištěno {{value}} bez klientského top_p; doporučena kontrola Pelican (pouze upozornění, účet nezakázán).",
+        "accountTooltip": "Poslední požadavek bez klientského top_p zaznamenal upstream top_p = {{value}}. Zvažte kontrolu Pelican (pouze upozornění; účet nebyl zakázán)."
+      },
       "requestSizeTitle": "Velikost požadavku",
       "requestSizeHint": "Velikost dekomprimovaného JSON klienta; pole v bajtech kompaktního JSON. Zaznamenávají se pouze velikosti.",
       "requestBytes": "Požadavek",

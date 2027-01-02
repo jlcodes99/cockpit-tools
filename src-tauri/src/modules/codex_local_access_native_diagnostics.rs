@@ -83,6 +83,9 @@ fn native_diagnostic_detail(
                 account_email: item.account_email,
                 model_id: item.model_id,
                 response_model: item.response_model,
+                client_sent_top_p: item.client_sent_top_p,
+                observed_top_p: item.observed_top_p,
+                top_p_drift_warning: item.top_p_drift_warning,
                 request_size: item.request_size,
                 upstream_request_bytes: item.upstream_request_bytes,
                 responses_history_rejection: item.responses_history_rejection,
@@ -751,4 +754,122 @@ fn quota_resume_requires_fresh_complete_subscription_pool() {
     other.auth_mode = CodexAuthMode::Apikey;
     other.openai_api_key = Some("fixture".into());
     assert!(summary(&[account, other], 2000)["resumeReady"].is_null());
+}
+
+#[test]
+fn top_p_observation_persists_via_attempts_json_and_stays_legacy_compatible() {
+    // 1) Legacy JSON without top_p fields deserializes cleanly.
+    let legacy_attempt: CodexLocalAccessRequestAttempt = serde_json::from_value(json!({
+        "sequence": 1,
+        "accountId": "legacy-acct",
+        "modelId": "gpt-5.4",
+        "transport": "http",
+        "startedAtMs": 1700000000000_i64,
+        "latencyMs": 100,
+        "status": 200,
+        "success": true
+    }))
+    .unwrap();
+    assert!(!legacy_attempt.client_sent_top_p);
+    assert_eq!(legacy_attempt.observed_top_p, None);
+    assert!(!legacy_attempt.top_p_drift_warning);
+
+    let legacy_event: CodexLocalAccessUsageEvent = serde_json::from_value(json!({
+        "timestamp": 1700000000000_i64,
+        "requestId": "req-legacy",
+        "accountId": "legacy-acct",
+        "modelId": "gpt-5.4",
+        "success": true
+    }))
+    .unwrap();
+    assert!(!legacy_event.client_sent_top_p);
+    assert_eq!(legacy_event.observed_top_p, None);
+    assert!(!legacy_event.top_p_drift_warning);
+
+    // 2) End-to-end DB roundtrip via existing attempts_json without schema changes.
+    let conn = open_local_access_logs_db_once(std::path::Path::new(":memory:"), true).unwrap();
+    for (req_id, client_sent, observed, expect_warn) in [
+        ("req-top-p-drift", false, Some(0.98), true),
+        ("req-top-p-normal", false, Some(1.0), false),
+        ("req-top-p-client", true, Some(0.98), false),
+    ] {
+        let mut ctx = NativeDiagnosticContext::default();
+        ctx.request_id = req_id.into();
+        ctx.started_at_ms = 1_700_000_000_000;
+        ctx.attempts.push(crate::modules::codex_native_api::diagnostics::DiagnosticAttempt {
+            sequence: 1,
+            account_id: "acct-top-p".into(),
+            model_id: "gpt-5.4".into(),
+            transport: "http".into(),
+            started_at_ms: 1_700_000_000_000,
+            latency_ms: 50,
+            status: Some(200),
+            success: true,
+            client_sent_top_p: client_sent,
+            observed_top_p: observed,
+            // Deliberately pass wrong flag for client_sent=true to verify normalizer enforces truth.
+            top_p_drift_warning: true,
+            ..Default::default()
+        });
+        let detail = native_diagnostic_detail(ctx, false);
+        assert_eq!(detail.attempts[0].client_sent_top_p, client_sent);
+        assert_eq!(detail.attempts[0].observed_top_p, observed);
+        assert_eq!(detail.attempts[0].top_p_drift_warning, expect_warn);
+        insert_request_diagnostic(&conn, detail).unwrap();
+
+        let event = CodexLocalAccessUsageEvent {
+            request_id: req_id.into(),
+            account_id: "acct-top-p".into(),
+            model_id: "gpt-5.4".into(),
+            timestamp: 1_700_000_000_000,
+            success: true,
+            http_status: Some(200),
+            ..Default::default()
+        };
+        insert_local_access_usage_event(&conn, &event).unwrap();
+        crate::modules::codex_request_summary::refresh_request(&conn, req_id).unwrap();
+
+        let auth_select = request_logs_authorization_fallback_select(&conn).unwrap();
+        let sql = format!("SELECT request_logs.*, {auth_select} FROM request_logs WHERE request_id = ?1");
+        let loaded = conn.query_row(&sql, [req_id], usage_event_from_row).unwrap();
+        assert_eq!(loaded.client_sent_top_p, client_sent, "{req_id}");
+        assert_eq!(loaded.observed_top_p, observed, "{req_id}");
+        assert_eq!(loaded.top_p_drift_warning, expect_warn, "{req_id}");
+
+        let summary_json: String = conn
+            .query_row(
+                "SELECT data_json FROM request_display_summaries WHERE request_id = ?1",
+                [req_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let summary: Value = serde_json::from_str(&summary_json).unwrap();
+        assert_eq!(summary["observedTopP"].as_f64(), observed, "{req_id}");
+        assert_eq!(summary["clientSentTopP"].as_bool(), Some(client_sent), "{req_id}");
+        assert_eq!(summary.get("topPDriftWarning").and_then(Value::as_bool).unwrap_or(false), expect_warn, "{req_id}");
+    }
+
+    // 3) Runtime account health snapshot exposes warning-only top_p without affecting availability.
+    let mut runtime = GatewayRuntime::default();
+    let collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled": true,
+        "port": 1455,
+        "apiKey": "fixture",
+        "accountIds": ["acct-top-p"],
+        "createdAt": 1,
+        "updatedAt": 2
+    }))
+    .unwrap();
+    runtime.collection = Some(collection);
+    let health = runtime.account_health.entry("acct-top-p".into()).or_default();
+    health.last_observed_top_p = Some(0.98);
+    health.last_observed_top_p_at = Some(1_700_000_000_000);
+    health.top_p_drift_warning = true;
+    let snapshot = build_account_health_snapshot(&runtime);
+    assert_eq!(snapshot.len(), 1);
+    assert!(snapshot[0].available, "top_p drift warning must never disable account");
+    assert_eq!(snapshot[0].consecutive_failures, 0);
+    assert!(snapshot[0].cooldowns.is_empty());
+    assert_eq!(snapshot[0].last_observed_top_p, Some(0.98));
+    assert!(snapshot[0].top_p_drift_warning);
 }

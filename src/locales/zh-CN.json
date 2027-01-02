@@ -7984,6 +7984,15 @@
       "cloudflareGatewayError": "Cloudflare 网关错误（HTTP {{status}}，Ray ID {{ray}}）",
       "responseModel": "上游回报模型",
       "responseModelDiffers": "上游回报的模型与发送的模型不同。",
+      "topPDrift": {
+        "title": "top_p 参数偏移预警",
+        "badge": "top_p {{value}}",
+        "detail": "未传 top_p 但上游回显 {{value}}，疑似参数偏移，建议运行 Pelican 指纹复检（仅预警，未自动停号）。",
+        "observed": "上游回报 top_p",
+        "clientSent": "客户端已传 top_p",
+        "attemptHint": "未传 top_p 却观测到 {{value}}，建议运行 Pelican 指纹复检（仅预警，未自动停号）。",
+        "accountTooltip": "最近一次未传 top_p 请求观测到上游回显 {{value}}，疑似参数偏移，建议运行 Pelican 指纹复检（仅预警，未自动停号）。"
+      },
       "requestSizeTitle": "请求体积",
       "requestSizeHint": "按解压后的客户端 JSON 统计；各字段为紧凑 JSON 字节数，仅记录大小。",
       "requestBytes": "请求",

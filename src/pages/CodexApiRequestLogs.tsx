@@ -6,12 +6,12 @@ import { useDurableUiSetting } from "../hooks/useDurableUiSetting";
 import { previewDurableUiSetting, readDurableUiSetting } from "../utils/durableUiSettings";
 import { CodexOutputSpeed } from "../components/codex/CodexOutputSpeed";
 import { aggregateOutputSpeed, formatOutputSpeed } from "../utils/codexOutputSpeed";
-import { Check, CircleAlert, Columns3, Route, SlidersHorizontal, X, Zap } from "lucide-react";
+import { AlertTriangle, Check, CircleAlert, Columns3, Route, SlidersHorizontal, X, Zap } from "lucide-react";
 import { SingleSelectDropdown } from "../components/SingleSelectDropdown";
 import { PaginationControls } from "../components/PaginationControls";
 import { CodexRequestProxyLabel } from "../components/codex/CodexRequestProxyLabel";
 import { CodexRequestDetailModal } from "../components/codex/CodexRequestDetailModal";
-import { requestUsageStatus, authorizationFallbackReasonKey, authorizationFallbackSummaryKey, hasRequestFirstResponse, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestedServiceTierLabelKey } from "../utils/codexRequestDiagnostics";
+import { requestUsageStatus, authorizationFallbackReasonKey, authorizationFallbackSummaryKey, formatObservedTopP, hasRequestFirstResponse, hasTopPDriftWarning, recordedReasoningLabel, recordedServiceTierAdaptation, requestAuthorizationRouteKey, requestedServiceTierLabelKey } from "../utils/codexRequestDiagnostics";
 import { resolveCodexApiServiceLogModelPair } from "../utils/codexApiServiceLogModel";
 import type { CodexLocalAccessUsageEvent } from "../types/codexLocalAccess";
 import type { RequestLogKindFilter, RequestLogStatusFilter } from "./CodexApiServicePage";
@@ -520,6 +520,7 @@ export function CodexApiRequestLogs(props: Props) {
                           : sourceLabels.unknown;
                         const instanceLabel = resolveClientInstanceLabel(event.clientInstanceId, codexInstances, t);
                         const reasoning = event.reasoningEffort && recordedReasoningLabel(event.reasoningEffort, t);
+                        const topPDriftValue = hasTopPDriftWarning(event) ? formatObservedTopP(event.observedTopP) : null;
                         return <tr key={`${event.timestamp}-${event.requestId || event.apiKeyId}-${index}`}>
                           {columnVisible("time") && <td><span className="codex-request-log-time">{formatDateTime(event.timestamp)}</span></td>}
                           {columnVisible("model") && <td>
@@ -541,6 +542,7 @@ export function CodexApiRequestLogs(props: Props) {
                           {columnVisible("result") && <td>
                             <div className="codex-request-log-stack">
                               <span className={`codex-api-service-pill ${event.success ? "success" : "error"}`}>{event.success ? t("codex.localAccess.requestLogSuccess", "成功") : t("codex.localAccess.requestLogFailed", "失败")}</span>
+                              {topPDriftValue && <span className="codex-api-service-pill codex-request-log-top-p-warning" title={t("codex.requestDiagnostics.topPDrift.detail", { value: topPDriftValue })}><AlertTriangle size={12} aria-hidden="true" />{t("codex.requestDiagnostics.topPDrift.badge", { value: topPDriftValue })}</span>}
                               {fallbackSummaryKey && <span className="codex-api-service-pill muted codex-request-log-fallback" title={`${fallbackAccount} · ${t(authorizationFallbackReasonKey(event.authorizationFallback!.reason))}`}><Route size={12} aria-hidden="true" />{t(fallbackSummaryKey)}</span>}
                               {event.httpStatus ? <span>{t("codex.apiService.logs.httpStatus", { status: event.httpStatus, defaultValue: "HTTP {{status}}" })}</span> : null}
                               {(event.errorCategory || errorDetail) && <span className="codex-request-log-truncate codex-request-log-error" title={fullErrorDetail || event.errorCategory}>{event.errorCategory || errorDetail}</span>}
