@@ -12,6 +12,7 @@
 
 ### 新增
 
+- Codex API 账号池的成员详情可查看已获取的 ChatGPT Skydive 额度和重置时间。 [#4276](https://github.com/jlcodes99/cockpit-tools/pull/4276)
 - Codex 测智支持按账号定时检查模型指纹，默认连续 3 次有效异常后提醒。可分别开启自动切号排除和暂停 API 派发，原有绑定和保底设置保留，排除可手动解除。 [#4193](https://github.com/jlcodes99/cockpit-tools/issues/4193) [#4208](https://github.com/jlcodes99/cockpit-tools/pull/4208)
 - Codex API 账号卡片可分别查看 Kimi Code 的 5 小时、周、会员月度和 Code 月度额度。账号池成员还可查看本地网关用量和按额度采样时点折算的整窗估值。 [#4222](https://github.com/jlcodes99/cockpit-tools/pull/4222) [#4221](https://github.com/jlcodes99/cockpit-tools/issues/4221)
 - WorkBuddy 与 CodeBuddy CN 可分别回看最近一次模型探测。按批保存已完成状态和结构化诊断，未完成项和过期结果会标明，历史中不保留模型回复。 [#4032](https://github.com/jlcodes99/cockpit-tools/pull/4032)
@@ -23,9 +24,12 @@
 
 ### 优化
 
+- Codex API 日志补充了本地拒绝后重新选号及额度预留后重建候选列表的原因和次数，账号标识已脱敏。 [#4272](https://github.com/jlcodes99/cockpit-tools/pull/4272)
+- Codex 重新授权时可在官方登录与浏览器授权间切换，保留目标账号并优先匹配其验证码。打开或复制授权链接后，关闭弹框可在后台继续授权。 [#4275](https://github.com/jlcodes99/cockpit-tools/pull/4275)
+- Codex 浏览器授权完成后的回调页跟随应用语言显示。 [#4278](https://github.com/jlcodes99/cockpit-tools/pull/4278)
 - Codex 大请求在拥塞缓解后可逐步恢复并发。排队和内部重试共用等待时间，超时会区分本地等待和上游限流。同一网关运行期间，客户端可复用同一请求的 Idempotency-Key 识别近期重复提交。 [#4218](https://github.com/jlcodes99/cockpit-tools/pull/4218)
-- Codex API 使用「优先高配额」时，同等条件下，新会话优先分给当前绑定会话较少的账号。已有会话、指定账号与父子任务的归属规则保持不变。 [#4179](https://github.com/jlcodes99/cockpit-tools/pull/4179)
-- K3.2 Flash 和已声明兼容的 Responses 路由可通过函数调用保留客户端工具搜索，HTTP 和 WebSocket 均支持。显式关闭搜索的设置仍然生效。 [#4224](https://github.com/jlcodes99/cockpit-tools/pull/4224) [#4223](https://github.com/jlcodes99/cockpit-tools/issues/4223)
+- Codex API 使用「优先高配额」时，同等条件下，包括 WebSocket 在内的新会话优先分给当前绑定会话较少的账号。已有会话、指定账号与父子任务的归属规则保持不变。 [#4179](https://github.com/jlcodes99/cockpit-tools/pull/4179) [#4271](https://github.com/jlcodes99/cockpit-tools/pull/4271)
+- Kimi Code 官方端点的 K3.1 Pro、K3.2 Flash 和已声明兼容的 Responses 路由可通过函数调用保留客户端工具搜索，HTTP 和 WebSocket 均支持。显式关闭搜索的设置仍然生效。 [#4224](https://github.com/jlcodes99/cockpit-tools/pull/4224) [#4223](https://github.com/jlcodes99/cockpit-tools/issues/4223) [#4285](https://github.com/jlcodes99/cockpit-tools/pull/4285)
 - 邮件预览只读取响应的前 512 KiB，请求失败时不再显示含私密参数的完整地址。 [#4236](https://github.com/jlcodes99/cockpit-tools/pull/4236)
 - 本地 WebSocket 拒绝来自未受信任网页的连接。切号客户端提供令牌时会校验令牌，原有未传令牌的客户端仍可使用。 [#4239](https://github.com/jlcodes99/cockpit-tools/pull/4239)
 - 导入、删除账号和恢复 WebDAV 备份时会检查文件名和路径。批量删除遇到无效账号路径时，不会先删掉其他有效账号。 [#4240](https://github.com/jlcodes99/cockpit-tools/pull/4240)
@@ -39,6 +43,12 @@
 
 ### 修复
 
+- WorkBuddy 模型探测可识别同一模型的 -free 别名。探测成功与免费额度用尽分别显示，免费额度不足不会再被当成模型限流。 [#4265](https://github.com/jlcodes99/cockpit-tools/pull/4265)
+- Codex 桌面切号后会在启动前准备目标账号的本地项目分组。切号并启动时，会话维护只执行一次。 [#4273](https://github.com/jlcodes99/cockpit-tools/pull/4273)
+- 修复 Codex Code Review 配额重置时间以毫秒返回或缺少有效绝对时间时的倒计时异常。 [#4277](https://github.com/jlcodes99/cockpit-tools/pull/4277)
+- Windows 更新会核对当前安装目录，避免更新到另一位置。无法确认目录时会提示手动下载并选择原目录。 [#4280](https://github.com/jlcodes99/cockpit-tools/pull/4280) [#4279](https://github.com/jlcodes99/cockpit-tools/issues/4279)
+- Codex 后台刷新、保活和定时唤醒会跳过已确认需要重新授权的账号，其余账号继续执行。保留账号池配置，重新授权后可恢复使用。 [#4282](https://github.com/jlcodes99/cockpit-tools/pull/4282)
+- 修复 Codex 桌面端深色主题下悬停底部额度胶囊时文字看不清的问题。 [#4297](https://github.com/jlcodes99/cockpit-tools/pull/4297)
 - Codex 会话用量汇总和请求明细按 API 服务中保存的模型价格估算费用。修改价格后重新查询即可更新估值，无需重建历史记录。 [#4220](https://github.com/jlcodes99/cockpit-tools/pull/4220) [#4219](https://github.com/jlcodes99/cockpit-tools/issues/4219)
 - 恢复 Orca 会话时，独立的子任务通知不会再因缺少对应工具调用而丢失。 [#4227](https://github.com/jlcodes99/cockpit-tools/pull/4227) [#4226](https://github.com/jlcodes99/cockpit-tools/issues/4226)
 - 全局代理只填写 IP 和端口时，Codex API 服务按 HTTP 使用该地址。单独设置的服务代理仍然优先。 [#4225](https://github.com/jlcodes99/cockpit-tools/pull/4225)

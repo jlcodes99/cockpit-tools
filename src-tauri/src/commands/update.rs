@@ -181,14 +181,14 @@ pub fn update_log(level: String, message: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn get_update_runtime_info() -> Result<UpdateRuntimeInfo, String> {
+pub async fn get_update_runtime_info(app: tauri::AppHandle) -> Result<UpdateRuntimeInfo, String> {
     tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        tokio::task::spawn_blocking(linux_updater::get_update_runtime_info),
+        tokio::task::spawn_blocking(move || linux_updater::get_update_runtime_info(&app)),
     )
     .await
     .map_err(|_| "UPDATE_RUNTIME_DETECTION_TIMEOUT")?
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

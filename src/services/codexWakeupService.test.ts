@@ -48,6 +48,8 @@ test('quota skips survive progress and history mapping and are not labeled as fa
     assert.equal(getCodexWakeupNotice(mixed, kind, t), `codex.wakeup.notice${kind}Finished · codex.wakeup.quotaSkipped 1`);
   }
   assert.equal(getCodexWakeupTaskResult(task, t).summary, 'codex.wakeup.quotaExhausted');
+  assert.equal(getCodexWakeupTaskResult({ ...task, last_status: 'skipped_auth_required' }, t).summary,
+    'codex.wakeup.skippedAuth');
 });
 
 test('codexWakeupService maps accountStaggerMinutes, staggerProgress, and cancelStaggerRound', async () => {

@@ -221,6 +221,7 @@ pub(super) fn eligible(
         && !account.is_agent_identity_auth()
         && !account.is_web_session_auth()
         && !codex_account::is_pending_oauth_account(account)
+        && !codex_account::is_account_background_auth_blocked(account)
         && policy_allows(&account.id, policy)
         && DISABLED_EMAILS.lock().ok().is_some_and(|overrides| {
             overrides.as_ref().is_some_and(|emails| {
@@ -506,6 +507,57 @@ mod activity_probe_tests {
         let later = now + SQLITE_METADATA_RECHECK + Duration::from_secs(4);
         assert_eq!(probe.indexed_rollouts(home.path(), later), vec![second, first]);
         assert_eq!(probe.rollout_index.as_ref().unwrap().1, later);
+    }
+
+    #[test]
+    fn eligible_skips_auth_blocked_accounts_and_recovers() {
+        use crate::models::codex::{CodexQuotaErrorInfo, CodexTokens};
+
+        let mut overrides = DISABLED_EMAILS.lock().unwrap();
+        let previous = overrides.replace(HashSet::new());
+        drop(overrides);
+
+        let settings = config::UserConfig {
+            codex_auto_refresh_minutes: 5,
+            codex_auto_refresh_plan_types: vec!["plus".into()],
+            ..config::UserConfig::default()
+        };
+        let policy = (true, HashSet::new(), HashSet::new());
+        let make = |id: &str| {
+            let mut account = CodexAccount::new(
+                id.into(),
+                format!("{id}@example.invalid"),
+                CodexTokens {
+                    id_token: "fixture-id".into(),
+                    access_token: "fixture-access".into(),
+                    refresh_token: Some("fixture-refresh".into()),
+                },
+            );
+            account.plan_type = Some("plus".into());
+            account
+        };
+
+        let healthy = make("healthy");
+        let mut reauth = make("reauth");
+        reauth.requires_reauth = true;
+        let mut deactivated = make("deactivated");
+        deactivated.quota_error = Some(CodexQuotaErrorInfo {
+            code: Some("account_deactivated".into()),
+            message: "API 返回错误 403 Forbidden [error_code:account_deactivated]".into(),
+            timestamp: 1,
+        });
+
+        assert!(eligible(&healthy, &settings, &policy));
+        assert!(!eligible(&reauth, &settings, &policy));
+        assert!(!eligible(&deactivated, &settings, &policy));
+
+        reauth.requires_reauth = false;
+        deactivated.quota_error = None;
+        assert!(eligible(&reauth, &settings, &policy));
+        assert!(eligible(&deactivated, &settings, &policy));
+
+        let mut overrides = DISABLED_EMAILS.lock().unwrap();
+        *overrides = previous;
     }
 }
 

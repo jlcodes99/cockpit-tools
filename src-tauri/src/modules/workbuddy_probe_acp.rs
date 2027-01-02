@@ -16,12 +16,14 @@ fn normalized_model_name(value: &str) -> String {
         .collect()
 }
 
-// Only this billing alias has been observed. A Lite variant can be a different model.
+// The server may route a paid model name to its `-free` billing alias
+// (e.g. hy4.1-flash -> hy4.1-flash-free, deepseek-v4.1-flash -> deepseek-v4.1-flash-free).
+// A Lite variant or a different model family is still a real mismatch.
 fn models_equivalent(ran: &str, expected: &str) -> bool {
     let ran = normalized_model_name(ran);
     let expected = normalized_model_name(expected);
     ran.is_empty() || expected.is_empty() || ran == expected
-        || (ran == "hy41flashfree" && expected == "hy41flash")
+        || ran.strip_suffix("free") == Some(expected.as_str())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -517,7 +519,8 @@ mod probe_classification_tests {
         assert!(models_equivalent("HY4.1-FLASH-FREE", "hy4.1-flash"));
         assert!(!models_equivalent("hy4.1-pro", "hy4.1-flash"));
         assert!(!models_equivalent("hy4.1-flash-lite", "hy4.1-flash"));
-        assert!(!models_equivalent("other-free", "other"));
+        assert!(models_equivalent("deepseek-v4.1-flash-free", "deepseek-v4.1-flash"));
+        assert!(models_equivalent("other-free", "other"));
         assert!(!models_equivalent("glm-5.4", "hy4.1-flash"));
     }
 

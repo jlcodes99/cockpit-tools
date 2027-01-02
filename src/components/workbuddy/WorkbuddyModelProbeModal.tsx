@@ -10,7 +10,8 @@ import { onProbeHistoryComplete, probeCell, readProbeHistory, recordProbeRun, ty
  * - 结果同步到账号卡片标识（可点 × 关闭）；默认测试后销毁会话
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useStaticCountdownNow } from '../../hooks/useStaticCountdownNow';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Crosshair, HelpCircle, Loader2, Search, X, XCircle, AlertTriangle, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CodebuddyAccount } from '../../types/codebuddy';
@@ -40,6 +41,7 @@ type CellStatus = 'incomplete' | 'pending' | 'running' | 'available' | 'rate_lim
 
 interface CellState {
   status: CellStatus;
+  freeQuota?: ModelFreeQuota | null;
   result?: WorkbuddyModelProbeResult;
   error?: string;
   resetAt?: number;
@@ -112,7 +114,8 @@ function formatShortTime(timestamp: number): string {
   return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function ProbeFreeQuota({ platform, accountId, model }: {
+export function ProbeFreeQuota({ platform, accountId, model, onQuota }: {
+  onQuota?: (key: string, value: ModelFreeQuota | null) => void;
   platform: WorkbuddyProbePlatform; accountId: string; model: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -123,10 +126,17 @@ export function ProbeFreeQuota({ platform, accountId, model }: {
     let active = true;
     setQuota('loading');
     void fetchBuddyModelFreeQuota(platform, accountId, model).then(result => {
-      if (active) { setNow(Date.now()); setQuota(result); }
-    }, () => { if (active) setQuota('failed'); });
+      if (!active) return;
+      setNow(Date.now());
+      setQuota(result);
+      onQuota?.(cellKey(accountId, model), result);
+    }, () => {
+      if (!active) return;
+      setQuota('failed');
+      onQuota?.(cellKey(accountId, model), null);
+    });
     return () => { active = false; };
-  }, [platform, accountId, model, attempt]);
+  }, [platform, accountId, model, attempt, onQuota]);
   const resetAt = typeof quota === 'object' ? quota?.resetAt : null;
   useEffect(() => {
     if (!resetAt || resetAt <= now) return;
@@ -187,6 +197,13 @@ export function WorkbuddyModelProbeModal({
   const [catalogState, setCatalogState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [keepConversation, setKeepConversation] = useState(false);
   const [cells, setCells] = useState<Record<string, CellState>>({});
+  // Reuse the detail read without a second request for every matrix cell.
+  const onQuota = useCallback((key: string, freeQuota: ModelFreeQuota | null) => {
+    setCells(previous => previous[key]?.result
+      ? { ...previous, [key]: { ...previous[key], freeQuota } } : previous);
+  }, []);
+  const quotaResets = useMemo(() => Object.values(cells).map(cell => cell.freeQuota?.resetAt), [cells]);
+  const quotaNow = useStaticCountdownNow(quotaResets);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [activeCell, setActiveCell] = useState<string | null>(null);
@@ -361,7 +378,7 @@ export function WorkbuddyModelProbeModal({
   }, [cells]);
 
   const diagnostic = (message: string) => {
-    if (message === 'WORKBUDDY_PROBE_RATE_LIMITED') return t('workbuddy.modelProbe.status_rate_limited');
+    if (message.startsWith('WORKBUDDY_PROBE_RATE_LIMITED')) return t('workbuddy.modelProbe.status_rate_limited');
     if (message.startsWith('WORKBUDDY_PROBE_')) {
       return t('workbuddy.modelProbe.protocolFailure') + ' (' + message + ')';
     }
@@ -523,9 +540,9 @@ export function WorkbuddyModelProbeModal({
                     </span>
                   </div>
                   {activePair.cell?.result && (
-                    <ProbeFreeQuota key={activeCell} platform={platform} accountId={activePair.accountId} model={activePair.model} />
+                    <ProbeFreeQuota onQuota={onQuota} key={activeCell} platform={platform} accountId={activePair.accountId} model={activePair.model} />
                   )}
-                  {activePair.cell?.result?.message && activePair.cell.result.message !== 'WORKBUDDY_PROBE_RATE_LIMITED'
+                  {activePair.cell?.result?.message && !activePair.cell.result.message.startsWith('WORKBUDDY_PROBE_RATE_LIMITED')
                     && <p>{diagnostic(activePair.cell.result.message)}</p>}
                   {activePair.cell?.error && <p>{diagnostic(activePair.cell.error)}</p>}
                   {activePair.cell?.httpStatus && <p>HTTP {activePair.cell.httpStatus}</p>}
@@ -598,6 +615,8 @@ export function WorkbuddyModelProbeModal({
                               const key = cellKey(account.id, model);
                               const cell = cells[key] ?? { status: history ? 'incomplete' as const : 'pending' as const };
                               const meta = statusMeta(cell.status);
+                              const freeExhausted = cell.status === 'available' && cell.freeQuota?.remainPercent === 0
+                                && (!cell.freeQuota.resetAt || cell.freeQuota.resetAt > quotaNow);
                               const Icon = meta.icon;
                               const resetAt = cell.result?.status === 'rate_limited'
                                 ? parseProbeResetAt(cell.result.message)
@@ -617,6 +636,7 @@ export function WorkbuddyModelProbeModal({
                                       aria-hidden="true"
                                     />
                                     <span>{t(`workbuddy.modelProbe.${meta.key}`)}</span>
+                                    {freeExhausted && <span className="wb-probe-cell-sub">{t('workbuddy.modelProbe.freeQuotaExhausted')}</span>}
                                     {resetAt && <span className="wb-probe-cell-sub">{formatShortTime(resetAt)}</span>}
                                   </button>
                                 </td>

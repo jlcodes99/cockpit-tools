@@ -402,6 +402,7 @@ pub(crate) fn save_subscription_refresh(
     }
     let previous_plan = current.plan_type.clone();
     let previous_error = current.subscription_query_last_error.clone();
+    let previous_requires_reauth = current.requires_reauth;
     current.account_id = refreshed.account_id.clone();
     if current.plan_type == original.plan_type {
         current.plan_type = refreshed.plan_type.clone();
@@ -411,6 +412,21 @@ pub(crate) fn save_subscription_refresh(
     current.subscription_query_last_success_at = refreshed.subscription_query_last_success_at;
     current.subscription_query_next_retry_at = refreshed.subscription_query_next_retry_at;
     current.subscription_query_last_error = refreshed.subscription_query_last_error.clone();
+    let newly_revoked = refreshed.requires_reauth
+        && (!original.requires_reauth
+            || (refreshed.reauth_reason != original.reauth_reason
+                && refreshed
+                    .reauth_reason
+                    .as_deref()
+                    .is_some_and(is_server_revoked_refresh_error)
+                && !original
+                    .reauth_reason
+                    .as_deref()
+                    .is_some_and(is_server_revoked_refresh_error)));
+    if newly_revoked {
+        current.requires_reauth = true;
+        current.reauth_reason = refreshed.reauth_reason.clone();
+    }
 
     save_account_after_workspace_update(&mut current, original.account_id.as_deref())?;
     if current.plan_type != previous_plan
@@ -426,6 +442,7 @@ pub(crate) fn save_subscription_refresh(
         || current.subscription_active_until != original.subscription_active_until
         || current.subscription_query_last_error != previous_error
         || current.account_id != original.account_id
+        || current.requires_reauth != previous_requires_reauth
     {
         super::codex_subscription_refresh::publish(original, &current);
     }

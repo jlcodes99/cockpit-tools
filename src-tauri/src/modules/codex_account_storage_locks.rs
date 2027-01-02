@@ -719,9 +719,18 @@ fn mark_token_chain_updated(account: &mut CodexAccount) {
     account.token_generation = account.token_generation.saturating_add(1);
     account.token_updated_at = Some(now_timestamp());
     account.token_source_mode = CODEX_TOKEN_SOURCE_MANAGED.to_string();
-    // A new token chain supersedes revocation of the previous access token.
-    if account_has_known_access_token_revocation(account) {
+    // A new token chain supersedes revocation or prior remote API auth denials.
+    if account_has_known_access_token_revocation(account)
+        || account_has_remote_api_auth_rejection(account)
+    {
         account.quota_error = None;
+    }
+    if account
+        .subscription_query_last_error
+        .as_deref()
+        .is_some_and(is_terminal_subscription_auth_error)
+    {
+        account.subscription_query_last_error = None;
     }
     account.requires_reauth = false;
     account.reauth_reason = None;

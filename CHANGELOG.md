@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- Codex API pool member details now show ChatGPT Skydive quota and reset times when available. [#4276](https://github.com/jlcodes99/cockpit-tools/pull/4276)
 - Schedule Codex model fingerprint checks per account. Three consecutive valid anomalies trigger a notification by default. Optional auto-switch exclusion and API dispatch suspension preserve bindings and quota floors. You can lift either restriction manually. [#4193](https://github.com/jlcodes99/cockpit-tools/issues/4193) [#4208](https://github.com/jlcodes99/cockpit-tools/pull/4208)
 - Codex API cards show Kimi Code’s five-hour, weekly, membership monthly and Code monthly limits separately. Pool members also see local gateway usage and full-window estimates based on the quota sample. [#4222](https://github.com/jlcodes99/cockpit-tools/pull/4222) [#4221](https://github.com/jlcodes99/cockpit-tools/issues/4221)
 - WorkBuddy and CodeBuddy CN keep separate histories of the latest model probe. Completed statuses and structured diagnostics are saved in batches. Incomplete or stale results are labeled, and model replies are excluded. [#4032](https://github.com/jlcodes99/cockpit-tools/pull/4032)
@@ -23,9 +24,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Codex API logs now explain local rejections, account reselection and candidate rebuilds after quota reservations. Account identifiers are masked. [#4272](https://github.com/jlcodes99/cockpit-tools/pull/4272)
+- Codex reauthorization keeps the selected account when switching sign-in methods and prioritizes its matching verification code. Once you open or copy the browser link, you can dismiss the dialog and continue in the background. [#4275](https://github.com/jlcodes99/cockpit-tools/pull/4275)
+- The Codex browser sign-in callback page now uses the app language. [#4278](https://github.com/jlcodes99/cockpit-tools/pull/4278)
 - Large Codex uploads can recover concurrency after congestion. Queueing and internal retries share a wait budget, and local timeouts are distinguished from upstream rate limits. Clients can reuse a request’s Idempotency-Key to detect recent duplicate submissions on the same running gateway. [#4218](https://github.com/jlcodes99/cockpit-tools/pull/4218)
-- With higher-quota-first routing, Codex API assigns new sessions to the account with fewer bound sessions when other priorities tie. Existing sessions, pinned accounts and parent tasks keep their routing rules. [#4179](https://github.com/jlcodes99/cockpit-tools/pull/4179)
-- K3.2 Flash and compatible Responses routes can carry client tool search through function calls over HTTP and WebSocket. Explicit search opt-outs are respected. [#4224](https://github.com/jlcodes99/cockpit-tools/pull/4224) [#4223](https://github.com/jlcodes99/cockpit-tools/issues/4223)
+- With higher-quota-first routing, Codex API assigns new sessions, including WebSocket sessions, to the account with fewer bound sessions when other priorities tie. Existing sessions, pinned accounts and parent tasks keep their routing rules. [#4179](https://github.com/jlcodes99/cockpit-tools/pull/4179) [#4271](https://github.com/jlcodes99/cockpit-tools/pull/4271)
+- K3.1 Pro on the official Kimi Code endpoint, K3.2 Flash and compatible Responses routes can carry client tool search through function calls over HTTP and WebSocket. Explicit search opt-outs are respected. [#4224](https://github.com/jlcodes99/cockpit-tools/pull/4224) [#4223](https://github.com/jlcodes99/cockpit-tools/issues/4223) [#4285](https://github.com/jlcodes99/cockpit-tools/pull/4285)
 - Mail previews read up to 512 KiB of the response and omit private request URLs from errors. [#4236](https://github.com/jlcodes99/cockpit-tools/pull/4236)
 - The local WebSocket rejects connections from untrusted web pages. Account-switch clients that supply a token must provide a valid one. Existing clients that omit it remain compatible. [#4239](https://github.com/jlcodes99/cockpit-tools/pull/4239)
 - Account imports, deletions and WebDAV restores check file names and paths. An invalid account path no longer causes a batch deletion to remove other valid accounts first. [#4240](https://github.com/jlcodes99/cockpit-tools/pull/4240)
@@ -39,6 +43,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- WorkBuddy probes recognize the same model’s -free alias and distinguish a successful probe from an exhausted free allowance. Only actual rate limits trigger the rate-limit status. [#4265](https://github.com/jlcodes99/cockpit-tools/pull/4265)
+- Codex prepares the destination account’s local project groups before launching the desktop client after an account switch. Session maintenance runs once. [#4273](https://github.com/jlcodes99/cockpit-tools/pull/4273)
+- Fixed Codex Code Review countdowns when the reset time is in milliseconds or only a relative reset interval is available. [#4277](https://github.com/jlcodes99/cockpit-tools/pull/4277)
+- Windows updates verify the running application’s install folder to avoid installing a second copy elsewhere. If verification fails, the app prompts you to download the installer and choose the original folder. [#4280](https://github.com/jlcodes99/cockpit-tools/pull/4280) [#4279](https://github.com/jlcodes99/cockpit-tools/issues/4279)
+- Codex background refresh, keep-alive and scheduled wakeups skip accounts with confirmed authorization failures and continue with eligible accounts. Reauthorization restores access without losing pool membership. [#4282](https://github.com/jlcodes99/cockpit-tools/pull/4282)
+- Fixed low contrast when hovering over the quota indicator in the Codex desktop client in dark mode. [#4297](https://github.com/jlcodes99/cockpit-tools/pull/4297)
 - Codex session summaries and request details now use saved API Service model rates. Query again after a price change to update reference costs without rebuilding history. [#4220](https://github.com/jlcodes99/cockpit-tools/pull/4220) [#4219](https://github.com/jlcodes99/cockpit-tools/issues/4219)
 - Orca conversation replay keeps standalone worker notifications even when they have no matching tool call. [#4227](https://github.com/jlcodes99/cockpit-tools/pull/4227) [#4226](https://github.com/jlcodes99/cockpit-tools/issues/4226)
 - Codex API Service treats a global proxy entered as an IP address and port as HTTP. An explicit service proxy still takes precedence. [#4225](https://github.com/jlcodes99/cockpit-tools/pull/4225)
