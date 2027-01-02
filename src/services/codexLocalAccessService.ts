@@ -320,6 +320,12 @@ export function updateCodexLocalAccessAccountQuotaFloor(
   return invoke("codex_local_access_update_account_quota_floor", { accountId, floors });
 }
 
+export function updateCodexLocalAccessDefaultAccountQuotaFloor(
+  floors: CodexLocalAccessQuotaFloors,
+): Promise<CodexLocalAccessState> {
+  return invoke("codex_local_access_update_default_account_quota_floor", { floors });
+}
+
 export function updateCodexLocalAccessAccountSpeed(
   accountId: string,
   speed: 'standard' | 'fast' | 'ultrafast' | null,
@@ -477,9 +483,17 @@ export async function createCodexLocalAccessApiKey(
 }
 
 export function saveCodexLocalAccessAccountPool(
-  poolId: string | null, label: string, accountIds: string[],
+  poolId: string | null,
+  label: string,
+  accountIds: string[],
+  defaultAccountQuotaFloor?: CodexLocalAccessQuotaFloors | null,
 ): Promise<CodexLocalAccessState> {
-  return invoke("codex_local_access_save_account_pool", { poolId, label, accountIds });
+  return invoke("codex_local_access_save_account_pool", {
+    poolId,
+    label,
+    accountIds,
+    defaultAccountQuotaFloor: defaultAccountQuotaFloor ?? null,
+  });
 }
 
 export function deleteCodexLocalAccessAccountPool(poolId: string): Promise<CodexLocalAccessState> {

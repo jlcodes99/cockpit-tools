@@ -6308,7 +6308,8 @@
         "detach": "Poolverknüpfung lösen",
         "saved": "Kontopool gespeichert",
         "removed": "Kontopool gelöscht",
-        "detached": "Schlüssel vom Pool getrennt"
+        "detached": "Schlüssel vom Pool getrennt",
+        "defaultQuotaFloor": "Standard-Restkontingent (optional)"
       },
       "keys": {
         "policyTitle": "Modellrichtlinie",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Das Kontotempo konnte nicht gespeichert werden.",
         "accountQuotaFloorInvalid": "Gib einen ganzen Prozentwert von 1 bis 100 ein.",
         "accountQuotaFloorSaveFailed": "Das minimale Restkontingent konnte nicht gespeichert werden.",
+        "defaultAccountQuotaFloor": "Standard-Restkontingent",
+        "defaultAccountQuotaFloorHint": "Gilt für OAuth-Poolmitglieder ohne eigene Grenze. Vorrang: Konto > Pool-Standard > globaler Standard. Leer lassen zum Deaktivieren.",
+        "accountQuotaFloorHintWithDefault": "Jedes Zeitfenster wird einzeln geprüft. Gespeicherte Werte überschreiben den Standard; leere Felder erben den Standard.",
+        "accountQuotaFloorUnset": "Aus",
+        "accountQuotaFloorUnconfigured": "Keine Grenze",
+        "accountQuotaFloorDefaultPrefix": "Standard",
+        "accountQuotaFloorPoolPrefix": "Pool-Standard",
+        "accountQuotaFloorBadgeExplicit": "Eigene Grenze {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Standard {{windows}}",
+        "accountQuotaFloorBadgePool": "Pool {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Klicken, um Kontoeinstellungen für das Restkontingent zu öffnen",
         "immediateSseResponse": "Sofortiges SSE 200",
         "maxConcurrentImageRequests": "Bildanfragen pro Konto",
         "maxAccountConcurrency": "Konten-Parallelität",

@@ -2087,9 +2087,21 @@ export function useCodexApiServicePageController(pageActive: boolean) {
     );
   };
 
-  const handleSaveAccountPool = (poolId: string | null, label: string, accountIds: string[]) =>
+  const handleSaveAccountPool = (
+    poolId: string | null,
+    label: string,
+    accountIds: string[],
+    defaultAccountQuotaFloor?: import("../types/codexLocalAccess").CodexLocalAccessQuotaFloors | null,
+  ) =>
     runAction(async () => {
-      setState(await codexLocalAccessService.saveCodexLocalAccessAccountPool(poolId, label, accountIds));
+      setState(
+        await codexLocalAccessService.saveCodexLocalAccessAccountPool(
+          poolId,
+          label,
+          accountIds,
+          defaultAccountQuotaFloor,
+        ),
+      );
     }, t("codex.apiService.accountPools.saved"));
 
   const handleDeleteAccountPool = (poolId: string) =>

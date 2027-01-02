@@ -1139,6 +1139,10 @@ async fn native_select_route_once<'a>(
     let mut collection = host.routing_collection().await?;
     if caller.id == NATIVE_INTERNAL_CALLER {
         collection.account_quota_floors.clear();
+        collection.default_account_quota_floor = None;
+        for pool in &mut collection.account_pools {
+            pool.default_account_quota_floor = None;
+        }
         collection.account_speeds.clear();
     }
     let key = native_caller_key(&collection, caller)?;

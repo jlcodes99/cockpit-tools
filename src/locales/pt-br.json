@@ -6308,7 +6308,8 @@
         "detach": "Desvincular grupo",
         "saved": "Grupo de contas salvo",
         "removed": "Grupo de contas excluído",
-        "detached": "Chave desvinculada do grupo"
+        "detached": "Chave desvinculada do grupo",
+        "defaultQuotaFloor": "Cota mínima restante padrão (opcional)"
       },
       "keys": {
         "policyTitle": "Política de modelos",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Não foi possível salvar a velocidade da conta.",
         "accountQuotaFloorInvalid": "Digite uma porcentagem inteira de 1 a 100.",
         "accountQuotaFloorSaveFailed": "Não foi possível salvar a cota mínima.",
+        "defaultAccountQuotaFloor": "Cota mínima restante padrão",
+        "defaultAccountQuotaFloorHint": "Aplica-se a membros OAuth sem limite individual. Prioridade: conta > padrão do pool > padrão global. Deixe em branco para desativar.",
+        "accountQuotaFloorHintWithDefault": "Cada janela tem seu próprio limite. Salvar um valor substitui o padrão; deixar em branco herda o padrão.",
+        "accountQuotaFloorUnset": "Desativado",
+        "accountQuotaFloorUnconfigured": "Sem limite",
+        "accountQuotaFloorDefaultPrefix": "Padrão",
+        "accountQuotaFloorPoolPrefix": "Pool",
+        "accountQuotaFloorBadgeExplicit": "Limite próprio {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Padrão {{windows}}",
+        "accountQuotaFloorBadgePool": "Pool {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Clique para abrir as configurações do membro",
         "immediateSseResponse": "SSE 200 imediato",
         "maxConcurrentImageRequests": "Solicitações de imagem por conta",
         "maxAccountConcurrency": "Concorrência por conta",

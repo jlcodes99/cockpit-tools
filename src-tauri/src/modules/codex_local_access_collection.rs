@@ -370,7 +370,11 @@ fn save_collection_to_path(
                     next.account_quota_floors = current.get("accountQuotaFloors").cloned()
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
-                    prune_account_quota_floors(&mut next);
+                    next.default_account_quota_floor = current.get("defaultAccountQuotaFloor").cloned()
+                        .map(serde_json::from_value::<Option<CodexLocalAccessQuotaFloors>>)
+                        .transpose().map_err(|error| error.to_string())?
+                        .flatten();
+                    normalize_account_quota_floors(&mut next);
                     next.account_speeds = current.get("accountSpeeds").cloned()
                         .map(serde_json::from_value).transpose().map_err(|error| error.to_string())?
                         .unwrap_or_default();
@@ -1947,7 +1951,7 @@ fn sanitize_collection_structure(
     let has_bound_oauth_account = collection.bound_oauth_account_id.is_some();
     changed |= normalize_bound_oauth_quota_reserve(&mut collection.bound_oauth_quota_reserve, has_bound_oauth_account);
 
-    changed |= prune_account_quota_floors(collection);
+    changed |= normalize_account_quota_floors(collection);
     changed |= normalize_account_concurrency_limits(collection);
 
     let original_custom_routing_rules = std::mem::take(&mut collection.custom_routing_rules);
@@ -2308,6 +2312,7 @@ async fn ensure_runtime_loaded_without_start_with_profile_restore(
                 custom_routing_rules: Vec::new(),
                 account_model_rules: Vec::new(),
                 account_quota_floors: HashMap::new(),
+                default_account_quota_floor: None,
                 account_speeds: HashMap::new(),
                 account_concurrency_limits: HashMap::new(),
                 model_aliases: Vec::new(),

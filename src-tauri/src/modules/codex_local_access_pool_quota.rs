@@ -111,18 +111,27 @@ impl PoolQuotaObservation {
 
 impl QuotaReserveCoordinator {
     fn sync_pool_floors(&mut self, collection: &CodexLocalAccessCollection) {
-        // Only explicitly configured accounts consume space. Removing a floor
-        // or switching the member to an official binding forgets its evidence.
+        // Track only active pool members with an effective floor (explicit,
+        // named-pool default, or global default). Removing a floor, leaving the
+        // pool, or switching to an official binding forgets its evidence.
         let tracked = |id: &str| {
-            collection
-                .account_quota_floors
-                .get(id)
-                .filter(|f| !f.is_empty() && !collection.official_account_bindings.contains_key(id))
+            (!collection.official_account_bindings.contains_key(id))
+                .then(|| resolve_account_quota_floors(collection, id))
+                .flatten()
         };
         self.pool_floors.retain(|id, _| tracked(id).is_some());
-        for id in collection.account_quota_floors.keys() {
+        let candidate_ids = collection
+            .account_ids
+            .iter()
+            .chain(
+                collection
+                    .account_pools
+                    .iter()
+                    .flat_map(|pool| pool.account_ids.iter()),
+            );
+        for id in candidate_ids {
             if let Some(floors) = tracked(id) {
-                self.pool_floors.entry(id.clone()).or_default().floors = *floors;
+                self.pool_floors.entry(id.clone()).or_default().floors = floors;
             }
         }
     }

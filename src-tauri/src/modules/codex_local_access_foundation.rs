@@ -1963,7 +1963,8 @@ fn preserve_runtime_collection_fields(
     collection.multi_agent = current.multi_agent.clone();
     collection.acp_limits = current.acp_limits;
     collection.account_quota_floors = current.account_quota_floors.clone();
-    prune_account_quota_floors(collection);
+    collection.default_account_quota_floor = current.default_account_quota_floor;
+    normalize_account_quota_floors(collection);
     collection.account_speeds = current.account_speeds.clone();
     collection.account_concurrency_limits = current.account_concurrency_limits.clone();
     normalize_account_concurrency_limits(collection);

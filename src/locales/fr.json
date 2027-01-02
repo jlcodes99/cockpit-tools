@@ -6308,7 +6308,8 @@
         "detach": "Dissocier le pool",
         "saved": "Pool de comptes enregistré",
         "removed": "Pool de comptes supprimé",
-        "detached": "Clé dissociée du pool"
+        "detached": "Clé dissociée du pool",
+        "defaultQuotaFloor": "Quota restant minimal par défaut (facultatif)"
       },
       "keys": {
         "policyTitle": "Politique de modèles",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Impossible d’enregistrer la vitesse du compte.",
         "accountQuotaFloorInvalid": "Saisissez un pourcentage entier de 1 à 100.",
         "accountQuotaFloorSaveFailed": "Impossible d’enregistrer le quota minimal.",
+        "defaultAccountQuotaFloor": "Quota restant minimal par défaut",
+        "defaultAccountQuotaFloorHint": "S’applique aux membres OAuth sans seuil individuel. Priorité : compte > défaut du pool > défaut global. Laissez vide pour désactiver.",
+        "accountQuotaFloorHintWithDefault": "Chaque fenêtre a son propre seuil. Enregistrer une valeur remplace le défaut ; laisser vide hérite du défaut.",
+        "accountQuotaFloorUnset": "Désactivé",
+        "accountQuotaFloorUnconfigured": "Sans seuil",
+        "accountQuotaFloorDefaultPrefix": "Défaut",
+        "accountQuotaFloorPoolPrefix": "Défaut du pool",
+        "accountQuotaFloorBadgeExplicit": "Seuil dédié {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Défaut {{windows}}",
+        "accountQuotaFloorBadgePool": "Pool {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Cliquer pour ouvrir les paramètres du membre",
         "immediateSseResponse": "SSE 200 immédiat",
         "maxConcurrentImageRequests": "Requêtes d'images par compte",
         "maxAccountConcurrency": "Concurrence par compte",

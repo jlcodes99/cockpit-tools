@@ -187,6 +187,7 @@ export interface CodexLocalAccessAccountPool {
   id: string;
   label: string;
   accountIds: string[];
+  defaultAccountQuotaFloor?: CodexLocalAccessQuotaFloors | null;
 }
 
 export interface CodexLocalAccessCollection {
@@ -223,6 +224,7 @@ export interface CodexLocalAccessCollection {
   customRoutingRules: CodexLocalAccessCustomRoutingRule[];
   accountModelRules: CodexLocalAccessAccountModelRule[];
   accountQuotaFloors?: Record<string, CodexLocalAccessQuotaFloors>;
+  defaultAccountQuotaFloor?: CodexLocalAccessQuotaFloors | null;
   accountSpeeds?: Record<string, 'standard' | 'fast' | 'ultrafast'>;
   accountConcurrencyLimits?: Record<string, number>;
   modelAliases: CodexLocalAccessModelAlias[];

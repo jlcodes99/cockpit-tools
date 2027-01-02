@@ -1531,6 +1531,7 @@ pub fn run() {
             commands::codex::codex_local_access_update_custom_routing,
             commands::codex::codex_local_access_update_account_model_rules,
             commands::codex::codex_local_access_update_account_quota_floor,
+            commands::codex::codex_local_access_update_default_account_quota_floor,
             commands::codex::codex_local_access_update_account_speed,
             commands::codex::get_codex_prediction_settings,
             commands::codex::set_codex_prediction_policy,

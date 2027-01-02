@@ -6308,7 +6308,8 @@
         "detach": "Отвязать пул",
         "saved": "Пул аккаунтов сохранён",
         "removed": "Пул аккаунтов удалён",
-        "detached": "Ключ отвязан от пула"
+        "detached": "Ключ отвязан от пула",
+        "defaultQuotaFloor": "Минимальный остаток квоты по умолчанию (необяз.)"
       },
       "keys": {
         "policyTitle": "Политика моделей",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Не удалось сохранить скорость аккаунта.",
         "accountQuotaFloorInvalid": "Введите целое значение от 1 до 100 процентов.",
         "accountQuotaFloorSaveFailed": "Не удалось сохранить минимальный остаток квоты.",
+        "defaultAccountQuotaFloor": "Минимальный остаток квоты по умолчанию",
+        "defaultAccountQuotaFloorHint": "Применяется к участникам OAuth без индивидуального порога. Приоритет: аккаунт > порог пула > глобальный. Оставьте пустым для отключения.",
+        "accountQuotaFloorHintWithDefault": "Каждое окно проверяется отдельно. Указанное значение переопределяет значение по умолчанию; пустые поля наследуют его.",
+        "accountQuotaFloorUnset": "Выкл.",
+        "accountQuotaFloorUnconfigured": "Порог не задан",
+        "accountQuotaFloorDefaultPrefix": "По умолчанию",
+        "accountQuotaFloorPoolPrefix": "Пул",
+        "accountQuotaFloorBadgeExplicit": "Свой порог {{windows}}",
+        "accountQuotaFloorBadgeDefault": "По умолч. {{windows}}",
+        "accountQuotaFloorBadgePool": "Пул {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Нажмите, чтобы открыть настройки участника",
         "immediateSseResponse": "Немедленный SSE 200",
         "maxConcurrentImageRequests": "Запросы изображений на аккаунт",
         "maxAccountConcurrency": "Параллелизм аккаунта",

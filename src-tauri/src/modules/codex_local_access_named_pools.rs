@@ -40,6 +40,7 @@ fn save_named_pool_settings_at_path(
         normalize_collection_api_keys(&mut collection);
         change(&mut collection)?;
         normalize_collection_api_keys(&mut collection);
+        normalize_account_quota_floors(&mut collection);
         collection.account_pool_revision = collection
             .account_pool_revision
             .checked_add(1)
@@ -64,7 +65,22 @@ async fn change_named_account_pools(
         let mut runtime = gateway_runtime().blocking_lock();
         let current = runtime.collection.as_ref().ok_or("本地接入集合尚未创建")?;
         let collection = save_named_pool_settings_at_path(&path, current, change)?;
+        let affected_ids: HashSet<String> = current
+            .account_ids
+            .iter()
+            .chain(collection.account_ids.iter())
+            .chain(current.account_pools.iter().flat_map(|pool| pool.account_ids.iter()))
+            .chain(collection.account_pools.iter().flat_map(|pool| pool.account_ids.iter()))
+            .cloned()
+            .collect();
         sync_runtime_collection(&mut runtime, collection);
+        drop(runtime);
+        let accounts: Vec<CodexAccount> = affected_ids
+            .iter()
+            .filter_map(|id| codex_account::load_account(id))
+            .collect();
+        let mut runtime = gateway_runtime().blocking_lock();
+        sync_runtime_quota_cooldowns(&mut runtime, &accounts, now_ms());
         Ok::<_, String>(())
     })
     .await
@@ -80,14 +96,29 @@ fn upsert_named_account_pool(
     label: &str,
     account_ids: Vec<String>,
 ) -> Result<(), String> {
+    upsert_named_account_pool_with_quota_floor(collection, pool_id, label, account_ids, None)
+}
+
+fn upsert_named_account_pool_with_quota_floor(
+    collection: &mut CodexLocalAccessCollection,
+    pool_id: Option<&str>,
+    label: &str,
+    account_ids: Vec<String>,
+    default_account_quota_floor: Option<CodexLocalAccessQuotaFloors>,
+) -> Result<(), String> {
     let label = label.trim();
     if label.is_empty() {
         return Err("请输入账号池名称".into());
+    }
+    if let Some(floors) = default_account_quota_floor {
+        validate_quota_floors(floors)?;
     }
     let mut pool = CodexLocalAccessAccountPool {
         id: String::new(),
         label: label.to_owned(),
         account_ids: normalize_account_id_list(account_ids),
+        default_account_quota_floor: default_account_quota_floor
+            .and_then(CodexLocalAccessQuotaFloors::normalized),
     };
     if let Some(id) = pool_id {
         let existing = collection
@@ -145,9 +176,16 @@ pub async fn save_local_access_account_pool(
     pool_id: Option<String>,
     label: String,
     account_ids: Vec<String>,
+    default_account_quota_floor: Option<CodexLocalAccessQuotaFloors>,
 ) -> Result<CodexLocalAccessState, String> {
     change_named_account_pools(move |collection| {
-        upsert_named_account_pool(collection, pool_id.as_deref(), &label, account_ids)
+        upsert_named_account_pool_with_quota_floor(
+            collection,
+            pool_id.as_deref(),
+            &label,
+            account_ids,
+            default_account_quota_floor,
+        )
     })
     .await
 }

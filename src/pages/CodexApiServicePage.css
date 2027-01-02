@@ -1734,6 +1734,16 @@
   font-size: 12px;
 }
 
+.codex-pool-default-quota-floor {
+  margin-block: 4px 10px;
+  font-size: 13px;
+}
+
+.codex-pool-default-quota-floor form {
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
 .codex-pool-quota-floor summary {
   width: fit-content;
   cursor: pointer;

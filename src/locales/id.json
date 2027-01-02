@@ -6356,7 +6356,8 @@
         "detach": "Putuskan tautan kumpulan",
         "saved": "Kumpulan akun disimpan",
         "removed": "Kumpulan akun dihapus",
-        "detached": "Tautan kunci ke kumpulan diputus"
+        "detached": "Tautan kunci ke kumpulan diputus",
+        "defaultQuotaFloor": "Sisa kuota minimum bawaan (opsional)"
       },
       "keys": {
         "policyTitle": "Kebijakan Model",
@@ -6501,6 +6502,17 @@
         "memberSpeedSaveFailed": "Kecepatan akun tidak dapat disimpan.",
         "accountQuotaFloorInvalid": "Masukkan persentase bulat dari 1 hingga 100.",
         "accountQuotaFloorSaveFailed": "Sisa kuota minimum gagal disimpan.",
+        "defaultAccountQuotaFloor": "Sisa kuota minimum bawaan",
+        "defaultAccountQuotaFloorHint": "Berlaku untuk anggota OAuth tanpa batas individu. Prioritas: akun > bawaan pool > bawaan global. Kosongkan untuk menonaktifkan.",
+        "accountQuotaFloorHintWithDefault": "Setiap jendela punya ambang sendiri. Menyimpan nilai akan menimpa bawaan; mengosongkan akan mewarisi bawaan.",
+        "accountQuotaFloorUnset": "Nonaktif",
+        "accountQuotaFloorUnconfigured": "Tanpa batas kuota",
+        "accountQuotaFloorDefaultPrefix": "Bawaan",
+        "accountQuotaFloorPoolPrefix": "Pool",
+        "accountQuotaFloorBadgeExplicit": "Batas khusus {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Bawaan {{windows}}",
+        "accountQuotaFloorBadgePool": "Pool {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Klik untuk membuka pengaturan anggota",
         "immediateSseResponse": "SSE 200 langsung",
         "maxConcurrentImageRequests": "Permintaan gambar per akun",
         "maxAccountConcurrency": "Konkurensi akun",

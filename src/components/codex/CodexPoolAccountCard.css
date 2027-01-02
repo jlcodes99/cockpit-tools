@@ -126,6 +126,46 @@
   font-weight: 500;
 }
 
+.codex-pool-card-floor {
+  display: flex;
+  align-items: center;
+  margin-block: 0 8px;
+  min-width: 0;
+}
+
+.codex-pool-floor-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-full, 999px);
+  border: 1px solid var(--ws-edge, var(--codex-api-border-soft));
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.codex-pool-floor-pill:hover {
+  background: var(--ws-active, var(--bg-hover));
+}
+
+.codex-pool-floor-pill[data-tone="inherited"] {
+  color: var(--text-info);
+  border-color: color-mix(in srgb, var(--text-info) 26%, transparent);
+  background: color-mix(in srgb, var(--text-info) 8%, transparent);
+}
+
+.codex-pool-floor-pill[data-tone="unset"] {
+  color: var(--text-caution);
+  border-color: color-mix(in srgb, var(--text-caution) 32%, transparent);
+  background: color-mix(in srgb, var(--text-caution) 10%, transparent);
+}
+
 .codex-pool-card-actions {
   border-block-start: 1px solid var(--ws-edge, var(--codex-api-border));
   gap: 4px;

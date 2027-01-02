@@ -41,6 +41,7 @@ fn new_local_access_collection() -> Result<CodexLocalAccessCollection, String> {
         custom_routing_rules: Vec::new(),
         account_model_rules: Vec::new(),
         account_quota_floors: HashMap::new(),
+        default_account_quota_floor: None,
         account_speeds: HashMap::new(),
         account_concurrency_limits: HashMap::new(),
         model_aliases: Vec::new(),
@@ -424,9 +425,7 @@ pub async fn update_local_access_account_quota_floor(
     account_id: String,
     floors: CodexLocalAccessQuotaFloors,
 ) -> Result<CodexLocalAccessState, String> {
-    if [floors.hourly_percent, floors.weekly_percent].into_iter().flatten().any(|floor| !(1..=100).contains(&floor)) {
-        return Err("CODEX_LOCAL_ACCESS_INVALID_QUOTA_FLOOR".into());
-    }
+    validate_quota_floors(floors)?;
     ensure_runtime_loaded_without_start().await?;
     let _update = image_configuration_update_lock().lock().await;
     let path = local_access_file_path()?;
@@ -444,7 +443,7 @@ pub async fn update_local_access_account_quota_floor(
         let mut runtime = gateway_runtime().lock().await;
         if let Some(collection) = &mut runtime.collection {
             collection.account_quota_floors = published.account_quota_floors;
-            prune_account_quota_floors(collection);
+            normalize_account_quota_floors(collection);
             if let Ok(mut coordinator) = quota_reserve_coordinator().lock() {
                 coordinator.sync_pool_floors(collection);
             }
@@ -453,6 +452,40 @@ pub async fn update_local_access_account_quota_floor(
         if let Some(account) = account {
             sync_runtime_quota_cooldowns(&mut runtime, &[account], now_ms());
         }
+    }
+    emit_local_access_state_updated();
+    snapshot_state_without_gateway_reload().await
+}
+
+pub async fn update_local_access_default_account_quota_floor(
+    floors: CodexLocalAccessQuotaFloors,
+) -> Result<CodexLocalAccessState, String> {
+    validate_quota_floors(floors)?;
+    ensure_runtime_loaded_without_start().await?;
+    let _update = image_configuration_update_lock().lock().await;
+    let path = local_access_file_path()?;
+    let (published, accounts) = tokio::task::spawn_blocking(move || {
+        let collection = persist_default_account_quota_floor(&path, floors)?;
+        let accounts: Vec<CodexAccount> = collection
+            .account_ids
+            .iter()
+            .filter_map(|id| codex_account::load_account(id))
+            .collect();
+        Ok::<_, String>((collection, accounts))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    {
+        let mut runtime = gateway_runtime().lock().await;
+        if let Some(collection) = &mut runtime.collection {
+            collection.default_account_quota_floor = published.default_account_quota_floor;
+            normalize_account_quota_floors(collection);
+            if let Ok(mut coordinator) = quota_reserve_coordinator().lock() {
+                coordinator.sync_pool_floors(collection);
+            }
+            collection.updated_at = collection.updated_at.max(published.updated_at);
+        }
+        sync_runtime_quota_cooldowns(&mut runtime, &accounts, now_ms());
     }
     emit_local_access_state_updated();
     snapshot_state_without_gateway_reload().await

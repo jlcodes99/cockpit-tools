@@ -6308,7 +6308,8 @@
         "detach": "Desvincular grupo",
         "saved": "Grupo de cuentas guardado",
         "removed": "Grupo de cuentas eliminado",
-        "detached": "Clave desvinculada del grupo"
+        "detached": "Clave desvinculada del grupo",
+        "defaultQuotaFloor": "Cuota mínima restante predeterminada (opcional)"
       },
       "keys": {
         "policyTitle": "Política de modelos",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "No se pudo guardar la velocidad de la cuenta.",
         "accountQuotaFloorInvalid": "Introduce un porcentaje entero del 1 al 100.",
         "accountQuotaFloorSaveFailed": "No se pudo guardar la cuota mínima.",
+        "defaultAccountQuotaFloor": "Cuota mínima restante predeterminada",
+        "defaultAccountQuotaFloorHint": "Se aplica a miembros OAuth sin umbral individual. Prioridad: cuenta > valor del grupo > valor global. Déjalo vacío para desactivar.",
+        "accountQuotaFloorHintWithDefault": "Cada ventana tiene su propio umbral. Guardar un valor reemplaza el predeterminado; dejar vacío hereda el predeterminado.",
+        "accountQuotaFloorUnset": "Desactivado",
+        "accountQuotaFloorUnconfigured": "Sin umbral",
+        "accountQuotaFloorDefaultPrefix": "Predeterminado",
+        "accountQuotaFloorPoolPrefix": "Grupo",
+        "accountQuotaFloorBadgeExplicit": "Umbral propio {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Predet. {{windows}}",
+        "accountQuotaFloorBadgePool": "Grupo {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Haz clic para abrir los ajustes del miembro",
         "immediateSseResponse": "SSE 200 inmediato",
         "maxConcurrentImageRequests": "Solicitudes de imagen por cuenta",
         "maxAccountConcurrency": "Concurrencia por cuenta",
