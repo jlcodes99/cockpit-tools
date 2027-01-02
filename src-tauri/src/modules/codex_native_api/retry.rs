@@ -333,6 +333,9 @@ async fn send_inner(
                 super::multi_agent_transport::prepare(prepared, &mut body)?;
             }
             if chat {
+                if policy.chat_skip_old_reasoning && !compact && !super::anthropic_compact::triggered(&body) {
+                    super::chat_upstream::project_previous_reasoning(&mut body)?;
+                }
                 if compact || super::anthropic_compact::triggered(&body) { super::anthropic_compact::prepare(&mut body)?; }
                 if super::chatgpt_plan_tools::has_client_declaration(&body) { super::chatgpt_plan_tools::prepare(&mut body)?; }
                 super::chat_upstream::responses_to_chat(&body)?
@@ -784,7 +787,7 @@ async fn send_inner(
                     // This candidate has no upstream outcome to retain, but its
                     // failed pool must not be reused by the next client request.
                     if error.transport_failure_kind().is_some() {
-                        if let Some(identity) = prepared.route.transport_identity.as_deref() {
+                        if let Some(identity) = prepared.route.transport_pool() {
                             state.host.invalidate_transport(identity);
                         }
                     }
@@ -1508,7 +1511,7 @@ pub(super) async fn renew_transport_after_failure(
             return Ok(());
         }
         // Typed transport failures have already retired the pool when recorded.
-        if let Some(identity) = prepared.route.transport_identity.as_deref() {
+        if let Some(identity) = prepared.route.transport_pool() {
             state.host.invalidate_transport(identity);
         }
     }

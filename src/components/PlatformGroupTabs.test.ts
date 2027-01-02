@@ -29,7 +29,7 @@ function findTablist(element: ReactNode): ElementProps | undefined {
   }
 }
 
-function makeHarness() {
+function makeHarness(extra: Record<string, unknown> = {}) {
   const listeners = new Map<string, Set<(event: any) => void>>();
   let rafQueue: Array<() => void> = [];
   let timerCallbacks: Array<() => void> = [];
@@ -148,6 +148,7 @@ function makeHarness() {
         reorders.push([...ids]);
       },
       totalCount: 5,
+      ...extra,
     });
 
   const tree = h.render(renderTree);
@@ -169,6 +170,31 @@ function makeHarness() {
     getTabs: () => findTabs(h.render(renderTree)),
   };
 }
+
+test('ungrouped counts only live accounts and never enters drag order', () => {
+  const props = {
+    groups: [
+      { id: 'g1', name: 'One', accountIds: ['a', 'b', 'gone'] },
+      { id: 'g2', name: 'Two', accountIds: ['a'] },
+    ],
+    totalCount: 3, accounts: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], showUngrouped: true,
+  };
+  const ctx = makeHarness(props);
+  const tabs = ctx.getTabs();
+  assert.equal(tabs.length, 4);
+  assert.equal(tabs[1]['data-group-tab-id'], undefined);
+  assert.equal(tabs[1].onPointerDown, undefined);
+  assert.equal(tabs[1].children[1].props.children, 1);
+  assert.equal(tabs[2].children[1].props.children, 2);
+  tabs[1].onClick();
+  assert.deepEqual(ctx.selected, ['__ungrouped__']);
+  const empty = { ...props, accounts: props.accounts.slice(0, 2), totalCount: 2 };
+  assert.equal(makeHarness(empty).getTabs().length, 3);
+  const selected = makeHarness({ ...empty, activeGroupId: '__ungrouped__' }).getTabs();
+  assert.equal(selected[1]['aria-selected'], true);
+  assert.equal(selected[1].children[1].props.children, 0);
+  assert.equal(makeHarness({ ...props, groups: [] }).getTabs().length, 1);
+});
 
 test('clicking a group tab without dragging selects it without triggering reorder', async () => {
   const ctx = makeHarness();

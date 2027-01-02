@@ -523,7 +523,10 @@ mod antigravity_pool_tests {
                 {"slug":"gpt-reserve","priority":11},{"slug":"team/workbuddy/deepseek-v4-pro","priority":2}],
             "data":[{"id":"gpt-6.2-astra"},{"id":"gpt-6.1-terra"},{"id":"gpt-reserve"}]
         });
-        append_acp_pool_catalog(&mut catalog, &pool, Some(&key));
+        native_api::workbuddy_cli::TEST_PROFILES.sync_scope(
+            vec![native_api::workbuddy_cli::Binding::fixture("workbuddy-oauth:one")],
+            || append_acp_pool_catalog(&mut catalog, &pool, Some(&key)),
+        );
         let expected = [
             "gpt-6.2-astra", "gpt-6.1-terra", "gpt-reserve",
             "team/antigravity/alpha", "team/antigravity/beta",
@@ -548,7 +551,10 @@ mod antigravity_pool_tests {
             assert_eq!(model["model_messages"]["instructions_template"], ACP_CODEX_INSTRUCTIONS);
         }
         let previous = catalog.clone();
-        append_acp_pool_catalog(&mut catalog, &pool, Some(&key));
+        native_api::workbuddy_cli::TEST_PROFILES.sync_scope(
+            vec![native_api::workbuddy_cli::Binding::fixture("workbuddy-oauth:one")],
+            || append_acp_pool_catalog(&mut catalog, &pool, Some(&key)),
+        );
         assert_eq!(catalog, previous);
     }
 

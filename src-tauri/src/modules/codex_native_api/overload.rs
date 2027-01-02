@@ -48,6 +48,7 @@ pub(super) fn excluded(event: &Value) -> bool {
             matches!(
                 code,
                 "usage_limit_reached"
+                    | "usage_limit_exceeded"
                     | "insufficient_quota"
                     | "quota_exceeded"
                     | "rate_limit_exceeded"

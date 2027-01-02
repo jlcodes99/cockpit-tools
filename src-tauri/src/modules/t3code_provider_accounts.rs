@@ -30,8 +30,8 @@ impl FocusedAccounts {
         {
             self.codex_switchable.insert(id.to_owned());
             Some(codex_api_service_account())
-        } else if driver == extensions::PLATFORM_WORKBUDDY_AI {
-            // This platform's encrypted directory is the authoritative store.
+        } else if matches!(driver, extensions::PLATFORM_WORKBUDDY_AI | extensions::PLATFORM_WORKBUDDY) {
+            // Both have dedicated stores outside the desktop account index.
             extensions::load_extra_bindable_account(driver, id).filter(|account| account.id == id)
         } else {
             let summary = self.summaries.remove(&key).or_else(|| {
@@ -97,7 +97,10 @@ impl FocusedAccounts {
         let ids = if let Some(ids) = self.email_ids.get(&email_key) {
             ids.clone()
         } else {
-            let ids = if driver == extensions::PLATFORM_WORKBUDDY_AI {
+            let ids = if driver == extensions::PLATFORM_WORKBUDDY {
+                // Display names are not a CLI identity. Only exact persisted IDs can bind.
+                Vec::new()
+            } else if driver == extensions::PLATFORM_WORKBUDDY_AI {
                 crate::modules::workbuddy_ai_account::account_ids_for_email(&email)
                     .unwrap_or_default()
             } else {
@@ -144,7 +147,6 @@ fn lookup_summaries(
         grok::GrokAccountIndex,
         minimax_code::MinimaxCodeAccountIndex,
         qoder::{QoderAccountIndex, QoderCnAccountIndex},
-        workbuddy::WorkbuddyAccountIndex,
     };
     use extensions::*;
     fn read<T: IndexDocument>(
@@ -165,7 +167,6 @@ fn lookup_summaries(
     match driver {
         DRIVER_ANTIGRAVITY => read::<AccountIndex>(root, None, matcher),
         DRIVER_CLAUDE => read::<ClaudeAccountIndex>(root, None, matcher),
-        PLATFORM_WORKBUDDY => read::<WorkbuddyAccountIndex>(root, None, matcher),
         PLATFORM_CODEBUDDY => read::<CodebuddyAccountIndex>(root, None, matcher),
         PLATFORM_CODEBUDDY_CN => {
             read::<CodebuddyAccountIndex>(root, Some("codebuddy_cn_accounts.json"), matcher)
@@ -240,9 +241,9 @@ mod tests {
         let root = PathBuf::from(root);
         assert_eq!(account::get_data_dir().unwrap(), root);
 
-        use crate::models::workbuddy::{WorkbuddyAccount, WorkbuddyAccountIndex};
-        let mut index = WorkbuddyAccountIndex::new();
-        let dir = root.join("workbuddy_accounts");
+        use crate::models::codebuddy::{CodebuddyAccount, CodebuddyAccountIndex};
+        let mut index = CodebuddyAccountIndex::new();
+        let dir = root.join("codebuddy_accounts");
         fs::create_dir_all(&dir).unwrap();
         for (id, email, tenant) in [
             ("bound", "Case@example.invalid", Some("team")),
@@ -250,14 +251,14 @@ mod tests {
             ("third-team", "case@example.invalid", Some("third")),
             ("unrelated", "unrelated@example.invalid", None),
         ] {
-            let account: WorkbuddyAccount = serde_json::from_value(json!({
+            let account: CodebuddyAccount = serde_json::from_value(json!({
                 "id": id, "email": email, "enterprise_id": tenant,
                 "access_token": "synthetic", "created_at": 1, "last_used": 1,
             }))
             .unwrap();
             index.accounts.push(account.summary());
             let encoded = crate::modules::secure_account_storage::serialize_account_file(
-                "workbuddy",
+                "codebuddy",
                 &account,
             )
             .unwrap();
@@ -266,7 +267,7 @@ mod tests {
         let store = IndexStore::new(root.clone());
         store.replace(&index).unwrap();
 
-        let driver = extensions::PLATFORM_WORKBUDDY;
+        let driver = extensions::PLATFORM_CODEBUDDY;
         let mut state = FocusedAccounts::default();
         let mut candidates = Candidates::Focused(driver, &mut state);
         assert_eq!(candidates.by_id("bound").unwrap().id, "bound");
@@ -295,7 +296,7 @@ mod tests {
             .accounts
             .contains_key(&(driver.to_owned(), "unrelated".to_owned())));
 
-        let instance_id = "my-workbuddy-provider";
+        let instance_id = "my-codebuddy-provider";
         let state_dir = root.join("t3-state");
         let provider_home = extensions::cockpit_provider_dir(&state_dir, driver, instance_id);
         fs::create_dir_all(&provider_home).unwrap();

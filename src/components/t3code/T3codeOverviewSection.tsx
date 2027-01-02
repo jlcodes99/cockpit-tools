@@ -15,7 +15,7 @@ import { T3CODE_PLATFORM_ORDER_STORAGE_KEY } from '../../utils/durableUiSettings
 import { formatAgyCliDiagnostic } from '../../utils/account';
 import { renderPlatformIcon } from '../../utils/platformMeta';
 import { getOrderedT3codePlatforms } from './t3codePlatformRegistry';
-import { T3codeQuotaSection } from './t3codePresentation';
+import { needsT3codeCliLogin, T3codeQuotaSection } from './t3codePresentation';
 import type { T3codeProviderRowView } from './useT3codeWorkspaceController';
 
 interface T3codeOverviewSectionProps {
@@ -38,6 +38,7 @@ interface T3codeOverviewSectionProps {
   maskAccountText: (value?: string | null) => string;
   renderPlanBadge: (driver: T3CodeDriverKind, id?: string, plan?: string, apiService?: boolean) => ReactNode;
   onAdd: (driver: T3CodeDriverKind) => void;
+  onOpenCliLogin?: () => void;
   onSetDefault: (instance: T3CodeProviderInstanceView) => void;
   onSwitch: (instance: T3CodeProviderInstanceView) => void;
   onRemove: (instance: T3CodeProviderInstanceView) => void;
@@ -52,7 +53,7 @@ export function T3codeOverviewSection({
   workspace, instanceOptions, targetId, onSelectTarget,
   providers, t3Running, injectionConnected, loading, busyInstanceId,
   refreshingAll, restarting, gatewayName, privacyModeEnabled, onTogglePrivacyMode,
-  maskAccountText, renderPlanBadge, onAdd, onSetDefault, onSwitch, onRemove, onConfigureRuntime, onRetryModels, onRefreshAll, onStartOrRestart,
+  maskAccountText, renderPlanBadge, onAdd, onOpenCliLogin, onSetDefault, onSwitch, onRemove, onConfigureRuntime, onRetryModels, onRefreshAll, onStartOrRestart,
 }: T3codeOverviewSectionProps) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
@@ -218,11 +219,14 @@ export function T3codeOverviewSection({
                 <p className="t3code-overview-empty">{t('t3code.overview.noLinkedAccounts')}</p>
               )}
               {rows.map(({ instance, runtime, status, primary, secondary, account, isDefault }) => {
-                const authExpired = account?.authExpired === true;
+                const needsCli = needsT3codeCliLogin(instance, account);
+                const authExpired = needsCli || account?.authExpired === true;
                 const statusTone = authExpired ? 'warning' : status.tone;
-                const statusText = authExpired ? t('common.shared.quota.authExpired') : status.text;
+                const statusText = needsCli ? t('common.shared.oauth.reauthorizationRequired')
+                  : authExpired ? t('common.shared.quota.authExpired') : status.text;
                 const statusTitle = [
-                  authExpired ? t('common.shared.quota.authExpiredHint') : status.title || statusText,
+                  needsCli ? t('codex.apiService.workbuddyCli.loginHint')
+                    : authExpired ? t('common.shared.quota.authExpiredHint') : status.title || statusText,
                   instance.agyCli && formatAgyCliDiagnostic({
                     ...instance.agyCli,
                     version: runtime?.version ?? instance.agyCli.version,
@@ -262,6 +266,12 @@ export function T3codeOverviewSection({
                         {statusTone === 'ready' && <CheckCircle2 size={13} aria-hidden="true" />}
                         <span>{statusText}</span>
                       </span>
+                      {needsCli && onOpenCliLogin && (
+                        <button type="button" className="btn btn-secondary btn-sm t3code-overview-action"
+                          disabled={busy} title={statusTitle} onClick={onOpenCliLogin}>
+                          {t('nav.codebuddyCli')}
+                        </button>
+                      )}
                       {status.canRetryModels && !authExpired && (
                         <button type="button" className="btn btn-secondary btn-sm t3code-overview-action"
                           disabled={busy} title={statusTitle} onClick={() => onRetryModels(instance)}>

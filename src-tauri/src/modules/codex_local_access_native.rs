@@ -1309,6 +1309,28 @@ impl native_contract::Host for NativeHostBridge {
         Box::pin(native_retry_cooldown_wait(self, caller, request, max_wait))
     }
 
+    fn scope_compaction_model<'a>(
+        &'a self,
+        caller: &'a native_contract::Caller,
+        requested: &'a str,
+        target: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<String, native_contract::ServiceError>> {
+        Box::pin(async move {
+            let collection = self.collection_for_caller(caller).await?;
+            let key = native_caller_key(&collection, caller)?;
+            // A summary must not make an invalid original request valid. The
+            // normal route selection checks the target and its mapped upstream.
+            native_model_for_key(&collection, key, requested)?;
+            let prefix = key.and_then(|key| key.model_prefix.as_deref())
+                .map(|prefix| prefix.trim_end_matches('/'))
+                .filter(|prefix| !prefix.is_empty());
+            Ok(match prefix {
+                Some(prefix) => format!("{prefix}/{target}"),
+                None => target.to_owned(),
+            })
+        })
+    }
+
     fn execution_policy(
         &self,
     ) -> futures_util::future::BoxFuture<
@@ -1322,8 +1344,10 @@ impl native_contract::Host for NativeHostBridge {
                 limits.sidecar_stream_open_timeout_ms.max(1000),
             );
             Ok(native_contract::ExecutionPolicy {
+                compaction_model: collection.compaction_model.clone(),
                 // Rebuilding is native protocol behavior, not a persisted user setting.
                 account_switch_rebuild: true,
+                chat_skip_old_reasoning: collection.chat_skip_old_reasoning,
                 open_timeout,
                 idle_timeout: Duration::from_millis(
                     limits.sidecar_stream_idle_timeout_ms.max(1000),
@@ -1357,6 +1381,7 @@ impl native_contract::Host for NativeHostBridge {
                 bootstrap_retries: limits.sidecar_streaming_bootstrap_retries,
                 keepalive: Duration::from_secs(limits.sidecar_stream_keepalive_seconds.into()),
                 immediate_sse: collection.immediate_sse_response,
+                websocket_connect_budget: Duration::from_millis(limits.websocket_connect_budget_ms.max(1000)),
                 websocket_connect_timeout: Duration::from_millis(
                     limits.websocket_connect_timeout_ms.max(1000),
                 ),

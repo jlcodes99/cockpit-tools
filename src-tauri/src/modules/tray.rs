@@ -3942,13 +3942,6 @@ fn parse_platform_from_menu_id(id: &str) -> Option<PlatformId> {
     PlatformId::from_str(parts.next()?)
 }
 
-/// 请求更新托盘菜单（合并同一时间窗内的重复请求）
-///
-/// Rebuilding the menu re-reads every platform's account library from disk, so
-/// the ~120 call sites that fire on any account mutation must not each pay for
-/// one: a single quota refresh sweep touches a dozen platforms and used to queue
-/// a dozen full rebuilds. Requests are collapsed into one trailing rebuild, then
-/// native menu construction is applied in a single UI-thread pass.
 include!("tray_menu_rebuild.rs");
 
 include!("tray_i18n.rs");

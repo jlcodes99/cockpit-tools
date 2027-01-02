@@ -2,6 +2,7 @@ export interface CodexAccountDisplayIdentity {
   id: string;
   email?: string | null;
   account_name?: string | null;
+  account_alias?: string | null;
   auth_mode?: string | null;
   api_base_url?: string | null;
   api_provider_name?: string | null;
@@ -21,6 +22,8 @@ export function resolveCodexAccountDisplayName(
   account: CodexAccountDisplayIdentity,
   apiKeyLabel: string = 'API',
 ): string {
+  const alias = account.account_alias?.trim();
+  if (alias) return alias;
   const name = account.account_name?.trim();
   const email = account.email?.trim();
   // An independent authorization still identifies a person, even when a

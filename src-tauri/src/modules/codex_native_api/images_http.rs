@@ -472,8 +472,9 @@ impl Execution {
             let image_timeout = std::time::Duration::from_secs(300);
             self.budget.total_deadline = self.budget.total_deadline
                 .min(Deadline::after(image_timeout));
-            self.budget.policy.open_timeout = image_timeout;
-            self.budget.policy.idle_timeout = image_timeout;
+            let policy = Arc::make_mut(&mut self.budget.policy);
+            policy.open_timeout = image_timeout;
+            policy.idle_timeout = image_timeout;
             self.budget = self.budget.renew_open();
         }
         let mut refreshed = false;

@@ -75,6 +75,7 @@ struct SnapshotEntry {
     custom_data_dir: Option<String>,
     completed_at: Instant,
     scan: Arc<ScanResult>,
+    window_usage: Arc<std::sync::OnceLock<account_cost::WindowIndex>>,
 }
 
 struct ScannerState {
@@ -441,6 +442,7 @@ fn run_coordinated_scan(
             storage_dir,
             custom_data_dir: state.custom_data_dir.clone(),
             completed_at: Instant::now(),
+            window_usage: Default::default(),
             scan,
         });
     }
@@ -448,6 +450,7 @@ fn run_coordinated_scan(
         storage_dir,
         custom_data_dir: state.custom_data_dir.clone(),
         completed_at: Instant::now(),
+        window_usage: Default::default(),
         scan,
     };
 
@@ -571,6 +574,7 @@ pub fn set_custom_data_dir(
         storage_dir,
         custom_data_dir: next_custom,
         completed_at: Instant::now(),
+        window_usage: Default::default(),
         scan,
     };
     if let Ok(mut snap_guard) = snapshot_lock().write() {

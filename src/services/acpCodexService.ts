@@ -41,6 +41,20 @@ export function formatAcpCodexError(t: TFunction, error: unknown): string {
   if (runtime) return t(`acpRuntime.${runtime}`);
   const message = String(error).replace(/^Error:\s*/, '');
   switch (message) {
+    case 'workbuddy_cli_unavailable':
+    case 'workbuddy_delegate_unsupported':
+    case 'workbuddy_standalone_cli_missing': return t('codebuddyCliLogin.runtime');
+    case 'workbuddy_cli_config_invalid': return t('codebuddyCliLogin.readFailed');
+    case 'workbuddy_cli_identity_unverified': return t('codex.apiService.workbuddyCli.identityUnverified');
+    case 'workbuddy_cli_member_cooldown': return t('codex.apiService.workbuddyCli.cooldown');
+    case 'workbuddy_cli_source_changed': return t('codebuddyCliLogin.changed');
+    case 'WORKBUDDY_CLI_NOT_BOUND':
+    case 'workbuddy_cli_login_required':
+    case 'workbuddy_cli_identity_mismatch':
+    case 'workbuddy_cli_account_unavailable':
+    case 'workbuddy_cli_profile_missing':
+    case 'workbuddy_cli_auth_required':
+      return [t('common.shared.oauth.reauthorizationRequired'), t('nav.codebuddyCli')].join(' · ');
     case 'WORKBUDDY_DELEGATE_ENTERPRISE_UNSUPPORTED': return t('workbuddy.nativeCodex.enterpriseUnsupported');
     case 'WORKBUDDY_DELEGATE_SOURCE_UNAVAILABLE': return t('workbuddy.nativeCodex.sourceUnavailable');
     case 'WORKBUDDY_DELEGATE_CATALOG_UNAVAILABLE': return t('workbuddy.modelProbe.catalogUnavailable');

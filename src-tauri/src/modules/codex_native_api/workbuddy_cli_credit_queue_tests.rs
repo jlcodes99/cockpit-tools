@@ -5,9 +5,29 @@ fn profile(id: &str) -> Profile {
     Profile {
         member_id: format!("workbuddy-oauth:{id}"),
         profile_home: Default::default(),
+        personal: None,
+        details: Default::default(),
         activity: Default::default(),
         credits: Default::default(),
     }
+}
+
+#[tokio::test]
+async fn recycling_blocks_queued_and_late_credit_results_until_restored() {
+    let p = profile("removed");
+    p.credits.lock().error = Some("quota_denied");
+    let slots = Semaphore::new(1);
+    let queued = Refresh::claim(&p, false).unwrap();
+    p.credits.recycled();
+    assert_eq!(queued.admit(&slots).await.unwrap_err(), "inactive");
+    assert_eq!(queued.finish(Err("inactive")).credits.error, Some("quota_denied"));
+    let running = Refresh::claim(&p, false).unwrap();
+    let permit = running.admit(&slots).await.unwrap();
+    p.credits.recycled();
+    assert_eq!(running.finish(Err("identity_mismatch")).credits.error, Some("quota_denied"));
+    drop(permit);
+    assert_eq!(p.credits.lock().phase, Phase::Idle);
+    assert!(Refresh::claim(&p, false).is_some());
 }
 
 #[tokio::test(start_paused = true)]
@@ -105,6 +125,8 @@ fn a_local_delay_keeps_fresh_balances_and_revisions_order_same_timestamp_updates
             updated_at: 100,
             valid_for: 1_000,
             data: CreditSnapshot {
+                groups: vec![],
+                plan_type: Some("PRO".into()),
                 remaining: 12.25,
                 expirations: vec![(900, 4.0)],
                 expiry_complete: true,
@@ -113,6 +135,8 @@ fn a_local_delay_keeps_fresh_balances_and_revisions_order_same_timestamp_updates
         ..Default::default()
     };
     let before = state.projection(Some("private"), 101, None);
+    assert_eq!(before.plan_type.as_deref(), Some("PRO"));
+    assert!(state.view(Some("another"), 101).plan_type.is_none());
     state.phase = Phase::Queued;
     let queued = state.projection(Some("private"), 102, None);
     state.phase = Phase::Idle;
@@ -137,6 +161,8 @@ fn slow_identity_read_cannot_make_a_newly_refreshed_balance_stale() {
         updated_at: at,
         valid_for: 60_000,
         data: CreditSnapshot {
+            groups: vec![],
+            plan_type: Some("PRO".into()),
             remaining,
             expirations: vec![],
             expiry_complete: true,
@@ -265,4 +291,16 @@ async fn cli_credit_queue_live_three_personal_profiles() -> Result<(), &'static 
         a + b + c
     );
     Ok(())
+}
+
+#[test]
+fn reauthorization_discards_a_late_401_without_blocking_the_next_credit_request() {
+    let p = profile("renew");
+    let previous = Refresh::claim(&p, false).unwrap();
+    p.credits.reauthorized();
+    let current = Refresh::claim(&p, false).unwrap();
+    let late = previous.finish(Err("auth_required"));
+    assert!(late.credits.queued && late.credits.error.is_none());
+    let newest = current.finish(Err("inactive"));
+    assert!(!newest.credits.queued && !newest.credits.login_unavailable);
 }

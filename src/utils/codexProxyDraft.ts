@@ -147,6 +147,17 @@ export function filterProxyAccounts(accounts: CodexAccount[], options: {
   });
 }
 
+/** Keep each active filter unless it hides the exact failed account. */
+export function proxyLocationFilters(accounts: CodexAccount[], id: string, search: string,
+  filter: CodexProxyExitFilter, saved: (account: CodexAccount) => ProxyBindingValue) {
+  const target = accounts.find(account => account.id === id);
+  if (!target) return null;
+  return {
+    search: filterProxyAccounts([target], { search, saved }).length ? search : '',
+    filter: filterProxyAccounts([target], { filter, saved }).length ? filter : 'all' as const,
+  };
+}
+
 /** Restoring shared settings clears either an independent binding or an explicit opt-out. */
 export function batchUnbindTargets(
   accounts: CodexAccount[],

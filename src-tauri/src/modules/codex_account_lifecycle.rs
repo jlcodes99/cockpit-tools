@@ -186,6 +186,21 @@ pub fn upsert_agent_identity_account(identity: CodexAgentIdentity) -> Result<Cod
     Ok(account)
 }
 
+/// Queue entries originate in the UI and survive app restarts. Only exact, live
+/// OAuth records are valid reauthorization targets. Never fall back to a new import.
+pub(crate) fn check_queued_login_target(id: &str) -> Result<(), String> {
+    if id.is_empty() || id != id.trim() || matches!(id, "." | "..")
+        || id.contains(['/', '\\', ':']) || id.chars().any(char::is_control)
+    {
+        return Err("CODEX_QUEUE_TARGET_CHANGED".into());
+    }
+    let account = load_account_checked(id)?.ok_or("CODEX_QUEUE_TARGET_CHANGED")?;
+    if account.id != id || !is_oauth_identity_candidate(&account) || account.is_web_session_auth() {
+        return Err("CODEX_QUEUE_TARGET_CHANGED".into());
+    }
+    Ok(())
+}
+
 pub fn upsert_account_for_reauth(
     tokens: CodexTokens,
     target_account_id: &str,
@@ -344,11 +359,20 @@ fn upsert_account_with_hints(
     )
 }
 
+fn apply_selected_account_proxy(account: &mut CodexAccount, proxy: Option<String>) {
+    if let Some(proxy) = proxy {
+        account.egress_proxy_url = Some(proxy);
+        account.egress_proxy_disabled = false;
+        account.egress_proxy_client_defaults = false;
+    }
+}
+
 fn upsert_account_with_import_hints(
     tokens: CodexTokens,
     account_id_hint: Option<String>,
     organization_id_hint: Option<String>,
     subscription_active_until_hint: Option<String>,
+    import_proxy: Option<&str>,
 ) -> Result<CodexAccount, String> {
     upsert_account_with_hints_and_reauth_target(
         tokens,
@@ -356,7 +380,7 @@ fn upsert_account_with_import_hints(
         organization_id_hint,
         subscription_active_until_hint,
         None,
-        None,
+        import_proxy.map(str::to_owned),
     )
 }
 
@@ -640,11 +664,7 @@ fn upsert_account_with_hints_and_reauth_target(
         account.quota_error = None;
     }
 
-    if let Some(proxy) = selected_proxy {
-        account.egress_proxy_url = Some(proxy);
-        account.egress_proxy_disabled = false;
-        account.egress_proxy_client_defaults = false;
-    }
+    apply_selected_account_proxy(&mut account, selected_proxy);
 
     // Save the replacement before removing an existing duplicate.
     save_account_from_user_action_unlocked(&mut account)?;

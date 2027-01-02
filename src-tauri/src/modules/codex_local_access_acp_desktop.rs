@@ -423,7 +423,11 @@ mod acp_desktop_tests {
         });
         merge_workbuddy_delegate_revocations(&mut stale, &[key], &[]);
         let key = &stale.api_keys[0];
-        let visible = acp_desktop_visible_models(&stale, key, &config).unwrap();
+        use crate::modules::codex_native_api::workbuddy_cli::{Binding, TEST_PROFILES};
+        let visible = TEST_PROFILES.sync_scope(
+            vec![Binding::fixture(&config.provider_account_id)],
+            || acp_desktop_visible_models(&stale, key, &config).unwrap(),
+        );
         assert_eq!(
             acp_desktop_api_catalog(&config, &visible)["data"]
                 .as_array()

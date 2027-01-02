@@ -20,14 +20,15 @@ fn gateway_raw_window<'a>(
 
 // Headers describe only the windows they contain. Keep any other allowance,
 // credits, plan, error and raw usage metadata from the last complete query.
-fn merge_gateway_quota(
+fn merge_gateway_quota_at(
     quota: &mut crate::models::codex::CodexQuota,
     snapshot: GatewayQuotaSnapshot,
     now: i64,
+    sampled: [Option<i64>; 2],
 ) -> bool {
     let mut changed = false;
     let legacy = quota.hourly_window_present.is_none() && quota.weekly_window_present.is_none();
-    for (window, key, percent, reset, minutes, present) in [
+    for (window, key, percent, reset, minutes, present, observed, at) in [
         (
             snapshot.primary,
             "primary_window",
@@ -35,6 +36,8 @@ fn merge_gateway_quota(
             &mut quota.hourly_reset_time,
             &mut quota.hourly_window_minutes,
             &mut quota.hourly_window_present,
+            &mut quota.hourly_sampled_at_ms,
+            sampled[0],
         ),
         (
             snapshot.secondary,
@@ -43,6 +46,8 @@ fn merge_gateway_quota(
             &mut quota.weekly_reset_time,
             &mut quota.weekly_window_minutes,
             &mut quota.weekly_window_present,
+            &mut quota.weekly_sampled_at_ms,
+            sampled[1],
         ),
     ] {
         let Some(window) = window else { continue };
@@ -72,6 +77,7 @@ fn merge_gateway_quota(
         {
             continue;
         }
+        *observed = at;
         *percent = display;
         *reset = Some(deadline);
         *minutes = duration;
@@ -93,7 +99,7 @@ fn merge_gateway_quota(
 
 pub(crate) fn save_gateway_quota(
     id: &str,
-    take: impl FnOnce(Option<Instant>) -> Option<GatewayQuotaSnapshot>,
+    take: impl FnOnce(Option<Instant>) -> Option<(GatewayQuotaSnapshot, [Option<i64>; 2])>,
 ) -> Result<(), String> {
     let _guard = CODEX_ACCOUNT_MUTATION_LOCK
         .lock()
@@ -103,7 +109,7 @@ pub(crate) fn save_gateway_quota(
         .map_err(|_| "CODEX_QUOTA_WRITE_LOCK_POISONED".to_string())?
         .get(id)
         .copied();
-    let Some(snapshot) = take(cutoff) else {
+    let Some((snapshot, sampled)) = take(cutoff) else {
         return Ok(());
     };
     if !is_quota_refresh_enabled_for_account(id) {
@@ -125,7 +131,15 @@ pub(crate) fn save_gateway_quota(
         return Ok(());
     }
     let mut quota = current.quota.clone().unwrap_or_else(empty_usage_quota);
-    if !merge_gateway_quota(&mut quota, snapshot, now) {
+    if quota.hourly_sampled_at_ms.is_none() && quota.weekly_sampled_at_ms.is_none()
+        && current.quota_error.is_none() {
+        // Before per-window samples, usage_updated_at belonged to the last
+        // full reading. Preserve it before a partial update advances the clock.
+        let previous = current.usage_updated_at.and_then(|at| at.checked_mul(1000));
+        quota.hourly_sampled_at_ms = previous.filter(|_| quota.hourly_window_present != Some(false));
+        quota.weekly_sampled_at_ms = previous.filter(|_| quota.weekly_window_present != Some(false));
+    }
+    if !merge_gateway_quota_at(&mut quota, snapshot, now, sampled) {
         return Ok(());
     }
     current.replace_quota_preserving_team_history(quota, now);
@@ -142,6 +156,11 @@ mod gateway_quota_merge_tests {
     use super::*;
     use crate::modules::codex_native_api::rate_limits::QuotaWindow;
     use serde_json::json;
+
+    fn merge_gateway_quota(quota: &mut crate::models::codex::CodexQuota,
+        snapshot: GatewayQuotaSnapshot, now: i64) -> bool {
+        merge_gateway_quota_at(quota, snapshot, now, [Some(now * 1000); 2])
+    }
 
     fn snapshot(remaining: f64, reset: Option<i64>) -> GatewayQuotaSnapshot {
         GatewayQuotaSnapshot {
@@ -171,6 +190,7 @@ mod gateway_quota_merge_tests {
                 "secondary_window": {"used_percent": 26}
             }
         }));
+        quota.weekly_sampled_at_ms = Some(73000);
         let latest = snapshot(10.125, None);
         assert!(merge_gateway_quota(&mut quota, latest.clone(), 100));
         assert_eq!(quota.hourly_percentage, 11);
@@ -188,6 +208,8 @@ mod gateway_quota_merge_tests {
         assert_eq!(primary["limit_window_seconds"], 18000);
         assert!(primary.get("reset_after_seconds").is_none());
         assert!(!merge_gateway_quota(&mut quota, latest, 101));
+        assert_eq!(quota.hourly_sampled_at_ms, Some(100000));
+        assert_eq!(quota.weekly_sampled_at_ms, Some(73000));
     }
 
     #[test]

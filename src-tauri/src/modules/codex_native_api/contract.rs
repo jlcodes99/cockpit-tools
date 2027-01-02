@@ -91,6 +91,7 @@ pub struct RoutingIdentity {
 
 #[derive(Clone, Debug)]
 pub struct ExecutionPolicy {
+    pub compaction_model: Option<String>,
     /// Internal host capability. The application always enables it; legacy
     /// capability injection remains available for migration and isolation tests.
     pub account_switch_rebuild: bool,
@@ -121,6 +122,8 @@ pub struct ExecutionPolicy {
     pub keepalive: Duration,
     pub immediate_sse: bool,
     pub websocket_connect_timeout: Duration,
+    pub websocket_connect_budget: Duration,
+    pub chat_skip_old_reasoning: bool,
     pub websocket_initial_timeout: Duration,
     pub websocket_fragment_timeout: Duration,
     pub websocket_idle_timeout: Duration,
@@ -130,6 +133,7 @@ pub struct ExecutionPolicy {
 impl Default for ExecutionPolicy {
     fn default() -> Self {
         Self {
+            compaction_model: None,
             account_switch_rebuild: true,
             open_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(180),
@@ -152,6 +156,8 @@ impl Default for ExecutionPolicy {
             keepalive: Duration::ZERO,
             immediate_sse: false,
             websocket_connect_timeout: Duration::from_secs(30),
+            websocket_connect_budget: Duration::from_secs(60),
+            chat_skip_old_reasoning: false,
             websocket_initial_timeout: Duration::from_secs(30),
             websocket_fragment_timeout: Duration::from_secs(60),
             websocket_idle_timeout: Duration::from_secs(180),
@@ -177,6 +183,36 @@ pub enum ResponsesSearch {
     FunctionFallback,
 }
 
+/// Pool invalidation identifies one client's generation. Dial failover
+/// compares the configured binding, before the per-account loopback router.
+#[derive(PartialEq, Eq)]
+pub struct TransportIdentity {
+    pub pool: String,
+    pub proxy_binding: Option<[u8; 32]>,
+}
+
+impl TransportIdentity {
+    pub fn new(pool: String, proxy_binding: Option<[u8; 32]>) -> Arc<Self> {
+        Arc::new(Self { pool, proxy_binding })
+    }
+
+    pub fn binding_id(raw: &str) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let raw = raw.trim();
+        // HTTP/SOCKS credentials can select different exits. Retain them
+        // in the comparison only. Do not treat opaque catalog IDs as URLs.
+        if raw.split_once("://").is_some_and(|(scheme, _)| {
+            matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "socks5" | "socks5h")
+        }) {
+            if let Ok(mut url) = reqwest::Url::parse(raw) {
+                url.set_fragment(None);
+                return Sha256::digest(url.as_str().trim_end_matches('/').as_bytes()).into();
+            }
+        }
+        Sha256::digest(raw.as_bytes()).into()
+    }
+}
+
 #[derive(Clone)]
 pub struct Route {
     /// An explicit Responses declaration belongs to this attempt only.
@@ -191,7 +227,7 @@ pub struct Route {
     /// Stable installation identity; independent of continuation ownership.
     pub installation_profile: Option<crate::modules::codex_api_identity::InstallationProfile>,
     /// Opaque configuration/credential digest and client generation. Never sent upstream.
-    pub transport_identity: Option<String>,
+    pub transport_identity: Option<Arc<TransportIdentity>>,
     /// SIWC authorization epoch used for this attempt; internal only.
     pub official_authorization_revision: Option<String>,
     pub official_registration_id: Option<String>,
@@ -229,6 +265,10 @@ pub enum RouteServiceTier {
 }
 
 impl Route {
+    pub(super) fn transport_pool(&self) -> Option<&str> {
+        self.transport_identity.as_ref().map(|identity| identity.pool.as_str())
+    }
+
     pub(super) fn uses_codex_session_mapping(&self) -> bool {
         self.chatgpt && !self.chatgpt_plan
     }
@@ -657,6 +697,15 @@ pub trait Host: Send + Sync + 'static {
         route: &'a Route,
     ) -> BoxFuture<'a, Result<bool, ServiceError>> {
         Box::pin(async move { Ok(route.wire_api == WireApi::Responses) })
+    }
+    /// Resolve a service-wide model ID in the authenticated caller's namespace.
+    fn scope_compaction_model<'a>(
+        &'a self,
+        _caller: &'a Caller,
+        _requested: &'a str,
+        target: &'a str,
+    ) -> BoxFuture<'a, Result<String, ServiceError>> {
+        Box::pin(async move { Ok(target.to_owned()) })
     }
     fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
         Box::pin(async { Ok(ExecutionPolicy::default()) })

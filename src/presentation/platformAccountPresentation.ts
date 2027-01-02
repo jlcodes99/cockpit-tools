@@ -182,7 +182,7 @@ export interface UnifiedQuotaMetric {
 
 export interface UnifiedAccountPresentation {
   id: string;
-  planPlatform?: 'antigravity' | 'workbuddy';
+  planPlatform?: 'antigravity' | 'workbuddy' | 'codebuddy_cli';
   displayName: string;
   planLabel: string;
   planTitle?: string;

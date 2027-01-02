@@ -1,3 +1,7 @@
+fn native_remote_compaction_allowed(account: &CodexAccount, upstream: &str) -> bool {
+    !codex_account::is_deepseek_account(account) && !codex_protocol::is_deepseek_model(upstream)
+}
+
 // Codex sends compaction_trigger to /responses. The capability applies to the
 // whole provider, so every possible conversation upstream must support it.
 fn profile_supports_remote_compaction(
@@ -115,6 +119,83 @@ mod codex_remote_compaction_v2 {
                 refresh_token: None,
             },
         )
+    }
+
+    #[test]
+    fn compaction_model_defaults_and_round_trips_without_changing_profile_support() {
+        let mut pool = pool();
+        assert_eq!(pool.compaction_model, None);
+        pool.compaction_model = Some("gpt-6-luna".into());
+        let saved = serde_json::to_value(&pool).unwrap();
+        assert_eq!(saved["compactionModel"], "gpt-6-luna");
+        let mut restored: CodexLocalAccessCollection = serde_json::from_value(saved).unwrap();
+        assert!(profile_supports_remote_compaction(&restored, "fixture", Some(&[oauth()])));
+        let mut deepseek = oauth();
+        deepseek.id = "deepseek".into();
+        deepseek.auth_mode = CodexAuthMode::Apikey;
+        deepseek.api_base_url = Some("https://api.deepseek.com/v1".into());
+        restored.account_ids.push(deepseek.id.clone());
+        assert!(!profile_supports_remote_compaction(&restored, "fixture", Some(&[oauth(), deepseek.clone()])));
+        assert!(native_remote_compaction_allowed(&oauth(), "gpt-6-luna"));
+        assert!(!native_remote_compaction_allowed(&deepseek, "alias"));
+        deepseek.api_base_url = Some("https://relay.invalid/v1".into());
+        assert!(!native_remote_compaction_allowed(&deepseek, "relay/deepseek-v4-flash"));
+        restored.compaction_model = None;
+        assert!(serde_json::to_value(restored).unwrap().get("compactionModel").is_none());
+    }
+
+    #[test]
+    fn compaction_model_patch_keeps_parallel_rule_edits_and_survives_stale_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("service.json");
+        let mut original = pool();
+        original.compaction_model = Some("previous".into());
+        save_collection_to_path(&path, &original).unwrap();
+        let target = format!("relay/{} internal", "摘要".repeat(64));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                persist_model_rules_at_path(&path, None, None, Some(format!(" {target} "))).unwrap();
+            });
+            scope.spawn(|| {
+                let alias = CodexLocalAccessModelAlias {
+                    source_model: "gpt-6.1-terra".into(), alias: "summary".into(), fork: true,
+                };
+                persist_model_rules_at_path(&path, Some(vec![alias]), Some(vec!["secret".into()]), None)
+                    .unwrap();
+            });
+        });
+        let loaded = load_collection_from_path(&path).unwrap().unwrap();
+        assert_eq!(loaded.compaction_model.as_deref(), Some(target.as_str()));
+        assert_eq!(loaded.model_aliases[0].alias, "summary");
+        assert_eq!(loaded.excluded_models, ["secret"]);
+        let mut stale = loaded.clone();
+        stale.compaction_model = original.compaction_model;
+        save_collection_to_path(&path, &stale).unwrap();
+        assert_eq!(load_collection_from_path(&path).unwrap().unwrap().compaction_model, Some(target));
+        preserve_runtime_collection_fields(&mut stale, &loaded);
+        assert_eq!(stale.compaction_model, loaded.compaction_model);
+
+        let cleared = persist_model_rules_at_path(&path, None, None, Some("  ".into())).unwrap();
+        assert_eq!(cleared.compaction_model, None);
+        assert_eq!(cleared.model_aliases, loaded.model_aliases);
+        assert_eq!(cleared.excluded_models, loaded.excluded_models);
+        save_collection_to_path(&path, &loaded).unwrap();
+        assert_eq!(load_collection_from_path(&path).unwrap().unwrap().compaction_model, None);
+        let updated = persist_model_rules_at_path(&path, None, Some(vec![]), None).unwrap();
+        assert!(updated.excluded_models.is_empty());
+        assert_eq!(updated.model_aliases, loaded.model_aliases);
+    }
+
+    #[test]
+    fn compaction_model_cannot_replace_a_missing_or_unreadable_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("service.json");
+        let save = || persist_model_rules_at_path(&path, None, None, Some("summary".into()));
+        assert!(save().is_err());
+        assert!(!path.exists());
+        fs::write(&path, "{broken").unwrap();
+        assert!(save().is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "{broken");
     }
 
     #[test]

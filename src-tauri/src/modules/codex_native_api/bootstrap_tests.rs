@@ -1137,3 +1137,17 @@ async fn chat_context_rebuild_allows_plain_history_and_rejects_encrypted() {
     handle.shutdown(Duration::from_secs(2)).await.unwrap();
     server.abort();
 }
+
+#[tokio::test]
+async fn ordinary_responses_forward_user_metadata_without_replay() {
+    for stream in [true, false] {
+        let metadata = json!({"customer": "fixture", "agtools_source": "user-supplied"});
+        let body =
+            json!({"model":"model","input":"Reply only OK","stream":stream,"metadata":metadata});
+        let (host, status, text) = run_endpoint(1, vec![], 0, false, 0, "responses", body).await;
+        assert_eq!(status, 200, "{text}");
+        let requests = host.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].2["metadata"], metadata);
+    }
+}

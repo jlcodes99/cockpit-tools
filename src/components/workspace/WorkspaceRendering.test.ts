@@ -156,7 +156,7 @@ test('real dashboard renders cached rows before reads finish, with masked labels
   function Dashboard({ view }: { view: 'home' | 'accounts' }) {
     // Each SSR render gets its own provider. Select the route before mounting the real dashboard.
     shell.useWorkspace().view = view;
-    return h(home.DashboardPage, { onNavigate: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop });
+    return h(home.DashboardPage, { onNavigate: noop, onOpenT3: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop });
   }
   const dashboard = (view: 'home' | 'accounts' = 'accounts') => render(h(Dashboard, { view }));
   hydrate({ 'agtools.privacy_mode_enabled': '1', 'agtools.dashboard.accounts_page_size': '20' });
@@ -273,7 +273,7 @@ test('Codex plan appearance follows the platform preference across the current a
       workspace.view = 'accounts';
       workspace.selection.current = { filter: 'all', query: '', selectedKey: 'codex:other', reference: 'codex:primary' };
     }
-    return h(home.DashboardPage, { onNavigate: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop });
+    return h(home.DashboardPage, { onNavigate: noop, onOpenT3: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop });
   }
   try {
     Object.assign(store, { accounts, currentAccount: accounts[0] });
@@ -525,22 +525,18 @@ test('task shortcuts respect actual platform capabilities, aliases, page links a
 
 test('The workspace uses the linked platform and source ID even for accounts sharing an email or ID', async () => {
   const { linkedPresentation } = await vite.ssrLoadModule('/src/components/workspace/features/linkedAccount.ts') as typeof import('./features/linkedAccount');
-  const { PACKAGE_CODE } = await vite.ssrLoadModule('/src/types/codebuddy-suite.ts') as typeof import('../../types/codebuddy-suite');
   const { getPlatformPlanBadge } = await vite.ssrLoadModule('/src/presentation/platformPlanBadge.ts') as typeof import('../../presentation/platformPlanBadge');
   const codexAccount = {
     id: 'linked', email: 'shared@example.test', plan_type: 'free', created_at: 1, last_used: 1,
     tokens: { access_token: 'private-unprinted', id_token: '', refresh_token: '' },
   } as import('../../types/codex').CodexAccount;
   const buddy = {
-    id: 'source', email: codexAccount.email, nickname: 'Studio', access_token: 'private-unprinted', created_at: 1, last_used: 1,
-    quota_raw: { userResource: { data: {
-      resourceSummary: { SubscriptionPackageCode: PACKAGE_CODE.proMon, Packages: [] },
-      resources: [{ PackageCode: PACKAGE_CODE.proMon, Status: 0, CycleCapacitySizePrecise: 1200, CycleCapacityRemainPrecise: 540 }],
-    } } },
+    id: 'source', name: 'Studio', planType: 'Pro', needsLogin: false,
+    credits: { remaining: 540, stale: false, refreshing: false, expiring24h: null, nextExpiryAt: null, updatedAt: 100, error: null },
   };
   const antigravity = { id: 'source', email: 'separate@example.test', quota: { subscription_tier: 'PRO', models: [] } } as unknown as import('../../types/account').Account;
   const sources = {
-    workbuddy: new Map([['other', { ...buddy, id: 'other', nickname: 'Other' }], [buddy.id, buddy]]),
+    workbuddy: new Map([['other', { ...buddy, id: 'other', name: 'Other' }], [buddy.id, buddy]]),
     antigravity: new Map([[antigravity.id, antigravity]]),
   };
   const t = i18n.default.t;
@@ -550,14 +546,58 @@ test('The workspace uses the linked platform and source ID even for accounts sha
   const ag = present('antigravity');
   assert.equal(wb.id, codexAccount.id);
   assert.equal(wb.displayName, 'Studio');
-  assert.equal(wb.planPlatform, 'workbuddy');
-  assert.equal(wb.planLabel, getPlatformPlanBadge('workbuddy', buddy, t).label);
+  assert.equal(wb.planPlatform, 'codebuddy_cli');
+  assert.equal(wb.planLabel, getPlatformPlanBadge('codebuddy_cli', buddy, t).label);
   assert.equal(wb.quotaItems[0].left, 540);
   assert.equal(ag.planPlatform, 'antigravity');
   assert.equal(ag.planLabel, getPlatformPlanBadge('antigravity', antigravity, t).label);
   assert.equal(ag.displayName, antigravity.email);
   assert.equal(present('workbuddy', 'missing').quotaItems.length, 0);
   assert.doesNotMatch(JSON.stringify([wb, ag]), /private-unprinted/);
+});
+
+test('CodeBuddy CLI displays the same plan and balance in cards, lists and the library, never deriving a missing total', async () => {
+  const { CodebuddyCliAccountsPage } = await vite.ssrLoadModule('/src/pages/CodebuddyCliAccountsPage.tsx');
+  const { useCodebuddyCliLoginStore } = await vite.ssrLoadModule('/src/stores/useCodebuddyCliLoginStore.ts');
+  const { presentCodebuddyCli, cliLoginView } = await vite.ssrLoadModule('/src/presentation/codebuddyCli.ts');
+  const layout = (await vite.ssrLoadModule('/src/stores/usePlatformLayoutStore.ts')).usePlatformLayoutStore.getInitialState();
+  assert.ok(layout.orderedPlatformIds.includes('codebuddy_cli'));
+  assert.ok(!layout.platformGroups.some((group: { platformIds: string[] }) => group.platformIds.includes('codebuddy_cli')));
+  const saved = useCodebuddyCliLoginStore.getInitialState();
+  const before = { ...saved };
+  const account = {
+    id: 'example', name: 'Sample', planType: 'unknown', needsLogin: false,
+    credits: { remaining: 123.75, expiring24h: 5, planType: 'PRO', groups: [
+      { kind: 'planBase', remaining: 50, total: 100 }, { kind: 'benefit', remaining: 33, total: null },
+    ] },
+  };
+  try {
+    saved.accounts = [account];
+    saved.loaded = true;
+    const live = cliLoginView(account, account.credits);
+    const info = presentCodebuddyCli(live, i18n.default.t, 'en');
+    assert.equal(info.planLabel, 'PRO');
+    assert.equal(info.quotaItems[0].left, 123.75);
+    assert.equal(info.quotaItems[2].showProgress, false);
+    for (const mode of ['grid', 'list']) {
+      hydrate({ 'agtools.codebuddy_cli.accounts_overview_filters.v2_view_mode': JSON.stringify(mode),
+        'agtools.privacy_mode_enabled': '0' });
+      const html = render(h(CodebuddyCliAccountsPage, { onOpenT3: noop }));
+      assert.match(html, mode === 'grid' ? /data-account-card/ : /<table/);
+      assert.match(html, /Sample/);
+      assert.match(html, /PRO/);
+      assert.match(html, /123\.75/);
+      assert.equal(html.match(/class="workbuddy-credit-track"/g)?.length ?? 0, mode === 'grid' ? 1 : 0);
+      assert.ok(html.includes('data-guide-use="example"'));
+      assert.doesNotMatch(html, /data-quick="(?:codex|t3code)"/);
+    }
+    const unverified = cliLoginView(account, { ...account.credits, error: 'identity_unverified' });
+    assert.equal(unverified.needsLogin, true);
+    assert.equal(presentCodebuddyCli(unverified, i18n.default.t, 'en').quotaItems.length, 0);
+  } finally {
+    Object.assign(saved, before);
+    hydrate();
+  }
 });
 
 test('The workspace conceals saved secrets and separates shortcuts on cards and table rows', async () => {
@@ -586,6 +626,36 @@ test('The workspace conceals saved secrets and separates shortcuts on cards and 
   assert.equal(output(true), grid);
 });
 
+test('provider cards keep the launch action and overflow menu in both layouts', async () => {
+  const { InterfaceLayoutProvider } = await vite.ssrLoadModule('/src/components/layout/InterfaceLayout.tsx') as typeof import('../layout/InterfaceLayout');
+  const { INTERFACE_LAYOUT_KEY } = await vite.ssrLoadModule('/src/utils/interfaceLayout.ts') as typeof import('../../utils/interfaceLayout');
+  const { ProviderCommands } = await vite.ssrLoadModule('/src/components/workspace/features/ProviderSections.tsx') as typeof import('./features/ProviderSections');
+  const { CardCommands } = await vite.ssrLoadModule('/src/components/workspace/features/CardCommands.tsx') as typeof import('./features/CardCommands');
+  const children = [
+    h('button', { key: 'start', 'data-card-primary': true, disabled: true }),
+    h('button', { key: 'edit', 'data-quick': 'edit', title: 'Edit' }),
+    h('button', { key: 'delete', 'data-quick': 'delete', 'data-quick-menu': true, title: 'Delete' }),
+  ];
+  try {
+    for (const layout of ['classic', 'modern']) {
+      hydrate({ [INTERFACE_LAYOUT_KEY]: layout });
+      const markup = render(h(InterfaceLayoutProvider, { children: h(ProviderCommands, { children }) }));
+      assert.match(markup, /data-card-primary="true" disabled=""/);
+      assert.match(markup, /data-quick-scope="codex\.providers\.card"/);
+      assert.match(markup, /responsive-disclosure-trigger/);
+      assert.doesNotMatch(markup, /data-quick="delete"/);
+    }
+    hydrate({ [INTERFACE_LAYOUT_KEY]: 'classic' });
+    const ordinary = render(h(InterfaceLayoutProvider, {
+      children: h(CardCommands, { platform: 'zed', className: 'card-actions', children }),
+    }));
+    assert.match(ordinary, /data-quick="edit"/);
+    assert.doesNotMatch(ordinary, /quick-strip/);
+  } finally {
+    hydrate();
+  }
+});
+
 test('the relay occupies a normal platform slot, respects both saved switches and never appears remotely', async () => {
   const sponsorModule = await vite.ssrLoadModule('/src/stores/useSponsorStore.ts') as typeof import('../../stores/useSponsorStore');
   const layoutModule = await vite.ssrLoadModule('/src/stores/usePlatformLayoutStore.ts') as typeof import('../../stores/usePlatformLayoutStore');
@@ -609,7 +679,7 @@ test('the relay occupies a normal platform slot, respects both saved switches an
     updateAction: { state: 'hidden', version: null, progress: 0 }, updateRemindersEnabled: false, onUpdateActionClick: noop,
   }));
   const dashboard = () => render(h(home.DashboardPage, {
-    onNavigate: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop,
+    onNavigate: noop, onOpenT3: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop,
   }));
   const hasTab = () => dashboard().includes('title="' + title + '"');
   try {
@@ -748,7 +818,7 @@ test('Antigravity forecast has an independent route and never appears below the 
     const workspace = shell.useWorkspace();
     workspace.view = view;
     workspace.focusPlatform = 'antigravity';
-    return h(home.DashboardPage, { onNavigate: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop });
+    return h(home.DashboardPage, { onNavigate: noop, onOpenT3: noop, onOpenPlatformLayout: noop, onEasterEggTriggerClick: noop });
   }
   try {
     state.accounts = [{ id: 'fixture', email: 'ag@example.test', token: { access_token: '' },

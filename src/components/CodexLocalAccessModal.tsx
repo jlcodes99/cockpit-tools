@@ -3,7 +3,7 @@ import { useRefreshSafeDraft } from "../hooks/useRefreshSafeDraft";
 import { useApiServiceKeyVisibility } from "./codex/CodexApiServiceFields";
 import { SwitchNoticeSelect } from "./codex/SwitchNoticeSelect";
 import { CodexSessionIdentityMappingControl } from "./codex/CodexSessionIdentityMappingControl";
-import { CodexChatToolSearchControl } from "./codex/CodexChatToolSearchControl";
+import { CodexChatHistoryControl, CodexChatToolSearchControl } from "./codex/CodexChatToolSearchControl";
 import { canChooseCodexServiceAuthorization } from '../utils/codexAccountServiceNavigation';
 import { chatGptPlanErrorKey } from "../services/chatgptPlanService";
 import { formatAcpCodexError } from "../services/acpCodexService";
@@ -213,6 +213,7 @@ interface CodexLocalAccessModalProps {
     preferredAccountIds: string[];
     sessionIdentityMappingEnabled: boolean;
     chatClientToolSearch: boolean;
+    chatSkipOldReasoning: boolean;
     switchNoticeMode: import("../types/codexLocalAccess").SwitchNoticeMode;
     sessionAffinity: boolean;
     sessionAffinityTtlMs: number;
@@ -330,6 +331,7 @@ export function CodexLocalAccessModal({
   const [groupFilter, setGroupFilter] = useState<string[]>([]);
   const [switchNoticeMode, setSwitchNoticeMode] = useState<import("../types/codexLocalAccess").SwitchNoticeMode>("simple");
   const [chatClientToolSearch, setChatClientToolSearch] = useState(false);
+  const [chatSkipOldReasoning, setChatSkipOldReasoning] = useState(false);
   const [sessionIdentityMappingEnabled, setSessionIdentityMappingEnabled] = useState(true);
   const [sessionAffinity, setSessionAffinity] = useState(true);
   const [sessionAffinityTtlSeconds, setSessionAffinityTtlSeconds] =
@@ -489,6 +491,7 @@ export function CodexLocalAccessModal({
   );
   const initialSwitchNoticeMode = collection?.switchNoticeMode ?? "simple";
   const initialChatClientToolSearch = collection?.chatClientToolSearch ?? false;
+  const initialChatSkipOldReasoning = collection?.chatSkipOldReasoning ?? false;
   const initialSessionIdentityMappingEnabled = collection?.sessionIdentityMappingEnabled ?? true;
   const initialSessionAffinity = collection?.sessionAffinity ?? true;
   useEffect(() => {
@@ -557,6 +560,7 @@ export function CodexLocalAccessModal({
       setSelected(new Set(normalizedInitialSelectedIds));
       setSwitchNoticeMode(initialSwitchNoticeMode);
       setChatClientToolSearch(initialChatClientToolSearch);
+      setChatSkipOldReasoning(initialChatSkipOldReasoning);
       setSessionIdentityMappingEnabled(initialSessionIdentityMappingEnabled);
       setSessionAffinity(initialSessionAffinity);
       setSessionAffinityTtlSeconds(String(initialSessionAffinityTtlSeconds));
@@ -623,7 +627,7 @@ export function CodexLocalAccessModal({
     collection?.imageGenerationAccountPolicies,
     collection?.officialAccountBindings,
     customRoutingOpen,
-    initialSessionIdentityMappingEnabled, initialSwitchNoticeMode, initialChatClientToolSearch,
+    initialSessionIdentityMappingEnabled, initialSwitchNoticeMode, initialChatClientToolSearch, initialChatSkipOldReasoning,
     initialSessionAffinity,
     initialSessionAffinityTtlSeconds,
     isOpen,
@@ -986,6 +990,7 @@ export function CodexLocalAccessModal({
       !areSetsEqual(selected, new Set(normalizedInitialSelectedIds)) ||
       switchNoticeMode !== initialSwitchNoticeMode ||
       chatClientToolSearch !== initialChatClientToolSearch ||
+      chatSkipOldReasoning !== initialChatSkipOldReasoning ||
       sessionIdentityMappingEnabled !== initialSessionIdentityMappingEnabled ||
       sessionAffinity !== initialSessionAffinity ||
       sessionAffinityTtlSeconds !== String(initialSessionAffinityTtlSeconds) ||
@@ -996,13 +1001,13 @@ export function CodexLocalAccessModal({
     [
       currentBackupAccountIds,
       currentPreferredAccountIds,
-      initialSessionIdentityMappingEnabled, initialSwitchNoticeMode, initialChatClientToolSearch,
+      initialSessionIdentityMappingEnabled, initialSwitchNoticeMode, initialChatClientToolSearch, initialChatSkipOldReasoning,
       initialSessionAffinity,
       initialSessionAffinityTtlSeconds,
       initialBackupAccountIds,
       initialPreferredAccountIds,
       normalizedInitialSelectedIds,
-      sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+      sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
       sessionAffinity,
       sessionAffinityTtlSeconds,
       selected,
@@ -1486,7 +1491,7 @@ export function CodexLocalAccessModal({
         accountIds: filtered,
         backupAccountIds,
         preferredAccountIds,
-        sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch,
+        sessionIdentityMappingEnabled, switchNoticeMode, chatClientToolSearch, chatSkipOldReasoning,
         sessionAffinity,
         sessionAffinityTtlMs: parsedSessionAffinityTtlSeconds * 1000,
         officialAccountBindings: {},
@@ -2328,7 +2333,7 @@ export function CodexLocalAccessModal({
 
           <div className="modal-body codex-local-access-modal-body">
             {isOpen && pageActive && acpRuntimeMembers(
-              isMembersMode ? selected : collection?.accountIds ?? [], collection?.pausedAccountIds, state?.workbuddyCli,
+              isMembersMode ? selected : collection?.accountIds ?? [], collection?.pausedAccountIds,
             ).map(platform => <AcpRuntimeHelp key={platform} platform={platform}
               reported={isMembersMode && failedRuntimes.includes(platform)}
               onReady={() => setFailedRuntimes(current => current.filter(id => id !== platform))} />)}
@@ -2984,6 +2989,16 @@ export function CodexLocalAccessModal({
                   <SwitchNoticeSelect value={switchNoticeMode} disabled={membersInteractionDisabled}
                     onChange={mode => { setMembersDraftDirty(true); setSwitchNoticeMode(mode); }} />
                   {collection?.gatewayMode === "native" && (
+                    <>
+                    <CodexChatHistoryControl
+                      compact
+                      checked={chatSkipOldReasoning}
+                      disabled={membersInteractionDisabled}
+                      onChange={(enabled) => {
+                        setMembersDraftDirty(true);
+                        setChatSkipOldReasoning(enabled);
+                      }}
+                    />
                     <CodexChatToolSearchControl
                       compact
                       checked={chatClientToolSearch}
@@ -2993,6 +3008,7 @@ export function CodexLocalAccessModal({
                         setChatClientToolSearch(enabled);
                       }}
                     />
+                    </>
                   )}
                   <CodexSessionIdentityMappingControl
                     compact

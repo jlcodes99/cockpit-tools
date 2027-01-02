@@ -23,6 +23,14 @@ fn apply_changed_tray_menu(
     *cache.lock().unwrap_or_else(|error| error.into_inner()) = Some(snapshot.clone());
     Ok(true)
 }
+
+/// 请求更新托盘菜单（合并同一时间窗内的重复请求）
+///
+/// Rebuilding the menu re-reads every platform's account library from disk, so
+/// the ~120 call sites that fire on any account mutation must not each pay for
+/// one: a single quota refresh sweep touches a dozen platforms and used to queue
+/// a dozen full rebuilds. Requests are collapsed into one trailing rebuild, then
+/// native menu construction is applied in a single UI-thread pass.
 pub fn update_tray_menu<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
     if !crate::modules::config::get_user_config().show_tray_icon {
         return Ok(());

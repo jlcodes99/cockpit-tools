@@ -214,6 +214,14 @@ struct PelicanHistoryInput {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+struct CodexAliasInput {
+    account_id: String,
+    /// Local display label, up to 48 characters. Use an empty string to clear.
+    alias: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 struct CodexTagUpdateInput {
     /// Saved Codex account IDs.
     account_ids: Vec<String>,
@@ -577,6 +585,23 @@ impl CockpitMcp {
                 batch_id: input.batch_id,
             })
             .await,
+            None,
+        )
+    }
+
+    #[tool(
+        description = "Set or clear the local display alias for one saved Codex account. The provider's account name is preserved.",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false, idempotent_hint = true)
+    )]
+    async fn update_codex_account_alias(
+        &self,
+        Parameters(input): Parameters<CodexAliasInput>,
+    ) -> CallToolResult {
+        tool_result(
+            automation::call(Operation::CodexAccountAliasUpdate {
+                account_id: input.account_id,
+                alias: input.alias,
+            }).await,
             None,
         )
     }

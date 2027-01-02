@@ -51,6 +51,7 @@ export type PlatformOverviewHeaderId =
   | 'grok'
   | 'codebuddy'
   | 'codebuddy_cn'
+  | 'codebuddy_cli'
   | 'qoder'
   | 'qoder_cn'
   | 'zcode'
@@ -120,6 +121,10 @@ const CONFIGS: Record<PlatformOverviewHeaderId, PlatformOverviewConfig> = {
   },
   codebuddy: {
     platformLabel: 'CodeBuddy',
+    overviewIcon: <CodebuddyIcon className="tab-icon" />,
+  },
+  codebuddy_cli: {
+    platformLabel: 'CodeBuddy CLI',
     overviewIcon: <CodebuddyIcon className="tab-icon" />,
   },
   codebuddy_cn: {

@@ -1,10 +1,5 @@
-import type { Page } from '../types/navigation';
-import { T3codeAccountLinkPage } from './T3codeAccountLinkPage';
+import { T3codeAccountLinkPage, type T3codeAccountLinkPageProps } from './T3codeAccountLinkPage';
 
-interface T3codeAccountsPageProps {
-  onNavigate?: (page: Page) => void;
-}
-
-export function T3codeAccountsPage({ onNavigate }: T3codeAccountsPageProps = {}) {
-  return <T3codeAccountLinkPage onNavigate={onNavigate} />;
+export function T3codeAccountsPage(props: T3codeAccountLinkPageProps = {}) {
+  return <T3codeAccountLinkPage {...props} />;
 }

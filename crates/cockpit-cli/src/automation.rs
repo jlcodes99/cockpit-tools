@@ -63,6 +63,8 @@ pub enum AccountCommand {
         #[arg(long, value_name = "URL")]
         proxy: Option<String>,
     },
+    /// Set a saved Codex display alias. Pass an empty string to clear it.
+    Alias { account_id: String, alias: String },
     /// Add or remove tags on saved Codex accounts
     Tags {
         #[arg(required = true, value_name = "ACCOUNT_ID")]
@@ -629,6 +631,7 @@ pub(crate) async fn call_account(command: AccountCommand) -> Result<Outcome, Req
                 proxy,
             })
         }
+        AccountCommand::Alias { account_id, alias } => Operation::CodexAccountAliasUpdate { account_id, alias },
         AccountCommand::Tags {
             account_ids,
             add,

@@ -2,7 +2,7 @@ import { ALL_PLATFORM_IDS, isPlatformAvailable, type PlatformId } from '../types
 
 const TRAE_FAMILY_PLATFORM_IDS: PlatformId[] = ['trae', 'trae_solo', 'trae_cn', 'trae_solo_cn'];
 
-const PLATFORM_SETTING_SECTION_IDS: PlatformId[] = ['antigravity', 'codex', 'claude_manager', 'github-copilot', 'windsurf', 'kiro', 'codebuddy', 'codebuddy_cn', 'qoder', 'qoder_cn', 'zcode', 't3code', 'orca', 'trae', 'workbuddy', 'workbuddy_ai', 'minimaxcode', 'gemini_desktop', 'zed', 'cursor', 'grok'];
+const PLATFORM_SETTING_SECTION_IDS: PlatformId[] = ['antigravity', 'codex', 'claude_manager', 'github-copilot', 'windsurf', 'kiro', 'codebuddy', 'codebuddy_cn', 'codebuddy_cli', 'qoder', 'qoder_cn', 'zcode', 't3code', 'orca', 'trae', 'workbuddy', 'workbuddy_ai', 'minimaxcode', 'gemini_desktop', 'zed', 'cursor', 'grok'];
 
 // The selector always says Trae, even when only a different family member is enabled.
 export function showPlatformSettingsHeading(id: PlatformId, disabled: readonly PlatformId[]) {

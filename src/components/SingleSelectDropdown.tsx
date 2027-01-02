@@ -29,7 +29,11 @@ interface SingleSelectDropdownProps {
   ariaLabel?: string;
   placeholder?: string;
   triggerLabel?: string;
-  search?: { label: string; emptyLabel: string };
+  search?: {
+    label: string;
+    emptyLabel: string;
+    customLabel?: (value: string) => string;
+  };
   menuPlacement?: "down" | "up";
   menuWidth?: number;
   menuMaxHeight?: number;
@@ -146,6 +150,13 @@ export function SingleSelectDropdown({
     ? options.filter((option) => option.label.toLowerCase().includes(normalizedQuery)
         || option.searchText?.toLowerCase().includes(normalizedQuery))
     : options;
+
+  if (normalizedQuery && search?.customLabel) {
+    const custom = query.trim();
+    if (!options.some((option) => option.value === custom || option.label === custom)) {
+      visibleOptions.push({ value: custom, label: search.customLabel(custom), title: custom });
+    }
+  }
 
   return (
     <div

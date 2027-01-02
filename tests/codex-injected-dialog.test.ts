@@ -483,6 +483,17 @@ test('Codex usage and standalone balance dismiss on outside press across reinjec
   }
 });
 
+test('WebSocket stage time is separate from total connection wait', () => {
+  const render = runInNewContext(source('codex_app_injection_activity.js'), { Date: { now: () => 200_000 } });
+  const labels = { reconnecting: 'Reconnecting', switchingExit: 'Changing route',
+    seconds: '{{count}}s', waitTotal: 'Total {{count}}s' };
+  const row = { phase: 'switchingExit', platform: 'Codex', started: 193_000, totalStarted: 10_000 };
+  assert.equal(render(row, labels).value, '7s');
+  assert.equal(render(row, labels).label, 'Changing route');
+  assert.match(render(row, labels).hint, /Total 190s/);
+  assert.equal(render({ ...row, phase: 'reconnecting' }, labels).label, 'Reconnecting');
+});
+
 test('Codex quota footer hover keeps surface-secondary override with theme-aware color-mix fallback', () => {
   // 校验胶囊 hover 规则保留 --color-token-main-surface-secondary 优先级（兼容 T3 Code / Antigravity），
   // 并在 Codex 宿主未定义该变量时通过 color-mix 跟随当前主题，避免回退到硬编码浅色 #fafafa。

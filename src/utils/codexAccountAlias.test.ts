@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getCodexAccountAlias, normalizeCodexAlias, saveCodexAccountAlias } from './codexAccountAlias.ts';
+import { getCodexAccountAlias, normalizeCodexAlias, migrateCodexAliases } from './codexAccountAlias.ts';
 const key = 'cockpit.codex.account-aliases.v1';
 const a = { id: 'a', tags: ['other', '\u8ba2\u96051'] };
 const b = { id: 'b', tags: ['\u5b98\u65b9\u8ba2\u96053'] };
@@ -22,16 +22,35 @@ test('invalid data and unavailable storage fall back cleanly', () => {
   assert.equal(getCodexAccountAlias(a, { getItem() { throw Error('denied'); } }), a.tags[1]);
   assert.equal(Array.from(normalizeCodexAlias('🐉'.repeat(50))).length, 48);
 });
-test('saving only affects the alias store and not other accounts', { concurrency: false }, () => {
-  const storage = new Map<string, string>([[key, '{"b":"Keep"}']]);
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: (id: string) => storage.get(id) ?? null, setItem: (id: string, val: string) => storage.set(id, val)
-  }});
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
-  saveCodexAccountAlias('a', ' New ');
-  assert.deepEqual(JSON.parse(storage.get(key)!), { b: 'Keep', a: 'New' });
-  saveCodexAccountAlias('a', '  ');
-  assert.equal(getCodexAccountAlias(a), '');
+test('stored aliases and explicit clears win over the old map and subscription tag', () => {
+  assert.equal(getCodexAccountAlias({ ...a, account_alias: 'Saved' }, read('{"a":"Old"}')), 'Saved');
+  assert.equal(getCodexAccountAlias({ ...a, account_alias: '' }, read('{"a":"Old"}')), '');
+});
+
+test('migration resumes after interruption, does not overwrite a concurrent edit and retains unknown IDs', async () => {
+  let raw: string | null = '{"a":" First ","b":"Second","c":"Other","missing":"Keep","clear":""}';
+  const storage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; }, removeItem: () => { raw = null; } };
+  const db = new Map([['c','Saved']]);
+  let fail = true;
+  const writes: string[] = [];
+  const accounts = () => ['a','b','c','clear'].map(id => ({ id, account_alias: db.get(id) }));
+  const write = async (id: string, value: string, onlyIfMissing: boolean) => {
+    assert.ok(onlyIfMissing);
+    writes.push(id);
+    if (id === 'b') {
+      if (fail) throw new Error('disk');
+      db.set(id, 'Newer');
+    }
+    if (!db.has(id)) db.set(id, value);
+    return db.get(id)!;
+  };
+  await assert.rejects(migrateCodexAliases(accounts(),storage,write), /disk/);
+  assert.ok(raw?.includes('First'));
+  fail = false;
+  assert.equal(await migrateCodexAliases(accounts(), storage, write), true);
+  assert.deepEqual(writes, ['a','b','b','clear']);
+  assert.deepEqual(Object.fromEntries(db), { a:'First', b:'Newer', c:'Saved', clear:'' });
+  assert.deepEqual(JSON.parse(raw!), { missing:'Keep' });
 });
 
 test('a large alias table is read once per version and invalidated across windows', { concurrency: false }, () => {
