@@ -23,6 +23,7 @@
 
 ### 优化
 
+- Codex API 日志补充了本地拒绝后重新选号及额度预留后重建候选列表的原因和次数，账号标识已脱敏。 [#4272](https://github.com/jlcodes99/cockpit-tools/pull/4272)
 - Codex 大请求在拥塞缓解后可逐步恢复并发。排队和内部重试共用等待时间，超时会区分本地等待和上游限流。同一网关运行期间，客户端可复用同一请求的 Idempotency-Key 识别近期重复提交。 [#4218](https://github.com/jlcodes99/cockpit-tools/pull/4218)
 - Codex API 使用「优先高配额」时，同等条件下，包括 WebSocket 在内的新会话优先分给当前绑定会话较少的账号。已有会话、指定账号与父子任务的归属规则保持不变。 [#4179](https://github.com/jlcodes99/cockpit-tools/pull/4179) [#4271](https://github.com/jlcodes99/cockpit-tools/pull/4271)
 - K3.2 Flash 和已声明兼容的 Responses 路由可通过函数调用保留客户端工具搜索，HTTP 和 WebSocket 均支持。显式关闭搜索的设置仍然生效。 [#4224](https://github.com/jlcodes99/cockpit-tools/pull/4224) [#4223](https://github.com/jlcodes99/cockpit-tools/issues/4223)
