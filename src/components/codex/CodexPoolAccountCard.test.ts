@@ -5,6 +5,8 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadHookModule } from '../../../tests/helpers/reactHookHarness';
 import zh from '../../locales/zh-CN.json';
+import type { CodexAccount } from '../../types/codex';
+import { projectCodexServiceAccountDisplays } from '../../utils/chatgptPlanOverview';
 import { maskSensitiveValue } from '../../utils/privacy';
 
 function nodes(tree: any): any[] {
@@ -81,6 +83,33 @@ test('an OAuth email used as the account name appears once alongside its own quo
   assert.match(text, /TEAM.*5h 99% · 周 100%/);
 });
 
+test('pool member details show the Skydive percentage, trial and reset for the account', t => {
+  const c = card();
+  t.after(c.unmount);
+  t.mock.method(Date, 'now', () => new Date(2026, 11, 22, 18, 23).getTime());
+  Object.assign(c.props.account, {
+    auth_mode: 'oauth', api_credential_kind: undefined,
+    tokens: { access_token: 'test-only' },
+    quota: { hourly_percentage: 99, weekly_percentage: 100, raw_data: {
+      cockpit_skydive: { usage: {
+        remaining_percent: 75, is_trial: true,
+        reset_at: new Date(2026, 11, 22, 23, 21).getTime() / 1000,
+      } },
+    } },
+  });
+  assert.doesNotMatch(c.html(), /Skydive/);
+  c.button('details').onClick();
+  const html = c.html();
+  assert.match(html, /<section aria-label="ChatGPT Skydive">/);
+  assert.match(html, />75%<\/span>/);
+  assert.ok(html.includes(zh.codex.skydive.trial));
+  assert.ok(html.includes('45 / 60'));
+  assert.ok(html.includes('4h 58m (12/22 23:21)'));
+  assert.doesNotMatch(html, /test-only/);
+  Object.assign(c.props.account, { quota: { hourly_percentage: 99, weekly_percentage: 100 } });
+  assert.doesNotMatch(c.html(), /Skydive/);
+});
+
 test('pool details and settings share a slot without unmounting unsaved settings or removing a member', t => {
   const c = card();
   t.after(c.unmount);
@@ -149,4 +178,31 @@ test('masked source details and quota stay distinct from the official endpoint a
   assert.match(html, /95%.*62%/);
   c.find('aria-label', zh.codex.localAccess.removeMember).onClick();
   assert.deepEqual(c.removed, ['chatgpt_plan_test']);
+});
+
+test('a linked endpoint displays Skydive from its source account and keeps its own identity for actions', t => {
+  const c = card();
+  t.after(c.unmount);
+  const source: CodexAccount = {
+    id: 'source-a', email: 'source@example.test', auth_mode: 'oauth',
+    tokens: { access_token: 'test-only', id_token: 'test-only' }, created_at: 0, last_used: 0,
+    quota: { hourly_percentage: 76, weekly_percentage: 72,
+      raw_data: { cockpit_skydive: { usage: { remaining_percent: 44 } } },
+    },
+  };
+  Object.assign(c.props.account, {
+    id: 'chatgpt_plan_test', api_provider_id: 'cockpit_chatgpt_plan',
+    api_service_source_account_id: source.id, api_credential_kind: undefined,
+    quota: { raw_data: { cockpit_skydive: { usage: { remaining_percent: 12 } } } },
+  });
+  c.button('details').onClick();
+  assert.doesNotMatch(c.html(), /Skydive/);
+
+  const endpoint = c.props.account as unknown as CodexAccount;
+  const [projected] = projectCodexServiceAccountDisplays([endpoint, source], []);
+  Object.assign(c.props.account, projected);
+  assert.match(c.html(), /Skydive.*>44%<\/span>/);
+  assert.doesNotMatch(c.html(), />12%<\/span>/);
+  c.find('aria-label', zh.codex.localAccess.removeMember).onClick();
+  assert.deepEqual(c.removed, [endpoint.id]);
 });

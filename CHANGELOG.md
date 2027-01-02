@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- Codex API pool member details now show ChatGPT Skydive quota and reset times when available. [#4276](https://github.com/jlcodes99/cockpit-tools/pull/4276)
 - Schedule Codex model fingerprint checks per account. Three consecutive valid anomalies trigger a notification by default. Optional auto-switch exclusion and API dispatch suspension preserve bindings and quota floors. You can lift either restriction manually. [#4193](https://github.com/jlcodes99/cockpit-tools/issues/4193) [#4208](https://github.com/jlcodes99/cockpit-tools/pull/4208)
 - Codex API cards show Kimi Code’s five-hour, weekly, membership monthly and Code monthly limits separately. Pool members also see local gateway usage and full-window estimates based on the quota sample. [#4222](https://github.com/jlcodes99/cockpit-tools/pull/4222) [#4221](https://github.com/jlcodes99/cockpit-tools/issues/4221)
 - WorkBuddy and CodeBuddy CN keep separate histories of the latest model probe. Completed statuses and structured diagnostics are saved in batches. Incomplete or stale results are labeled, and model replies are excluded. [#4032](https://github.com/jlcodes99/cockpit-tools/pull/4032)
