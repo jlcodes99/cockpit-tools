@@ -303,6 +303,17 @@ test("MiniMax API defaults to native Responses and honors an explicit chat proto
   }
 });
 
+test("BuildItOmi preset uses its native Responses endpoint directly", () => {
+  const preset = findCodexApiProviderPresetByBaseUrl("https://api.builditomi.com/v1/");
+  assert.equal(preset?.id, "builditomi");
+  assert.deepEqual(preset.modelCatalog, ["arka-1.3-max"]);
+  assert.deepEqual(codexApiProviderPresetVisionSupport(preset), { "arka-1.3-max": true });
+  const profile = resolveCodexProviderCapabilityProfile({ baseUrl: preset.baseUrls[0] });
+  assert.equal(profile.wireApi, "responses");
+  assert.equal(profile.supportsDirect, true);
+  assert.equal(profile.requiresGateway, false);
+});
+
 test("presets without a declared vision catalog report no image support", () => {
   const preset = findCodexApiProviderPresetById("openrouter");
 
