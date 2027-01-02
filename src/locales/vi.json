@@ -6308,7 +6308,8 @@
         "detach": "Hủy liên kết nhóm",
         "saved": "Đã lưu nhóm tài khoản",
         "removed": "Đã xóa nhóm tài khoản",
-        "detached": "Đã hủy liên kết khóa khỏi nhóm"
+        "detached": "Đã hủy liên kết khóa khỏi nhóm",
+        "defaultQuotaFloor": "Hạn mức tối thiểu mặc định (tùy chọn)"
       },
       "keys": {
         "policyTitle": "Chính sách mô hình",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Không lưu được tốc độ tài khoản.",
         "accountQuotaFloorInvalid": "Nhập phần trăm nguyên từ 1 đến 100.",
         "accountQuotaFloorSaveFailed": "Không thể lưu hạn mức còn lại tối thiểu.",
+        "defaultAccountQuotaFloor": "Hạn mức tối thiểu mặc định",
+        "defaultAccountQuotaFloorHint": "Áp dụng cho thành viên OAuth chưa đặt ngưỡng riêng. Ưu tiên: tài khoản > mặc định nhóm > mặc định chung. Để trống để tắt.",
+        "accountQuotaFloorHintWithDefault": "Mỗi khung hạn mức có ngưỡng riêng. Lưu giá trị sẽ ghi đè mặc định; để trống sẽ kế thừa mặc định.",
+        "accountQuotaFloorUnset": "Tắt",
+        "accountQuotaFloorUnconfigured": "Chưa đặt ngưỡng",
+        "accountQuotaFloorDefaultPrefix": "Mặc định",
+        "accountQuotaFloorPoolPrefix": "Nhóm",
+        "accountQuotaFloorBadgeExplicit": "Ngưỡng riêng {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Mặc định {{windows}}",
+        "accountQuotaFloorBadgePool": "Nhóm {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Nhấp để mở cài đặt thành viên",
         "immediateSseResponse": "SSE trả 200 ngay",
         "maxConcurrentImageRequests": "Yêu cầu ảnh mỗi tài khoản",
         "maxAccountConcurrency": "Đồng thời mỗi tài khoản",

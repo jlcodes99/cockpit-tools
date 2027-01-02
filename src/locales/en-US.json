@@ -6611,7 +6611,8 @@
         "detach": "Unlink pool",
         "saved": "Account pool saved",
         "removed": "Account pool deleted",
-        "detached": "Key unlinked from the pool"
+        "detached": "Key unlinked from the pool",
+        "defaultQuotaFloor": "Default minimum remaining quota (optional)"
       },
       "keys": {
         "lastUsed": "Last used",
@@ -6756,6 +6757,17 @@
         "memberSpeedSaveFailed": "Could not save member speed.",
         "accountQuotaFloorInvalid": "Enter a whole percentage from 1 to 100.",
         "accountQuotaFloorSaveFailed": "Could not save the minimum remaining quota.",
+        "defaultAccountQuotaFloor": "Default minimum remaining quota",
+        "defaultAccountQuotaFloorHint": "Applies to OAuth pool members without a per-account floor. Precedence: per-account > named pool default > global default. Leave both fields blank to turn off.",
+        "accountQuotaFloorHintWithDefault": "Each quota window has its own threshold. Saving a value overrides the default floor; leaving both fields blank inherits the default.",
+        "accountQuotaFloorUnset": "Off",
+        "accountQuotaFloorUnconfigured": "No quota floor",
+        "accountQuotaFloorDefaultPrefix": "Default",
+        "accountQuotaFloorPoolPrefix": "Pool default",
+        "accountQuotaFloorBadgeExplicit": "Custom floor {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Default floor {{windows}}",
+        "accountQuotaFloorBadgePool": "Pool default {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Click to open member settings and adjust minimum remaining quota",
         "immediateSseResponse": "Immediate SSE 200",
         "maxConcurrentImageRequests": "Image requests per account",
         "maxAccountConcurrency": "Account concurrency",

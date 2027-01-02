@@ -6308,7 +6308,8 @@
         "detach": "解除關聯",
         "saved": "帳號池已儲存",
         "removed": "帳號池已刪除",
-        "detached": "Key 已解除帳號池關聯"
+        "detached": "Key 已解除帳號池關聯",
+        "defaultQuotaFloor": "預設最低剩餘額度（選填）"
       },
       "keys": {
         "policyTitle": "帳號池與模型策略",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "無法儲存成員速度。",
         "accountQuotaFloorInvalid": "請輸入 1 到 100 的整數百分比。",
         "accountQuotaFloorSaveFailed": "無法儲存最低剩餘額度。",
+        "defaultAccountQuotaFloor": "預設最低剩餘額度",
+        "defaultAccountQuotaFloorHint": "適用於未單獨設定最低剩餘額度的 OAuth 服務池成員。單號設定優先於命名帳號池預設與全域預設；全部留空即關閉全域預設。",
+        "accountQuotaFloorHintWithDefault": "兩個額度視窗獨立判斷。儲存非空值將覆蓋預設保底線；全部留空則恢復繼承預設保底線。",
+        "accountQuotaFloorUnset": "未設定",
+        "accountQuotaFloorUnconfigured": "未設保底線",
+        "accountQuotaFloorDefaultPrefix": "預設",
+        "accountQuotaFloorPoolPrefix": "池預設",
+        "accountQuotaFloorBadgeExplicit": "單獨保底 {{windows}}",
+        "accountQuotaFloorBadgeDefault": "預設保底 {{windows}}",
+        "accountQuotaFloorBadgePool": "池預設 {{windows}}",
+        "accountQuotaFloorBadgeTitle": "點擊開啟成員設定以調整最低剩餘額度",
         "immediateSseResponse": "SSE 立即回傳 200",
         "maxConcurrentImageRequests": "每個帳戶的圖片請求數",
         "maxAccountConcurrency": "帳號併發數",

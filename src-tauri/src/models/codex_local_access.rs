@@ -148,6 +148,14 @@ impl CodexLocalAccessQuotaFloors {
     pub fn is_empty(self) -> bool {
         self.hourly_percent.is_none() && self.weekly_percent.is_none()
     }
+
+    pub fn normalized(self) -> Option<Self> {
+        let floors = Self {
+            hourly_percent: self.hourly_percent.filter(|floor| (1..=100).contains(floor)),
+            weekly_percent: self.weekly_percent.filter(|floor| (1..=100).contains(floor)),
+        };
+        (!floors.is_empty()).then_some(floors)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -697,6 +705,8 @@ pub struct CodexLocalAccessAccountPool {
     pub id: String,
     pub label: String,
     pub account_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_account_quota_floor: Option<CodexLocalAccessQuotaFloors>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1098,6 +1108,9 @@ pub struct CodexLocalAccessCollection {
     /// Minimum included quota to retain for individual OAuth pool members.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub account_quota_floors: HashMap<String, CodexLocalAccessQuotaFloors>,
+    /// Optional global default quota floor for OAuth pool members without a per-account override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_account_quota_floor: Option<CodexLocalAccessQuotaFloors>,
     #[serde(
         default,
         skip_serializing_if = "HashMap::is_empty",

@@ -6308,7 +6308,8 @@
         "detach": "풀 연결 해제",
         "saved": "계정 풀을 저장했습니다",
         "removed": "계정 풀을 삭제했습니다",
-        "detached": "키의 계정 풀 연결을 해제했습니다"
+        "detached": "키의 계정 풀 연결을 해제했습니다",
+        "defaultQuotaFloor": "기본 최소 잔여 할당량 (선택)"
       },
       "keys": {
         "policyTitle": "모델 정책",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "계정 속도를 저장하지 못했습니다.",
         "accountQuotaFloorInvalid": "1~100 사이의 정수 백분율을 입력하세요.",
         "accountQuotaFloorSaveFailed": "최소 잔여 한도를 저장하지 못했습니다.",
+        "defaultAccountQuotaFloor": "기본 최소 잔여 할당량",
+        "defaultAccountQuotaFloorHint": "개별 설정이 없는 OAuth 풀 멤버에 적용됩니다. 우선순위: 개별 설정 > 이름 지정 풀 기본값 > 전역 기본값. 비워 두면 비활성화됩니다.",
+        "accountQuotaFloorHintWithDefault": "각 할당량 창은 독립적으로 판단됩니다. 값을 저장하면 기본값을 덮어쓰고, 모두 비워 두면 기본값을 상속합니다.",
+        "accountQuotaFloorUnset": "꺼짐",
+        "accountQuotaFloorUnconfigured": "하한 미설정",
+        "accountQuotaFloorDefaultPrefix": "기본",
+        "accountQuotaFloorPoolPrefix": "풀 기본",
+        "accountQuotaFloorBadgeExplicit": "개별 하한 {{windows}}",
+        "accountQuotaFloorBadgeDefault": "기본 하한 {{windows}}",
+        "accountQuotaFloorBadgePool": "풀 기본 {{windows}}",
+        "accountQuotaFloorBadgeTitle": "클릭하여 멤버 설정에서 최소 잔여 할당량 조정",
         "immediateSseResponse": "즉시 SSE 200",
         "maxConcurrentImageRequests": "계정당 이미지 요청",
         "maxAccountConcurrency": "계정 동시 실행 수",

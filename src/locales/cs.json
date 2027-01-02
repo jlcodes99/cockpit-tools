@@ -6308,7 +6308,8 @@
         "detach": "Odpojit skupinu",
         "saved": "Skupina účtů uložena",
         "removed": "Skupina účtů odstraněna",
-        "detached": "Klíč odpojen od skupiny"
+        "detached": "Klíč odpojen od skupiny",
+        "defaultQuotaFloor": "Výchozí minimální zbývající kvóta (volitelné)"
       },
       "keys": {
         "policyTitle": "Zásady modelů",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Rychlost člena se nepodařilo uložit.",
         "accountQuotaFloorInvalid": "Zadejte celé procento od 1 do 100.",
         "accountQuotaFloorSaveFailed": "Minimální kvótu se nepodařilo uložit.",
+        "defaultAccountQuotaFloor": "Výchozí minimální zbývající kvóta",
+        "defaultAccountQuotaFloorHint": "Platí pro členy OAuth bez individuální hranice. Priorita: účet > výchozí fondu > globální výchozí. Ponechte prázdné pro vypnutí.",
+        "accountQuotaFloorHintWithDefault": "Každé okno má vlastní hranici. Uložení hodnoty přepíše výchozí; prázdná pole zdědí výchozí.",
+        "accountQuotaFloorUnset": "Vypnuto",
+        "accountQuotaFloorUnconfigured": "Bez hranice",
+        "accountQuotaFloorDefaultPrefix": "Výchozí",
+        "accountQuotaFloorPoolPrefix": "Fond",
+        "accountQuotaFloorBadgeExplicit": "Vlastní hranice {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Výchozí {{windows}}",
+        "accountQuotaFloorBadgePool": "Fond {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Kliknutím otevřete nastavení člena",
         "immediateSseResponse": "Okamžitá SSE 200",
         "maxConcurrentImageRequests": "Požadavky na obrázky na účet",
         "maxAccountConcurrency": "Souběžnost účtu",

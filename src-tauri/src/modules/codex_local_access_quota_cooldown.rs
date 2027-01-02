@@ -163,17 +163,52 @@ pub(super) fn known_quota_reset_at(account: &CodexAccount, now: i64) -> Option<i
         .map(|reset| reset / 1000)
 }
 
-fn prune_account_quota_floors(collection: &mut CodexLocalAccessCollection) -> bool {
+fn validate_quota_floors(floors: CodexLocalAccessQuotaFloors) -> Result<(), String> {
+    if [floors.hourly_percent, floors.weekly_percent]
+        .into_iter()
+        .flatten()
+        .any(|floor| !(1..=100).contains(&floor))
+    {
+        return Err("CODEX_LOCAL_ACCESS_INVALID_QUOTA_FLOOR".into());
+    }
+    Ok(())
+}
+
+// Per-account quota floors belong to the account ID independently of shared
+// pool membership, matching account_speeds and account_concurrency_limits.
+// Only an explicit reset or permanent deletion removes them.
+fn normalize_account_quota_floors(collection: &mut CodexLocalAccessCollection) -> bool {
     let len = collection.account_quota_floors.len();
     let mut changed = false;
-    collection.account_quota_floors.retain(|id, floors| {
+    collection.account_quota_floors.retain(|_, floors| {
         let previous = *floors;
-        floors.hourly_percent = floors.hourly_percent.filter(|floor| (1..=100).contains(floor));
-        floors.weekly_percent = floors.weekly_percent.filter(|floor| (1..=100).contains(floor));
-        changed |= previous != *floors;
-        collection.account_ids.contains(id) && !floors.is_empty()
+        match floors.normalized() {
+            Some(normalized) => {
+                *floors = normalized;
+                changed |= previous != normalized;
+                true
+            }
+            None => false,
+        }
     });
-    changed || len != collection.account_quota_floors.len()
+    changed |= len != collection.account_quota_floors.len();
+    let next_default = collection
+        .default_account_quota_floor
+        .and_then(CodexLocalAccessQuotaFloors::normalized);
+    if next_default != collection.default_account_quota_floor {
+        collection.default_account_quota_floor = next_default;
+        changed = true;
+    }
+    for pool in &mut collection.account_pools {
+        let next_pool_default = pool
+            .default_account_quota_floor
+            .and_then(CodexLocalAccessQuotaFloors::normalized);
+        if next_pool_default != pool.default_account_quota_floor {
+            pool.default_account_quota_floor = next_pool_default;
+            changed = true;
+        }
+    }
+    changed
 }
 
 // The account ID owns these preferences, independently of shared pool membership.
@@ -193,19 +228,23 @@ fn normalize_account_concurrency_limits(collection: &mut CodexLocalAccessCollect
 // Independent key scopes can still route to a non-member. Never activate its
 // saved shared-pool preferences until it rejoins the shared pool.
 fn restrict_member_preferences_to_pool(collection: &mut CodexLocalAccessCollection) {
-    if collection.account_speeds.is_empty() && collection.account_concurrency_limits.is_empty() {
+    if collection.account_speeds.is_empty()
+        && collection.account_concurrency_limits.is_empty()
+        && collection.account_quota_floors.is_empty()
+    {
         return;
     }
     let members: HashSet<_> = collection.account_ids.iter().collect();
     collection.account_speeds.retain(|id, _| members.contains(id));
     collection.account_concurrency_limits.retain(|id, _| members.contains(id));
+    collection.account_quota_floors.retain(|id, _| members.contains(id));
 }
 
 fn forget_member_preferences_at(path: &Path, account_id: &str) -> Result<(), String> {
     crate::modules::atomic_write::update_existing_string_atomic(path, usize::MAX, |current| {
         let mut doc: Value = serde_json::from_str(current).map_err(|error| error.to_string())?;
         let mut changed = false;
-        for field in ["accountSpeeds", "accountConcurrencyLimits"] {
+        for field in ["accountSpeeds", "accountConcurrencyLimits", "accountQuotaFloors"] {
             if let Some(values) = doc.get_mut(field).and_then(Value::as_object_mut) {
                 changed |= values.remove(account_id).is_some();
             }
@@ -235,6 +274,10 @@ pub(crate) async fn delete_recycled_account_with_preferences(recycle_id: String)
         if let Some(collection) = &mut gateway_runtime().lock().await.collection {
             collection.account_speeds.remove(&id);
             collection.account_concurrency_limits.remove(&id);
+            collection.account_quota_floors.remove(&id);
+            if let Ok(mut coordinator) = quota_reserve_coordinator().lock() {
+                coordinator.sync_pool_floors(collection);
+            }
         }
     }
     result
@@ -356,6 +399,24 @@ fn persist_account_quota_floor(
     published.ok_or_else(|| "CODEX_LOCAL_ACCESS_QUOTA_FLOOR_STORAGE".into())
 }
 
+fn persist_default_account_quota_floor(
+    path: &Path,
+    floors: CodexLocalAccessQuotaFloors,
+) -> Result<CodexLocalAccessCollection, String> {
+    let mut published = None;
+    update_string_atomic(path, |current| {
+        let mut collection: CodexLocalAccessCollection = serde_json::from_str(
+            current.ok_or("本地接入集合尚未创建")?,
+        ).map_err(|error| error.to_string())?;
+        collection.default_account_quota_floor = floors.normalized();
+        collection.updated_at = collection.updated_at.max(now_ms());
+        let content = serde_json::to_string_pretty(&collection).map_err(|error| error.to_string())?;
+        published = Some(collection);
+        Ok(content)
+    })?;
+    published.ok_or_else(|| "CODEX_LOCAL_ACCESS_QUOTA_FLOOR_STORAGE".into())
+}
+
 fn persist_account_speed(
     path: &Path,
     account_id: &str,
@@ -382,14 +443,53 @@ fn persist_account_speed(
     published.ok_or_else(|| "CODEX_LOCAL_ACCESS_MEMBER_SPEED_STORAGE".into())
 }
 
+/// Resolves an account's effective quota floor with strict precedence:
+/// per-account explicit override > named pool default > global default.
+fn resolve_account_quota_floors(
+    collection: &CodexLocalAccessCollection,
+    account_id: &str,
+) -> Option<CodexLocalAccessQuotaFloors> {
+    let in_shared_pool = collection.account_ids.iter().any(|id| id == account_id);
+    if in_shared_pool {
+        if let Some(floors) = collection
+            .account_quota_floors
+            .get(account_id)
+            .copied()
+            .and_then(CodexLocalAccessQuotaFloors::normalized)
+        {
+            return Some(floors);
+        }
+    }
+    if let Some(pool_floors) = collection.account_pools.iter().find_map(|pool| {
+        pool.account_ids
+            .iter()
+            .any(|id| id == account_id)
+            .then_some(pool.default_account_quota_floor)
+            .flatten()
+            .and_then(CodexLocalAccessQuotaFloors::normalized)
+    }) {
+        return Some(pool_floors);
+    }
+    if in_shared_pool {
+        return collection
+            .default_account_quota_floor
+            .and_then(CodexLocalAccessQuotaFloors::normalized);
+    }
+    None
+}
+
 fn configured_pool_quota_floors(
     collection: &CodexLocalAccessCollection,
     account: &CodexAccount,
 ) -> Option<CodexLocalAccessQuotaFloors> {
-    collection.account_quota_floors.get(&account.id).copied()
-        .filter(|floors| !floors.is_empty())
-        .filter(|_| !account.is_api_key_auth() && !account.is_agent_identity_auth() && !account.is_web_session_auth()
-            && !collection.official_account_bindings.contains_key(&account.id))
+    if account.is_api_key_auth()
+        || account.is_agent_identity_auth()
+        || account.is_web_session_auth()
+        || collection.official_account_bindings.contains_key(&account.id)
+    {
+        return None;
+    }
+    resolve_account_quota_floors(collection, &account.id)
 }
 
 fn pool_account_quota_cooldown(

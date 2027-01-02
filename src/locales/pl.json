@@ -6308,7 +6308,8 @@
         "detach": "Odłącz pulę",
         "saved": "Zapisano pulę kont",
         "removed": "Usunięto pulę kont",
-        "detached": "Odłączono klucz od puli"
+        "detached": "Odłączono klucz od puli",
+        "defaultQuotaFloor": "Domyślny minimalny próg puli (opcjonalnie)"
       },
       "keys": {
         "policyTitle": "Polityka modeli",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Nie udało się zapisać szybkości konta.",
         "accountQuotaFloorInvalid": "Wpisz pełny procent od 1 do 100.",
         "accountQuotaFloorSaveFailed": "Nie udało się zapisać minimalnego limitu.",
+        "defaultAccountQuotaFloor": "Domyślna minimalna pozostała pula",
+        "defaultAccountQuotaFloorHint": "Dotyczy członków OAuth bez własnego progu. Priorytet: konto > domyślny puli > globalny. Pozostaw puste, aby wyłączyć.",
+        "accountQuotaFloorHintWithDefault": "Każde okno ma własny próg. Zapisanie wartości nadpisuje domyślny; puste pola dziedziczą domyślny.",
+        "accountQuotaFloorUnset": "Wył.",
+        "accountQuotaFloorUnconfigured": "Brak progu",
+        "accountQuotaFloorDefaultPrefix": "Domyślny",
+        "accountQuotaFloorPoolPrefix": "Pula",
+        "accountQuotaFloorBadgeExplicit": "Własny próg {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Domyślny {{windows}}",
+        "accountQuotaFloorBadgePool": "Pula {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Kliknij, aby otworzyć ustawienia członka",
         "immediateSseResponse": "Natychmiastowe SSE 200",
         "maxConcurrentImageRequests": "Żądania obrazów na konto",
         "maxAccountConcurrency": "Współbieżność konta",

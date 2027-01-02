@@ -363,6 +363,13 @@ pub async fn codex_local_access_update_account_quota_floor(
 }
 
 #[tauri::command]
+pub async fn codex_local_access_update_default_account_quota_floor(
+    floors: crate::models::codex_local_access::CodexLocalAccessQuotaFloors,
+) -> Result<CodexLocalAccessState, String> {
+    codex_local_access::update_local_access_default_account_quota_floor(floors).await
+}
+
+#[tauri::command]
 pub(crate) async fn get_codex_prediction_settings() -> Result<config::prediction::Settings, String> {
     tokio::task::spawn_blocking(config::prediction::current).await.map_err(|e| e.to_string())?
 }
@@ -581,8 +588,15 @@ pub async fn codex_local_access_save_account_pool(
     pool_id: Option<String>,
     label: String,
     account_ids: Vec<String>,
+    default_account_quota_floor: Option<crate::models::codex_local_access::CodexLocalAccessQuotaFloors>,
 ) -> Result<CodexLocalAccessState, String> {
-    codex_local_access::save_local_access_account_pool(pool_id, label, account_ids).await
+    codex_local_access::save_local_access_account_pool(
+        pool_id,
+        label,
+        account_ids,
+        default_account_quota_floor,
+    )
+    .await
 }
 
 #[tauri::command]

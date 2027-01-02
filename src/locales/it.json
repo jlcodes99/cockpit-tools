@@ -6308,7 +6308,8 @@
         "detach": "Scollega pool",
         "saved": "Pool di account salvato",
         "removed": "Pool di account eliminato",
-        "detached": "Chiave scollegata dal pool"
+        "detached": "Chiave scollegata dal pool",
+        "defaultQuotaFloor": "Quota residua minima predefinita (opzionale)"
       },
       "keys": {
         "policyTitle": "Criterio modelli",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Impossibile salvare la velocità dell’account.",
         "accountQuotaFloorInvalid": "Inserisci una percentuale intera da 1 a 100.",
         "accountQuotaFloorSaveFailed": "Impossibile salvare la quota residua minima.",
+        "defaultAccountQuotaFloor": "Quota residua minima predefinita",
+        "defaultAccountQuotaFloorHint": "Si applica ai membri OAuth senza soglia individuale. Priorità: account > predefinita del pool > globale. Lascia vuoto per disattivare.",
+        "accountQuotaFloorHintWithDefault": "Ogni finestra ha una soglia propria. Salvare un valore sovrascrive il predefinito; lasciare vuoto eredita il predefinito.",
+        "accountQuotaFloorUnset": "Disattivato",
+        "accountQuotaFloorUnconfigured": "Nessuna soglia",
+        "accountQuotaFloorDefaultPrefix": "Predefinita",
+        "accountQuotaFloorPoolPrefix": "Pool",
+        "accountQuotaFloorBadgeExplicit": "Soglia dedicata {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Predef. {{windows}}",
+        "accountQuotaFloorBadgePool": "Pool {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Fai clic per aprire le impostazioni del membro",
         "immediateSseResponse": "SSE 200 immediato",
         "maxConcurrentImageRequests": "Richieste di immagini per account",
         "maxAccountConcurrency": "Concorrenza per account",

@@ -598,3 +598,274 @@ fn expired_absence_observation_cannot_hide_a_newly_available_quota_window() {
     let old = RoutingQuotaObservation { primary: Some(slot), ..Default::default() };
     assert!(!old.has_live_state(now * 1000));
 }
+
+#[tokio::test]
+async fn account_quota_floors_survive_pool_removal_rejoin_and_clear_on_explicit_or_permanent_delete() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("collection.json");
+    let mut collection: CodexLocalAccessCollection = serde_json::from_value(json!({
+        "enabled": true, "port": 1455, "apiKey": "fixture", "accountIds": ["qf-a", "qf-b"],
+        "createdAt": 1, "updatedAt": 2
+    }))
+    .unwrap();
+    save_collection_to_path(&path, &collection).unwrap();
+
+    let floor_a = CodexLocalAccessQuotaFloors {
+        hourly_percent: Some(15),
+        weekly_percent: Some(5),
+    };
+    let floor_b = CodexLocalAccessQuotaFloors {
+        hourly_percent: Some(25),
+        weekly_percent: None,
+    };
+    persist_account_quota_floor(&path, "qf-a", floor_a).unwrap();
+    let current = persist_account_quota_floor(&path, "qf-b", floor_b).unwrap();
+
+    // Remove qf-a from API pool (accountIds): floor must survive on disk and in runtime snapshots,
+    // while routing_collection drops dormant non-member preferences until rejoin.
+    remove_account_refs_from_collection(&mut collection, &HashSet::from(["qf-a".into()]));
+    save_collection_to_path(&path, &collection).unwrap();
+    preserve_runtime_collection_fields(&mut collection, &current);
+    let disk = load_collection_from_path(&path).unwrap().unwrap();
+    assert_eq!(disk.account_quota_floors.get("qf-a"), Some(&floor_a));
+    assert_eq!(disk.account_quota_floors.get("qf-b"), Some(&floor_b));
+    assert_eq!(collection.account_quota_floors.get("qf-a"), Some(&floor_a));
+
+    let host = NativeHostBridge::for_collection(disk.clone());
+    assert_eq!(host.collection().await.unwrap().account_quota_floors.get("qf-a"), Some(&floor_a));
+    let route = host.routing_collection().await.unwrap();
+    assert!(!route.account_quota_floors.contains_key("qf-a"));
+    assert_eq!(route.account_quota_floors.get("qf-b"), Some(&floor_b));
+    assert_eq!(resolve_account_quota_floors(&disk, "qf-a"), None);
+    assert_eq!(resolve_account_quota_floors(&disk, "qf-b"), Some(floor_b));
+
+    let mut coordinator = QuotaReserveCoordinator::default();
+    coordinator.sync_pool_floors(&disk);
+    assert!(!coordinator.pool_floors.contains_key("qf-a"));
+    assert_eq!(coordinator.pool_floors["qf-b"].floors, floor_b);
+
+    // Rejoining the API pool immediately restores qf-a's saved quota floor.
+    collection.account_ids.push("qf-a".into());
+    save_collection_to_path(&path, &collection).unwrap();
+    let rejoined_disk = load_collection_from_path(&path).unwrap().unwrap();
+    assert_eq!(rejoined_disk.account_quota_floors.get("qf-a"), Some(&floor_a));
+    assert_eq!(resolve_account_quota_floors(&rejoined_disk, "qf-a"), Some(floor_a));
+    let rejoined_route = NativeHostBridge::for_collection(rejoined_disk.clone())
+        .routing_collection()
+        .await
+        .unwrap();
+    assert_eq!(rejoined_route.account_quota_floors.get("qf-a"), Some(&floor_a));
+    coordinator.sync_pool_floors(&rejoined_disk);
+    assert_eq!(coordinator.pool_floors["qf-a"].floors, floor_a);
+
+    // Explicit UI clear deletes only that account's floor.
+    let cleared = persist_account_quota_floor(
+        &path,
+        "qf-b",
+        CodexLocalAccessQuotaFloors {
+            hourly_percent: None,
+            weekly_percent: None,
+        },
+    )
+    .unwrap();
+    assert!(!cleared.account_quota_floors.contains_key("qf-b"));
+    assert_eq!(cleared.account_quota_floors.get("qf-a"), Some(&floor_a));
+
+    // Permanent deletion from recycle bin removes accountQuotaFloors for that account.
+    forget_member_preferences_at(&path, "qf-a").unwrap();
+    let after_delete = load_collection_from_path(&path).unwrap().unwrap();
+    assert!(!after_delete.account_quota_floors.contains_key("qf-a"));
+}
+
+#[tokio::test]
+async fn default_quota_floor_precedence_and_routing_enforcement() {
+    let now = chrono::Utc::now().timestamp();
+    let (_root, mut host, mut request) = pool(now);
+    let config = host.collection_override.as_mut().unwrap();
+    config.account_quota_floors.clear();
+    config.account_ids = vec!["prio-explicit".into(), "prio-pool".into(), "prio-global".into()];
+
+    let global_floor = CodexLocalAccessQuotaFloors {
+        hourly_percent: Some(10),
+        weekly_percent: Some(3),
+    };
+    let named_pool_floor = CodexLocalAccessQuotaFloors {
+        hourly_percent: Some(20),
+        weekly_percent: Some(6),
+    };
+    let explicit_floor = CodexLocalAccessQuotaFloors {
+        hourly_percent: Some(35),
+        weekly_percent: None,
+    };
+
+    config.default_account_quota_floor = Some(global_floor);
+    upsert_named_account_pool_with_quota_floor(
+        config,
+        None,
+        "vip-pool",
+        vec!["prio-explicit".into(), "prio-pool".into()],
+        Some(named_pool_floor),
+    )
+    .unwrap();
+    config
+        .account_quota_floors
+        .insert("prio-explicit".into(), explicit_floor);
+
+    // Strict precedence: explicit > named pool default > global default.
+    assert_eq!(resolve_account_quota_floors(config, "prio-explicit"), Some(explicit_floor));
+    assert_eq!(resolve_account_quota_floors(config, "prio-pool"), Some(named_pool_floor));
+    assert_eq!(resolve_account_quota_floors(config, "prio-global"), Some(global_floor));
+    assert_eq!(resolve_account_quota_floors(config, "prio-outside"), None);
+
+    // QuotaReserveCoordinator tracks all effective floors (explicit, named pool, global).
+    let mut coordinator = QuotaReserveCoordinator::default();
+    coordinator.sync_pool_floors(config);
+    assert_eq!(coordinator.pool_floors["prio-explicit"].floors, explicit_floor);
+    assert_eq!(coordinator.pool_floors["prio-pool"].floors, named_pool_floor);
+    assert_eq!(coordinator.pool_floors["prio-global"].floors, global_floor);
+
+    // Verify native route enforcement honors global default floor for prio-global (hourly=9 <= 10)
+    // while allowing prio-pool when hourly=25 (> 20) and blocking prio-explicit when hourly=30 (<= 35).
+    let base = host.account_overrides["pool-a"].clone();
+    for (id, hourly) in [("prio-explicit", 30), ("prio-pool", 25), ("prio-global", 9)] {
+        let mut acct = base.clone();
+        acct.id = id.into();
+        acct.quota.as_mut().unwrap().hourly_percentage = hourly;
+        acct.quota.as_mut().unwrap().weekly_percentage = 80;
+        acct.quota.as_mut().unwrap().hourly_reset_time = Some(now + 1800);
+        host.account_overrides.insert(id.into(), acct);
+    }
+
+    request.preferred_account_id = Some("prio-explicit".into());
+    let err_explicit = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err_explicit.code, "quota_reserved");
+    assert_eq!(
+        err_explicit.response_error.unwrap()["hourlyMinimumRemainingPercent"],
+        35
+    );
+
+    request.preferred_account_id = Some("prio-global".into());
+    let err_global = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err_global.code, "quota_reserved");
+    assert_eq!(
+        err_global.response_error.unwrap()["hourlyMinimumRemainingPercent"],
+        10
+    );
+
+    request.preferred_account_id = Some("prio-pool".into());
+    let ok_pool = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(ok_pool.account_id, "prio-pool");
+
+    // Dropping prio-pool to 20% hits the named-pool default floor (20%), even though it is above the global default (10%).
+    host.account_overrides
+        .get_mut("prio-pool")
+        .unwrap()
+        .quota
+        .as_mut()
+        .unwrap()
+        .hourly_percentage = 20;
+    request.preferred_account_id = Some("prio-pool".into());
+    let err_pool = native_contract::Host::route(&host, &caller(), request)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err_pool.code, "quota_reserved");
+    assert_eq!(
+        err_pool.response_error.unwrap()["hourlyMinimumRemainingPercent"],
+        20
+    );
+
+    // Clearing prio-explicit's override falls back to named pool default, and deleting the named pool falls back to global default.
+    let config = host.collection_override.as_mut().unwrap();
+    config.account_quota_floors.remove("prio-explicit");
+    assert_eq!(resolve_account_quota_floors(config, "prio-explicit"), Some(named_pool_floor));
+    let pool_id = config.account_pools[0].id.clone();
+    delete_named_account_pool(config, &pool_id).unwrap();
+    assert_eq!(resolve_account_quota_floors(config, "prio-explicit"), Some(global_floor));
+    assert_eq!(resolve_account_quota_floors(config, "prio-pool"), Some(global_floor));
+}
+
+#[test]
+fn default_quota_floor_none_preserves_legacy_behavior_and_serde_compat() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("legacy.json");
+
+    // Legacy JSON without defaultAccountQuotaFloor on collection or named pools.
+    let legacy_json = json!({
+        "enabled": true,
+        "port": 1455,
+        "apiKey": "fixture",
+        "accountIds": ["legacy-a"],
+        "accountPools": [{"id": "p1", "label": "Pool 1", "accountIds": ["legacy-a"]}],
+        "createdAt": 1,
+        "updatedAt": 2
+    });
+    let mut collection: CodexLocalAccessCollection = serde_json::from_value(legacy_json).unwrap();
+    assert_eq!(collection.default_account_quota_floor, None);
+    assert_eq!(collection.account_pools[0].default_account_quota_floor, None);
+    assert_eq!(resolve_account_quota_floors(&collection, "legacy-a"), None);
+
+    let mut coordinator = QuotaReserveCoordinator::default();
+    coordinator.sync_pool_floors(&collection);
+    assert!(coordinator.pool_floors.is_empty());
+
+    // Serializing when None must not emit defaultAccountQuotaFloor anywhere.
+    let serialized = serde_json::to_value(&collection).unwrap();
+    assert!(serialized.get("defaultAccountQuotaFloor").is_none());
+    assert!(serialized["accountPools"][0].get("defaultAccountQuotaFloor").is_none());
+
+    // Out-of-range / empty floors normalize cleanly to None.
+    collection.default_account_quota_floor = Some(CodexLocalAccessQuotaFloors {
+        hourly_percent: Some(0),
+        weekly_percent: Some(101),
+    });
+    collection.account_pools[0].default_account_quota_floor = Some(CodexLocalAccessQuotaFloors {
+        hourly_percent: None,
+        weekly_percent: Some(0),
+    });
+    assert!(normalize_account_quota_floors(&mut collection));
+    assert_eq!(collection.default_account_quota_floor, None);
+    assert_eq!(collection.account_pools[0].default_account_quota_floor, None);
+
+    // Persisting default floor survives whole-collection saves and clears back to None cleanly.
+    save_collection_to_path(&path, &collection).unwrap();
+    let set = persist_default_account_quota_floor(
+        &path,
+        CodexLocalAccessQuotaFloors {
+            hourly_percent: Some(12),
+            weekly_percent: Some(4),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        set.default_account_quota_floor,
+        Some(CodexLocalAccessQuotaFloors {
+            hourly_percent: Some(12),
+            weekly_percent: Some(4),
+        })
+    );
+    // Stale whole-collection save (with default_account_quota_floor = None) must preserve disk value.
+    save_collection_to_path(&path, &collection).unwrap();
+    let reloaded = load_collection_from_path(&path).unwrap().unwrap();
+    assert_eq!(reloaded.default_account_quota_floor, set.default_account_quota_floor);
+
+    let cleared = persist_default_account_quota_floor(
+        &path,
+        CodexLocalAccessQuotaFloors {
+            hourly_percent: None,
+            weekly_percent: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(cleared.default_account_quota_floor, None);
+    let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(raw.get("defaultAccountQuotaFloor").is_none());
+}

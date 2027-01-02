@@ -6308,7 +6308,8 @@
         "detach": "プールの関連付けを解除",
         "saved": "アカウントプールを保存しました",
         "removed": "アカウントプールを削除しました",
-        "detached": "キーとプールの関連付けを解除しました"
+        "detached": "キーとプールの関連付けを解除しました",
+        "defaultQuotaFloor": "デフォルト最低残余クォータ（任意）"
       },
       "keys": {
         "policyTitle": "モデルポリシー",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "アカウントの速度を保存できませんでした。",
         "accountQuotaFloorInvalid": "1～100 の整数のパーセントを入力してください。",
         "accountQuotaFloorSaveFailed": "最低残りクォータを保存できませんでした。",
+        "defaultAccountQuotaFloor": "デフォルト最低残余クォータ",
+        "defaultAccountQuotaFloorHint": "個別設定がない OAuth プールメンバーに適用されます。優先順位：個別設定 > 名前付きプール既定 > 全体既定。空欄で無効になります。",
+        "accountQuotaFloorHintWithDefault": "各ウィンドウは個別に判定されます。値を保存すると既定を上書きし、両方空欄にすると既定を継承します。",
+        "accountQuotaFloorUnset": "未設定",
+        "accountQuotaFloorUnconfigured": "下限未設定",
+        "accountQuotaFloorDefaultPrefix": "既定",
+        "accountQuotaFloorPoolPrefix": "プール既定",
+        "accountQuotaFloorBadgeExplicit": "個別下限 {{windows}}",
+        "accountQuotaFloorBadgeDefault": "既定下限 {{windows}}",
+        "accountQuotaFloorBadgePool": "プール既定 {{windows}}",
+        "accountQuotaFloorBadgeTitle": "クリックしてメンバー設定を開き下限を調整",
         "immediateSseResponse": "即時 SSE 200",
         "maxConcurrentImageRequests": "アカウントごとの画像リクエスト",
         "maxAccountConcurrency": "アカウント同時実行数",

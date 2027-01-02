@@ -6308,7 +6308,8 @@
         "detach": "Havuz bağlantısını kaldır",
         "saved": "Hesap havuzu kaydedildi",
         "removed": "Hesap havuzu silindi",
-        "detached": "Anahtarın havuz bağlantısı kaldırıldı"
+        "detached": "Anahtarın havuz bağlantısı kaldırıldı",
+        "defaultQuotaFloor": "Varsayılan minimum kalan kota (isteğe bağlı)"
       },
       "keys": {
         "policyTitle": "Model ilkesi",
@@ -6453,6 +6454,17 @@
         "memberSpeedSaveFailed": "Hesap hızı kaydedilemedi.",
         "accountQuotaFloorInvalid": "1 ile 100 arasında tam sayı bir yüzde girin.",
         "accountQuotaFloorSaveFailed": "Kalan kota alt sınırı kaydedilemedi.",
+        "defaultAccountQuotaFloor": "Varsayılan minimum kalan kota",
+        "defaultAccountQuotaFloorHint": "Bireysel eşiği olmayan OAuth havuz üyelerine uygulanır. Öncelik: hesap > havuz varsayılanı > genel varsayılan. Kapatmak için boş bırakın.",
+        "accountQuotaFloorHintWithDefault": "Her kota penceresinin kendi eşiği vardır. Değer kaydetmek varsayılanı geçersiz kılar; boş bırakmak varsayılanı devralır.",
+        "accountQuotaFloorUnset": "Kapalı",
+        "accountQuotaFloorUnconfigured": "Eşik yok",
+        "accountQuotaFloorDefaultPrefix": "Varsayılan",
+        "accountQuotaFloorPoolPrefix": "Havuz",
+        "accountQuotaFloorBadgeExplicit": "Özel eşik {{windows}}",
+        "accountQuotaFloorBadgeDefault": "Varsayılan {{windows}}",
+        "accountQuotaFloorBadgePool": "Havuz {{windows}}",
+        "accountQuotaFloorBadgeTitle": "Üye ayarlarını açmak için tıklayın",
         "immediateSseResponse": "Anında SSE 200",
         "maxConcurrentImageRequests": "Hesap başına görsel isteği",
         "maxAccountConcurrency": "Hesap eşzamanlılığı",

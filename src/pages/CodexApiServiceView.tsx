@@ -21,6 +21,10 @@ import { CodexLargeUploadQueue } from "../components/codex/CodexLargeUploadQueue
 import { CodexAcpSessions } from "../components/codex/CodexAcpSessions";
 import { WorkbuddyCliBadge } from "../components/codex/WorkbuddyCliBadge";
 import { CodexPoolQuotaFloor } from "../components/codex/CodexPoolQuotaFloor";
+import {
+  formatQuotaFloorWindows,
+  resolveEffectiveAccountQuotaFloor,
+} from "../utils/codexQuotaFloor";
 import { CodexModelPriceEditor } from "../components/codex/CodexModelPriceEditor";
 import { CodexPoolMemberSpeed } from "../components/codex/CodexPoolMemberSpeed";
 import { CodexPredictionChoice, CodexPredictionDefaults, useCodexPredictionRules } from "../components/codex/CodexAppEnhancementSettings";
@@ -1677,6 +1681,20 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                 <summary>{t('settings.general.codexEnhancements.nativePredictions')}</summary>
                 <CodexPredictionDefaults rules={predictions} accounts={memberAccounts} disabled={busy} />
               </details>
+              {collection && (
+                <CodexPoolQuotaFloor
+                  mode="default"
+                  disabled={busy}
+                  value={collection.defaultAccountQuotaFloor ?? undefined}
+                  onSave={async (value) =>
+                    setState(
+                      await codexLocalAccessService.updateCodexLocalAccessDefaultAccountQuotaFloor(
+                        value,
+                      ),
+                    )
+                  }
+                />
+              )}
               <div className="codex-api-service-account-grid codex-pool-card-grid">
                 {memberAccounts.length === 0 ? (
                   <div className="codex-api-service-empty">
@@ -1687,6 +1705,62 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                     const usage = accountStats.get(account.id)?.usage;
                     const localOAuth = !isCodexApiKeyAccount(account) && !isCodexAgentIdentityAccount(account)
                       && !isCodexWebSessionAccount(account) && !isCodexChatgptPlanAccount(account);
+                    const eligibleForQuotaFloor = Boolean(
+                      collection &&
+                        poolMemberIds.has(account.id) &&
+                        localOAuth &&
+                        !collection.officialAccountBindings?.[account.id],
+                    );
+                    const effectiveFloor = eligibleForQuotaFloor
+                      ? resolveEffectiveAccountQuotaFloor(collection, account.id)
+                      : null;
+                    const floorWindowsText = effectiveFloor?.floors
+                      ? formatQuotaFloorWindows(effectiveFloor.floors, {
+                          hourly: t("codex.quota.hourly"),
+                          weekly: t("codex.quota.weekly"),
+                        })
+                      : "";
+                    const quotaFloorIndicator = effectiveFloor
+                      ? effectiveFloor.source === "account"
+                        ? {
+                            tone: "explicit" as const,
+                            text: t("codex.apiService.routing.accountQuotaFloorBadgeExplicit", {
+                              windows: floorWindowsText,
+                            }),
+                            title: t("codex.apiService.routing.accountQuotaFloorBadgeTitle"),
+                          }
+                        : effectiveFloor.source === "pool"
+                          ? {
+                              tone: "inherited" as const,
+                              text: t("codex.apiService.routing.accountQuotaFloorBadgePool", {
+                                windows: floorWindowsText,
+                              }),
+                              title: t("codex.apiService.routing.accountQuotaFloorBadgeTitle"),
+                            }
+                          : effectiveFloor.source === "default"
+                            ? {
+                                tone: "inherited" as const,
+                                text: t("codex.apiService.routing.accountQuotaFloorBadgeDefault", {
+                                  windows: floorWindowsText,
+                                }),
+                                title: t("codex.apiService.routing.accountQuotaFloorBadgeTitle"),
+                              }
+                            : {
+                                tone: "unset" as const,
+                                text: t("codex.apiService.routing.accountQuotaFloorUnconfigured"),
+                                title: t("codex.apiService.routing.accountQuotaFloorBadgeTitle"),
+                              }
+                      : undefined;
+                    const inheritedFloor =
+                      effectiveFloor &&
+                      (effectiveFloor.source === "pool" || effectiveFloor.source === "default") &&
+                      effectiveFloor.floors
+                        ? {
+                            source: effectiveFloor.source,
+                            floors: effectiveFloor.floors,
+                            poolLabel: effectiveFloor.poolLabel,
+                          }
+                        : null;
                     return (
                       <CodexPoolAccountCard
                         key={account.id}
@@ -1696,6 +1770,7 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                         inputText={renderInputTextUsage(usage)}
                         disabledModelCount={parseModelRuleText(accountModelRuleDrafts[account.id] ?? "").length}
                         overloadCount={overload.counts ? overload.counts[account.id] ?? 0 : undefined}
+                        quotaFloorIndicator={quotaFloorIndicator}
                         onOverload={showOverloadHistory}
                       >
                         {collection && poolMemberIds.has(account.id) && (
@@ -1709,8 +1784,12 @@ export function CodexApiServiceView(props: CodexApiServiceViewProps) {
                                 onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountSpeed(account.id, value))} />
                             )}
                             {localOAuth && !collection.officialAccountBindings?.[account.id] && (
-                              <CodexPoolQuotaFloor disabled={busy} value={collection.accountQuotaFloors?.[account.id]}
-                                onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountQuotaFloor(account.id, value))} />
+                              <CodexPoolQuotaFloor
+                                disabled={busy}
+                                value={collection.accountQuotaFloors?.[account.id]}
+                                inherited={inheritedFloor}
+                                onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountQuotaFloor(account.id, value))}
+                              />
                             )}
                             <CodexPoolAccountConcurrency disabled={busy} globalLimit={collection.maxAccountConcurrency} value={collection.accountConcurrencyLimits?.[account.id] ?? null}
                               onSave={async (value) => setState(await codexLocalAccessService.updateCodexLocalAccessAccountConcurrencyLimit(account.id, value))} />

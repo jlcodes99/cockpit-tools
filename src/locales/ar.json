@@ -6356,7 +6356,8 @@
         "detach": "إلغاء ربط المجموعة",
         "saved": "تم حفظ مجموعة الحسابات",
         "removed": "تم حذف مجموعة الحسابات",
-        "detached": "تم إلغاء ربط المفتاح بالمجموعة"
+        "detached": "تم إلغاء ربط المفتاح بالمجموعة",
+        "defaultQuotaFloor": "الحد الأدنى الافتراضي للحصة المتبقية (اختياري)"
       },
       "keys": {
         "policyTitle": "سياسة النماذج",
@@ -6501,6 +6502,17 @@
         "memberSpeedSaveFailed": "تعذّر حفظ سرعة الحساب.",
         "accountQuotaFloorInvalid": "أدخل نسبة مئوية صحيحة من 1 إلى 100.",
         "accountQuotaFloorSaveFailed": "تعذر حفظ الحد الأدنى للحصة.",
+        "defaultAccountQuotaFloor": "الحد الأدنى الافتراضي للحصة المتبقية",
+        "defaultAccountQuotaFloorHint": "ينطبق على أعضاء OAuth دون حد فردي. الأولوية: الحساب > افتراضي المجموعة > الافتراضي العام. اتركه فارغًا للتعطيل.",
+        "accountQuotaFloorHintWithDefault": "لكل فترة حدها المستقل. حفظ قيمة يتجاوز الافتراضي؛ وترك الحقول فارغة يرث الافتراضي.",
+        "accountQuotaFloorUnset": "معطّل",
+        "accountQuotaFloorUnconfigured": "بلا حد أدنى",
+        "accountQuotaFloorDefaultPrefix": "افتراضي",
+        "accountQuotaFloorPoolPrefix": "المجموعة",
+        "accountQuotaFloorBadgeExplicit": "حد مخصص {{windows}}",
+        "accountQuotaFloorBadgeDefault": "افتراضي {{windows}}",
+        "accountQuotaFloorBadgePool": "المجموعة {{windows}}",
+        "accountQuotaFloorBadgeTitle": "انقر لفتح إعدادات العضو وضبط الحد الأدنى للحصة",
         "immediateSseResponse": "SSE فوري 200",
         "maxConcurrentImageRequests": "طلبات الصور لكل حساب",
         "maxAccountConcurrency": "تزامن الحساب",

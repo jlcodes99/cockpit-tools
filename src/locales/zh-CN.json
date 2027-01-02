@@ -6611,7 +6611,8 @@
         "detach": "解除关联",
         "saved": "账号池已保存",
         "removed": "账号池已删除",
-        "detached": "Key 已解除账号池关联"
+        "detached": "Key 已解除账号池关联",
+        "defaultQuotaFloor": "默认最低剩余额度（可选）"
       },
       "keys": {
         "lastUsed": "最近使用",
@@ -6756,6 +6757,17 @@
         "memberSpeedSaveFailed": "成员速度保存失败。",
         "accountQuotaFloorInvalid": "请输入 1 到 100 的整数百分比。",
         "accountQuotaFloorSaveFailed": "无法保存最低剩余额度。",
+        "defaultAccountQuotaFloor": "默认最低剩余额度",
+        "defaultAccountQuotaFloorHint": "适用于未单独设置最低剩余额度的 OAuth 服务池成员。单号设置优先于命名账号池默认和全局默认；全部留空即关闭全局默认。",
+        "accountQuotaFloorHintWithDefault": "两个额度窗口独立判断。保存非空值将覆盖默认保底线；全部留空则恢复继承默认保底线。",
+        "accountQuotaFloorUnset": "未设置",
+        "accountQuotaFloorUnconfigured": "未设保底线",
+        "accountQuotaFloorDefaultPrefix": "默认",
+        "accountQuotaFloorPoolPrefix": "池默认",
+        "accountQuotaFloorBadgeExplicit": "单独保底 {{windows}}",
+        "accountQuotaFloorBadgeDefault": "默认保底 {{windows}}",
+        "accountQuotaFloorBadgePool": "池默认 {{windows}}",
+        "accountQuotaFloorBadgeTitle": "点击打开成员设置以调整最低剩余额度",
         "immediateSseResponse": "SSE 立即返回 200",
         "maxConcurrentImageRequests": "每个账户的图片请求数",
         "maxAccountConcurrency": "账号并发数",

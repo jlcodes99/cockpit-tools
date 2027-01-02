@@ -17,12 +17,17 @@ type Props = {
   inputText: ReactNode;
   disabledModelCount: number;
   overloadCount?: number;
+  quotaFloorIndicator?: {
+    tone: 'explicit' | 'inherited' | 'unset';
+    text: string;
+    title?: string;
+  };
   onOverload: (id: string, name: string) => void;
   children?: ReactNode;
 };
 
 export function CodexPoolAccountCard({ page, account, usage, inputText, disabledModelCount,
-  overloadCount, onOverload, children }: Props) {
+  overloadCount, quotaFloorIndicator, onOverload, children }: Props) {
   const { t, maskAccountText: mask, collection, formatCompactNumber, formatUsdCost } = page;
   const [section, setSection] = useState<'details' | 'settings' | null>(null);
   const id = useId();
@@ -90,6 +95,19 @@ export function CodexPoolAccountCard({ page, account, usage, inputText, disabled
           </button>
         )}
       </div>
+      {quotaFloorIndicator && (
+        <div className="codex-pool-card-floor">
+          <button
+            type="button"
+            className="codex-pool-floor-pill"
+            data-tone={quotaFloorIndicator.tone}
+            title={quotaFloorIndicator.title}
+            onClick={() => setSection('settings')}
+          >
+            <span className="workspace-truncate">{quotaFloorIndicator.text}</span>
+          </button>
+        </div>
+      )}
       <div className="codex-pool-card-actions">
         {toggle('details', t('common.detail'), ChartNoAxesColumn)}
         {children && toggle('settings', t('nav.settings'), SlidersHorizontal)}

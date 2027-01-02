@@ -77,3 +77,31 @@
 .codex-named-pools-row small {
   color: var(--text-secondary);
 }
+
+.codex-named-pools-floor {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.codex-named-pools-floor .codex-pool-quota-windows {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.codex-named-pools-floor input {
+  width: 4.5em;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.codex-named-pools-floor [role="alert"] {
+  margin: 0;
+  color: var(--text-negative);
+}
