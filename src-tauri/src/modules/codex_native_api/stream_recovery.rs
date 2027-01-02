@@ -256,7 +256,10 @@ impl Candidate {
                     .run_if(progress, prepared.route.client.execute(request))
                     .await;
                 if let Some(slot) = slot {
-                    slot.finish(matches!(&result, Ok(Ok(r)) if r.status().is_success()), !matches!(&result, Ok(Ok(_))));
+                    match &result {
+                        Ok(Ok(response)) => slot.finish_http(response.status().as_u16()),
+                        _ => slot.finish(false, true),
+                    }
                 }
                 let response = result.map_err(|_| {
                         if tokio::time::Instant::now() >= total {

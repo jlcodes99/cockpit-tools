@@ -348,6 +348,35 @@ impl Delivery {
                 .filter(|a| a.status == Some(429))
                 .count() as u32,
         );
+        // Use bounded, structured attempt metadata only. A model rejection is
+        // evidence for this attempt, never a permanent capability decision.
+        let attempts_complete = ctx.attempts.len() == attempts;
+        let model_rejections = ctx
+            .attempts
+            .iter()
+            .filter(|a| {
+                !a.success
+                    && model_rejection(a.status.unwrap_or_default(), a.error_category.as_deref())
+            })
+            .count();
+        let last_route = match ctx
+            .attempts
+            .last()
+            .and_then(|a| a.authorization_route.as_deref())
+        {
+            Some("official") => "official",
+            Some("local_gateway") => "local_gateway",
+            _ => "unknown",
+        };
+        let same_upstream_model = ctx
+            .attempts
+            .first()
+            .filter(|_| {
+                attempts_complete
+                    && attempts > 1
+                    && ctx.attempts.iter().all(|a| !a.model_id.is_empty())
+            })
+            .map(|first| ctx.attempts.iter().all(|a| a.model_id == first.model_id));
         let result = classify(
             client,
             success,
@@ -360,6 +389,8 @@ impl Delivery {
         tracing::info!(target:"codex_api",request_id=%ctx.request_id,compact=self.compact,
             phase=?self.stage, result, status=client, last_upstream_http=?self.last_http,
             attempts, upstream_429, recovered=success && attempts>1 && upstream_429>0,
+            attempts_complete, model_rejections, last_route, same_upstream_model=?same_upstream_model,
+            recovered_after_model_rejection=success && attempts>1 && model_rejections>0,
             queued_ms=self.queue_ms,wire_queue_ms=self.wire_ms,
             prefix_alloc_bytes=?self.prefix_bytes,announced_wire_bytes=?self.announced_bytes,
             decoded_bytes=?self.decoded_bytes,threshold_mib=?self.threshold_mib,
@@ -369,6 +400,24 @@ impl Delivery {
             local_polled_total=?self.polled,elapsed_ms=self.start.elapsed().as_millis() as u64,
             "[NativeAPI][delivery_v1]");
     }
+}
+// Do not apply a free-text classifier to logs or infer availability from a
+// bare 400/404. No upstream strings, model IDs or account IDs reach the trace.
+fn model_rejection(status: u16, code: Option<&str>) -> bool {
+    matches!(status, 400 | 404 | 422)
+        && matches!(
+            code,
+            Some(
+                "model_not_found"
+                    | "model_not_supported"
+                    | "model_not_found_error"
+                    | "model_not_exist"
+                    | "model_does_not_exist"
+                    | "unknown_model"
+                    | "upstream_model_unavailable"
+                    | "official_model_unavailable"
+            )
+        )
 }
 fn classify(
     status: u16,
@@ -397,12 +446,28 @@ fn classify(
             "local_capacity"
         }
         "no_available_account" => "no_route",
-        "usage_limit_reached" if attempts > 0 && status == 429 => "upstream_quota",
+        "usage_limit_reached"
+        | "insufficient_quota"
+        | "quota_exceeded"
+        | "subscription_sharing_usage_limit_exceeded"
+            if attempts > 0 && status == 429 =>
+        {
+            "upstream_quota"
+        }
         "usage_limit_reached" if attempts == 0 => "local_quota",
+        _ if attempts == 0
+            && (model_rejection(status, code) || code == Some("model_not_allowed")) =>
+        {
+            "local_model_rejected"
+        }
+        _ if attempts > 0 && upstream == Some(status) && model_rejection(status, code) => {
+            "upstream_model_rejected"
+        }
         "request_body_timeout"
         | "invalid_compressed_body"
         | "request_too_large"
         | "invalid_json" => "ingress",
+        _ if status == 499 && attempts > 0 && upstream == Some(499) => "upstream_499",
         _ if status == 499 => "client_cancelled",
         _ if attempts == 0 && dial => "dial_unsent",
         _ if attempts == 0 && matches!(stage, Stage::PrepareQueue | Stage::WireQueue) => {
@@ -502,6 +567,38 @@ mod tests {
         d.progress(Some((48000, 22000000)));
         tracing::subscriber::with_default(subscriber, || {
             d.finish(&ctx, 1, 504, false, Some("privateERROR"));
+            let mut chain = ctx.clone();
+            for (status, code) in [(429, "usage_limit_reached"), (400, "model_not_found")] {
+                chain.attempts.push(
+                    crate::modules::codex_native_api::diagnostics::DiagnosticAttempt {
+                        status: Some(status),
+                        error_category: Some(code.into()),
+                        error_message: Some("privateERROR".into()),
+                        model_id: "privateMODEL".into(),
+                        account_id: format!("privateACCOUNT-{status}"),
+                        authorization_route: Some("privateROUTE".into()),
+                        ..Default::default()
+                    },
+                );
+            }
+            let mut rejected = Delivery::new(false, None);
+            rejected.enter(Stage::Opening);
+            rejected.headers(429);
+            rejected.enter(Stage::Opening);
+            rejected.headers(400);
+            rejected.finish(&chain, 2, 400, false, Some("model_not_found"));
+            chain.attempts.push(
+                crate::modules::codex_native_api::diagnostics::DiagnosticAttempt {
+                    success: true,
+                    status: Some(200),
+                    model_id: "privateMODEL".into(),
+                    authorization_route: Some("local_gateway".into()),
+                    ..Default::default()
+                },
+            );
+            let mut recovered = Delivery::new(false, None);
+            recovered.headers(200);
+            recovered.finish(&chain, 3, 200, true, None);
         });
         let trace = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
         assert!(!trace.contains("private"));
@@ -513,6 +610,12 @@ mod tests {
             "dispatch_start_ms=Some(150)",
             "open_outcome_unknown",
             "local_polled_total=Some((48000, 22000000))",
+            "upstream_model_rejected",
+            "attempts=2 upstream_429=1 recovered=false",
+            "attempts=3 upstream_429=1 recovered=true",
+            "attempts_complete=true model_rejections=1",
+            "same_upstream_model=Some(true)",
+            "recovered_after_model_rejection=true",
         ] {
             assert!(trace.contains(field), "missing field {field}");
         }
@@ -580,6 +683,123 @@ mod tests {
     fn distinguish_queue_dial_first_event_stream_cancel_stop_quota_and_remote_errors() {
         use Stage::*;
         let cases = [
+            (
+                404,
+                "model_not_found",
+                0,
+                None,
+                false,
+                Routing,
+                "local_model_rejected",
+            ),
+            (
+                403,
+                "model_not_allowed",
+                0,
+                None,
+                false,
+                Routing,
+                "local_model_rejected",
+            ),
+            (
+                400,
+                "model_not_found",
+                2,
+                Some(400),
+                false,
+                Headers,
+                "upstream_model_rejected",
+            ),
+            (
+                422,
+                "model_not_supported",
+                1,
+                Some(422),
+                false,
+                Headers,
+                "upstream_model_rejected",
+            ),
+            (
+                400,
+                "invalid_value",
+                1,
+                Some(400),
+                false,
+                Headers,
+                "upstream_status",
+            ),
+            (
+                404,
+                "upstream_http_error",
+                1,
+                Some(404),
+                false,
+                Headers,
+                "upstream_status",
+            ),
+            (
+                499,
+                "upstream_http_error",
+                1,
+                Some(499),
+                false,
+                Headers,
+                "upstream_499",
+            ),
+            (
+                429,
+                "insufficient_quota",
+                1,
+                Some(429),
+                false,
+                Headers,
+                "upstream_quota",
+            ),
+            (
+                502,
+                "upstream_http_error",
+                1,
+                Some(502),
+                false,
+                Headers,
+                "upstream_status",
+            ),
+            (
+                503,
+                "upstream_http_error",
+                1,
+                Some(503),
+                false,
+                Headers,
+                "upstream_status",
+            ),
+            (
+                504,
+                "upstream_http_error",
+                1,
+                Some(504),
+                false,
+                Headers,
+                "upstream_status",
+            ),
+            (
+                504,
+                "upstream_idle_timeout",
+                1,
+                Some(200),
+                false,
+                Headers,
+                "response_incomplete",
+            ),
+            (
+                504,
+                "upstream_idle_timeout",
+                1,
+                Some(200),
+                false,
+                Streaming,
+                "stream_interrupted",
+            ),
             (
                 429,
                 "large_upload_queue_timeout",

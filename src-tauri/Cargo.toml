@@ -23,6 +23,7 @@ json-patch = "3"
 swift-rs = { version = "1.0.7", features = ["build"] }
 
 [dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 dotenvy = "0.15.7"
 hyper = { version = "1", features = ["server", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

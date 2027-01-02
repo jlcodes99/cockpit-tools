@@ -211,8 +211,13 @@ async fn original_history_images_audio_and_tool_arguments_survive() {
     let f = Fixture::start(Duration::ZERO, 0).await;
     *f.upstream.audit_bodies.lock().unwrap() = Some(Vec::new());
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
-    let fixture = json!({
-        "model":"model","stream":true,"reasoning":{"effort":"high"},
+    let fixture = multimodal_fixture("high");
+    check_plain_history(f, http, fixture).await;
+}
+
+fn multimodal_fixture(effort: &str) -> Value {
+    json!({
+        "model":"model","stream":true,"reasoning":{"effort":effort},
         "instructions":"offline policy 日本語 中文","input":[
             {"role":"user","content":[{"type":"input_text","text":format!("start{}end", "a".repeat(20*MIB))},
               {"type":"input_image","detail":"high","image_url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="},
@@ -222,7 +227,10 @@ async fn original_history_images_audio_and_tool_arguments_survive() {
             {"role":"user","content":"continue without replay"}
         ],
         "tools":[{"type":"function","name":"local_test","parameters":{"type":"object","properties":{"n":{"type":"integer"},"q":{"type":"string"}}}}]
-    });
+    })
+}
+
+async fn check_plain_history(f: Fixture, http: reqwest::Client, fixture: Value) {
     let (status, _) = submit(
         http,
         f.handle.addr,
@@ -244,5 +252,140 @@ async fn original_history_images_audio_and_tool_arguments_survive() {
     ] {
         assert!(seen[0][key] == fixture[key], "changed JSON subtree {key}");
     }
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+#[ignore = "two compressed synthetic histories on private loopback"]
+async fn mw15_compressed_ultra_history_images_audio_and_tool_arguments_survive() {
+    use std::io::Write;
+    let f = Fixture::start(Duration::ZERO, 0).await;
+    *f.upstream.audit_bodies.lock().unwrap() = Some(Vec::new());
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(75))
+        .build()
+        .unwrap();
+    let fixture = multimodal_fixture("ultra");
+    let source = serde_json::to_vec(&fixture).unwrap();
+    assert!(source.len() > LARGE_THRESHOLD);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(&source).unwrap();
+    for (coding, body) in [
+        ("zstd", zstd::stream::encode_all(&source[..], 1).unwrap()),
+        ("gzip", gzip.finish().unwrap()),
+    ] {
+        assert!(body.len() < MIB);
+        let response = client
+            .post(format!("http://{}/v1/responses", f.handle.addr))
+            .bearer_auth("large-upload-fixture")
+            .header("content-type", "application/json")
+            .header("content-encoding", coding)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let output = response.text().await.unwrap();
+        assert_eq!(output.matches("response.completed").count(), 1);
+    }
+    f.wait_reports(2).await;
+    let sent = f.upstream.audit_bodies.lock().unwrap().take().unwrap();
+    assert_eq!(sent.len(), 2);
+    for seen in &sent {
+        for key in [
+            "model",
+            "stream",
+            "reasoning",
+            "instructions",
+            "input",
+            "tools",
+        ] {
+            assert!(seen[key] == fixture[key], "changed subtree {key}");
+        }
+    }
+    assert_eq!(f.upstream.large_seen.load(Ordering::Acquire), 2);
+    assert_eq!(f.handle.upload_counters(), (0, 0, 2));
+    assert_eq!(f.handle.upload_waiting_bytes(), 0);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "16 x 20 MiB on ephemeral mock, no real accounts"]
+async fn mw15_fifteen_before_headers_hot_downshift_drain_one_light_passes() {
+    let f = Fixture::start(Duration::ZERO, 15).await;
+    let q = f.handle.upload_queue();
+    q.warm_width_for_test(15).await;
+    let before = f.handle.upload_counters().2;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(180))
+        .build()
+        .unwrap();
+    let addr = f.handle.addr;
+    let mut tasks = Vec::new();
+    let start = Instant::now();
+    for i in 0..15 {
+        let heavy = exact_bytes(LARGE_THRESHOLD + 2048 + i);
+        tasks.push(tokio::spawn(submit(
+            client.clone(),
+            addr,
+            "/v1/responses",
+            heavy,
+        )));
+    }
+    tokio::time::timeout(Duration::from_secs(90), f.wait_large(15))
+        .await
+        .expect("15 mocked requests must reach upstream before release");
+    assert_eq!(f.upstream.pre_header_peak.load(Ordering::Acquire), 15);
+    let filled_ms = start.elapsed().as_millis();
+    for cap in [10, 6] {
+        q.set_cap_for_test(cap);
+        assert_eq!(f.handle.upload_counters().0, 15);
+    }
+    tasks.push(tokio::spawn(submit(
+        client.clone(),
+        addr,
+        "/v1/responses",
+        exact_bytes(LARGE_THRESHOLD + 3072),
+    )));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while f.handle.upload_counters().1 != 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("pending request must not jump ahead of draining traffic");
+    let light_at = Instant::now();
+    let (status, body) = tokio::time::timeout(
+        Duration::from_secs(10),
+        submit(client, addr, "/v1/responses", small_payload()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let light_ms = light_at.elapsed().as_millis();
+    assert_eq!(status, 200);
+    assert_eq!(body.matches("response.completed").count(), 1);
+    assert_eq!(f.upstream.large_seen.load(Ordering::Acquire), 15);
+    assert_eq!(f.handle.upload_counters().1, 1);
+    f.upstream.release_initial_headers();
+    f.upstream.release_initial_streams();
+    for t in tasks {
+        let (status, body) = t.await.unwrap().unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(body.matches("response.completed").count(), 1);
+    }
+    f.wait_reports(17).await;
+    assert_eq!(f.host.reports.lock().unwrap().len(), 17);
+    assert!(f.host.reports.lock().unwrap().iter().all(|r| r.success));
+    assert_eq!(f.upstream.large_seen.load(Ordering::Acquire), 16);
+    assert_eq!(f.upstream.records.lock().unwrap().len(), 17);
+    assert_eq!(f.handle.upload_counters(), (0, 0, before + 16));
+    assert_eq!(f.handle.upload_waiting_bytes(), 0);
+    println!(
+        "MW15_WIRE {}",
+        json!({"upstream_peak_before_headers":15,"initial_15_reached_ms":filled_ms,"light_ms":light_ms,"elapsed_ms":start.elapsed().as_millis(),"completed":17,"manual_caps":[15,10,6]})
+    );
     f.finish().await;
 }

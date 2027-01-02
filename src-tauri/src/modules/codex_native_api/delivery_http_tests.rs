@@ -2,6 +2,113 @@
 use super::*;
 
 #[tokio::test]
+async fn quota_then_model_rejection_preserves_both_attempts_and_later_same_model_success() {
+    // A two-credential budget models one authorized quota recovery. A model
+    // refusal must not be reported as a successful recovery or change the model.
+    let f = Fixture::start_capturing(
+        ExecutionPolicy {
+            credential_retries: 2,
+            ..policy()
+        },
+        true,
+        |seq, _| match seq {
+            0 => rejection(429, "usage_limit_reached"),
+            1 => Reply::Json {
+                status: 400,
+                body: json!({"error":{"type":"invalid_request_error","code":"model_not_found",
+                    "message":"The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account."}}),
+                delay: Duration::ZERO,
+            },
+            _ => success(),
+        },
+    )
+    .await;
+    let path = "/v1/responses";
+    let model = "gpt-6.3-astra";
+    let (status, body, _) = keyed_model(&f, "quota-model", path, model).await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["error"]["code"],
+        "model_not_found"
+    );
+    f.wait_idle().await;
+    f.wait_reports(1).await;
+    assert_eq!(*f.seen.lock().unwrap(), vec![0, 1]);
+    {
+        let reports = f.host.inner.reports.lock().unwrap();
+        let report = &reports[0];
+        assert!(!report.success && !report.credential_scope);
+        assert_eq!(report.status, 400);
+        assert_eq!(report.error.as_deref(), Some("model_not_found"));
+        let ctx = report.diagnostics.as_ref().unwrap();
+        assert_eq!(ctx.attempts.len(), 2);
+        assert_eq!(ctx.attempts[0].status, Some(429));
+        assert_eq!(
+            ctx.attempts[0].error_category.as_deref(),
+            Some("usage_limit_reached")
+        );
+        assert_eq!(ctx.attempts[1].status, Some(400));
+        assert_eq!(
+            ctx.attempts[1].error_category.as_deref(),
+            Some("model_not_found")
+        );
+        assert!(ctx
+            .attempts
+            .iter()
+            .all(|a| !a.success && a.model_id == model));
+        assert!(ctx.payloads.is_empty());
+    }
+    // This fixture records cooldown notifications, not a live cooldown clock.
+    // 404 is the internal model-scope hint. The actual client HTTP status is 400.
+    assert_eq!(
+        *f.host.inner.failures.lock().unwrap(),
+        vec![("0".to_owned(), 429), ("1".to_owned(), 404)]
+    );
+    let (status, body, _) = keyed_model(&f, "independent-later-turn", path, model).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("response.completed"));
+    f.wait_idle().await;
+    f.wait_reports(2).await;
+    assert_eq!(f.seen.lock().unwrap().len(), 3);
+    {
+        let requests = f.captured.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests
+            .iter()
+            .all(|body| body.as_ref().is_some_and(|v| v["model"] == model)));
+    }
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn execution_evidence_blocks_model_replay_and_unknown_duplicate() {
+    let f = Fixture::start(policy(), true, |seq, _| {
+        if seq == 0 {
+            Reply::Json {
+                status: 400,
+                body: json!({"error":{"code":"model_not_found","message":"synthetic refusal"},
+                    "output":[{"type":"function_call","name":"synthetic","arguments":"{}"}]}),
+                delay: Duration::ZERO,
+            }
+        } else {
+            success()
+        }
+    })
+    .await;
+    let path = "/v1/responses";
+    let r = keyed(&f, "execution-seen", path).await;
+    assert_eq!(r.0, 400, "{}", r.1);
+    assert!(r.1.contains("model_not_found"));
+    f.wait_idle().await;
+    f.wait_reports(1).await;
+    let duplicate = keyed(&f, "execution-seen", path).await;
+    assert_eq!(duplicate.0, 409, "{}", duplicate.1);
+    assert!(duplicate.2 && duplicate.1.contains("request_outcome_unknown"));
+    assert_eq!(f.seen.lock().unwrap().len(), 1);
+    f.finish().await;
+}
+
+#[tokio::test]
 async fn preserve_visible_text_then_report_a_broken_stream_without_resending() {
     let f = Fixture::start(
         ExecutionPolicy {
@@ -188,6 +295,10 @@ async fn unkeyed_codex_and_stateful_requests_do_not_repeat_after_unacknowledged_
 }
 
 async fn keyed(f: &Fixture, key: &str, endpoint: &str) -> (u16, String, bool) {
+    keyed_model(f, key, endpoint, "model").await
+}
+
+async fn keyed_model(f: &Fixture, key: &str, endpoint: &str, model: &str) -> (u16, String, bool) {
     let r = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(12))
@@ -197,7 +308,7 @@ async fn keyed(f: &Fixture, key: &str, endpoint: &str) -> (u16, String, bool) {
         .bearer_auth("synthetic-fixture")
         .header("idempotency-key", key)
         .header("originator", "codex_cli_rs")
-        .json(&json!({"model":"model","input":[],"stream":!endpoint.ends_with("compact")}))
+        .json(&json!({"model":model,"input":[],"stream":!endpoint.ends_with("compact")}))
         .send()
         .await
         .unwrap();

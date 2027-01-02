@@ -341,7 +341,7 @@ fn settings_validation_and_camelcase_contract() {
     );
     for (field, invalid) in [
         ("maxParallel", 0),
-        ("maxParallel", 7),
+        ("maxParallel", 16),
         ("thresholdMib", 7),
         ("thresholdMib", 129),
         ("waitSeconds", 29),
@@ -430,7 +430,7 @@ fn settings_distinguish_first_use_failure_and_recovery() {
     std::fs::write(&path, b"{").unwrap();
     assert!(apply_settings(&queue, &path, None).is_err());
     assert!(queue.status().settings.is_none());
-    assert!(queue.enabled_settings().is_none());
+    assert_eq!(queue.enabled_settings().unwrap().max_parallel, 1);
     let invalid = Settings {
         max_parallel: 0,
         ..enabled
@@ -443,10 +443,28 @@ fn settings_distinguish_first_use_failure_and_recovery() {
         Some(enabled)
     );
     assert_eq!(queue.enabled_settings(), Some(enabled));
-    assert!(apply_settings(&queue, root.path(), Some(Settings::default())).is_err());
+    assert!(apply_settings(
+        &queue,
+        root.path(),
+        Some(Update {
+            settings: Settings::default(),
+            expected: Some(enabled),
+            repair_invalid: false
+        })
+    )
+    .is_err());
     assert_eq!(queue.status().settings, Some(enabled));
     assert!(apply_settings(&queue, root.path(), None).is_err());
-    apply_settings(&queue, &path, Some(Settings::default())).unwrap();
+    apply_settings(
+        &queue,
+        &path,
+        Some(Update {
+            settings: Settings::default(),
+            expected: Some(enabled),
+            repair_invalid: false,
+        }),
+    )
+    .unwrap();
     assert_eq!(Settings::load(&path).unwrap(), Settings::default());
     assert!(queue.enabled_settings().is_none());
 }
