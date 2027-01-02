@@ -1269,6 +1269,9 @@ async fn websocket_shared_proxy_429_still_switches_accounts() {
 async fn websocket_shared_proxy_connect_failed_does_not_rotate_accounts() {
     let fixture = Fixture::start(Behavior::Success, ExecutionPolicy {
         send_retries: 0,
+        // Windows loopback TCP SYN retries take ~2.05s before WSAECONNREFUSED,
+        // which outlasts policy()'s 2s total_timeout.
+        total_timeout: Duration::from_secs(5),
         ..policy()
     }, true).await;
     *fixture.host.proxy_bindings.lock().unwrap() = Some(["http://proxy.invalid:7890"; 2]);
@@ -1280,18 +1283,28 @@ async fn websocket_shared_proxy_connect_failed_does_not_rotate_accounts() {
 
 #[tokio::test]
 async fn websocket_dial_budget_includes_backoff_and_ignores_same_exit_accounts() {
+    // Keep connect_budget <= 2 * connect_timeout so attempt 1 triggers the
+    // same-exit probe and attempt 2 is always capped by the budget, while
+    // leaving 270 ms of scheduling/SQLite headroom between attempts on shared CI.
     let fixture = Fixture::start(Behavior::StallUpgrade, ExecutionPolicy {
         send_retries: 4,
-        retry_base_delay: Duration::from_millis(30),
-        websocket_connect_timeout: Duration::from_millis(130),
-        websocket_connect_budget: Duration::from_millis(245),
+        retry_base_delay: Duration::from_millis(60),
+        websocket_connect_timeout: Duration::from_millis(350),
+        websocket_connect_budget: Duration::from_millis(680),
+        total_timeout: Duration::from_secs(4),
         ..policy()
     }, false).await;
     let started = tokio::time::Instant::now();
     let reply = fixture.request(request(), 1).await;
     assert_eq!(reply[0]["error"]["code"], "websocket_connect_timeout", "{reply:?}");
-    assert!(reply[0]["error"]["message"].as_str().unwrap().contains("2 attempts"));
-    assert!(started.elapsed() < Duration::from_millis(800));
+    assert!(
+        reply[0]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("2 attempts"),
+        "{reply:?}"
+    );
+    assert!(started.elapsed() < Duration::from_millis(2000), "{reply:?}");
     assert_eq!(fixture.first.attempts.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.second.attempts.load(Ordering::SeqCst), 0);
     assert!(fixture.host.failures.lock().unwrap().is_empty());
