@@ -4,7 +4,7 @@ use super::{
     run_store::{error, RunStore},
     CodexWakeupStaggerProgress, CodexWakeupState, CodexWakeupTask,
 };
-use crate::models::codex::CodexQuota;
+use crate::models::codex::{CodexAccount, CodexQuota};
 use crate::modules::{codex_account, codex_wakeup_scheduler};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
@@ -156,6 +156,26 @@ fn follower_gate(q: &CodexQuota, updated: i64, now: i64) -> ItemGate {
         return ItemGate::Skip("skipped_already_active");
     }
     ItemGate::Ready
+}
+
+fn stagger_account_gate(account: &CodexAccount, pos: u32, now: i64) -> ItemGate {
+    if codex_account::is_account_background_auth_blocked(account) {
+        return ItemGate::Skip("skipped_auth_required");
+    }
+    if pos == 0 {
+        return if account
+            .quota
+            .as_ref()
+            .is_none_or(|q| blocked_until(q, now).is_some())
+        {
+            ItemGate::Defer
+        } else {
+            ItemGate::Ready
+        };
+    }
+    account.quota.as_ref().map_or(ItemGate::Ready, |q| {
+        follower_gate(q, account.usage_updated_at.unwrap_or(0), now)
+    })
 }
 
 #[derive(Default, PartialEq, Clone)]
@@ -534,7 +554,7 @@ fn claim_one(
         ItemGate::Ready => {}
         ItemGate::Defer => return Ok(None),
         ItemGate::Skip(code) => {
-            if pos > 0 {
+            if pos > 0 || code == "skipped_auth_required" {
                 db.execute(
                     "UPDATE stagger_items SET status='skipped',result_code=?3
                             WHERE round_id=?1 AND position=?2 AND status='pending'",
@@ -576,23 +596,24 @@ pub(in crate::modules) fn tick(task_id: &str) -> Result<Tick, String> {
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
     recover(&tx, task_id).map_err(error)?;
-    if let Some(q) = quota {
-        advance_anchor(&tx, task, q, now).map_err(error)?;
+    let anchor_allowed = anchor
+        .as_ref()
+        .is_some_and(|account| !codex_account::is_account_background_auth_blocked(account));
+    if anchor_allowed {
+        if let Some(q) = quota {
+            advance_anchor(&tx, task, q, now).map_err(error)?;
+        }
     }
     let claim = claim_one(&tx, task, now, |pos, id| {
         if pos == 0 {
-            return Ok(if quota.is_none_or(|q| blocked_until(q, now).is_some()) {
-                ItemGate::Defer
-            } else {
-                ItemGate::Ready
-            });
+            return Ok(anchor.as_ref().map_or(ItemGate::Defer, |account| {
+                stagger_account_gate(account, 0, now)
+            }));
         }
         let Some(account) = codex_account::load_account_checked(id)? else {
             return Ok(ItemGate::Skip("skipped_account_deleted"));
         };
-        Ok(account.quota.as_ref().map_or(ItemGate::Ready, |q| {
-            follower_gate(q, account.usage_updated_at.unwrap_or(0), now)
-        }))
+        Ok(stagger_account_gate(&account, pos, now))
     })?;
     let outcome = if let Some(claim) = claim {
         let claimed = super::task_state::claim_in_state(&mut state, task_id, None, true, now)
@@ -749,6 +770,33 @@ pub(in crate::modules) fn finish_claim(claim: &Claim, success: bool) -> Result<(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
     finish(&tx, &claim.id, success).map_err(error)?;
+    tx.commit().map_err(error)
+}
+
+fn skip_dispatched(db: &Connection, claim_id: &str, code: &str) -> rusqlite::Result<()> {
+    let round = db
+        .query_row(
+            "SELECT round_id FROM stagger_items WHERE claim_id=?1 AND status='dispatching'",
+            [claim_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    if let Some(round) = round {
+        db.execute(
+            "UPDATE stagger_items SET status='skipped',result_code=?2 WHERE claim_id=?1 AND status='dispatching'",
+            params![claim_id, code],
+        )?;
+        complete(db, &round)?;
+    }
+    Ok(())
+}
+
+pub(in crate::modules) fn skip_claim(claim: &Claim, code: &str) -> Result<(), String> {
+    let mut db = super::run_store()?.open()?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(error)?;
+    skip_dispatched(&tx, &claim.id, code).map_err(error)?;
     tx.commit().map_err(error)
 }
 
@@ -1218,5 +1266,78 @@ mod tests {
         let p2 = progress(&db, &t).unwrap().unwrap();
         assert_eq!(p2.next_account_id.as_deref(), Some("a"));
         assert_eq!(p2.next_due_at, Some(1_000 + step * 2));
+    }
+
+    #[test]
+    fn stagger_gate_skips_blocked_anchor_and_follower_without_starving_followers() {
+        use crate::models::codex::{CodexQuotaErrorInfo, CodexTokens};
+
+        let make = |id: &str| {
+            let mut account = CodexAccount::new(
+                id.into(),
+                format!("{id}@example.invalid"),
+                CodexTokens {
+                    id_token: "fixture-id".into(),
+                    access_token: "fixture-access".into(),
+                    refresh_token: Some("fixture-refresh".into()),
+                },
+            );
+            account.quota = Some(quota(5000));
+            account
+        };
+
+        let healthy = make("healthy");
+        assert_eq!(stagger_account_gate(&healthy, 0, 1000), ItemGate::Ready);
+        assert_eq!(stagger_account_gate(&healthy, 1, 1000), ItemGate::Ready);
+
+        let mut revoked = make("revoked");
+        revoked.requires_reauth = true;
+        assert_eq!(
+            stagger_account_gate(&revoked, 0, 1000),
+            ItemGate::Skip("skipped_auth_required")
+        );
+        assert_eq!(
+            stagger_account_gate(&revoked, 1, 1000),
+            ItemGate::Skip("skipped_auth_required")
+        );
+
+        let mut deactivated = make("deactivated");
+        deactivated.quota_error = Some(CodexQuotaErrorInfo {
+            code: Some("deactivated_workspace".into()),
+            message: "API 返回错误 401 Unauthorized [error_code:deactivated_workspace]".into(),
+            timestamp: 1,
+        });
+        assert_eq!(
+            stagger_account_gate(&deactivated, 0, 1000),
+            ItemGate::Skip("skipped_auth_required")
+        );
+        assert_eq!(
+            stagger_account_gate(&deactivated, 1, 1000),
+            ItemGate::Skip("skipped_auth_required")
+        );
+
+        // Verify claim_one persists skipped status for pos==0 and advances to healthy follower.
+        let (_dir, store) = store();
+        let db = store.open().unwrap();
+        let t = task();
+        advance_anchor(&db, &t, &quota(100), 100).unwrap();
+        assert!(claim_one(&db, &t, 100, |pos, _| {
+            Ok(if pos == 0 {
+                stagger_account_gate(&revoked, pos, 100)
+            } else {
+                stagger_account_gate(&healthy, pos, 100)
+            })
+        })
+        .unwrap()
+        .is_none());
+        let p = progress(&db, &t).unwrap().unwrap();
+        assert_eq!(p.skipped_count, 1);
+        assert_eq!(p.next_account_id.as_deref(), Some("b"));
+        let next = claim_one(&db, &t, 700, |pos, _| {
+            Ok(stagger_account_gate(&healthy, pos, 700))
+        })
+        .unwrap()
+        .expect("healthy follower must not be starved by blocked anchor");
+        assert_eq!(next.account_id, "b");
     }
 }

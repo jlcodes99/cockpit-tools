@@ -942,13 +942,18 @@ async fn resolve_subscription_status_snapshot(
     Ok(snapshot)
 }
 
+fn apply_subscription_query_error(account: &mut CodexAccount, error: &str) {
+    account.subscription_query_last_error = Some(error.to_string());
+    codex_account::observe_subscription_auth_error(account, error);
+}
+
 async fn refresh_subscription_state(account: &mut CodexAccount) -> Result<(), String> {
     account.subscription_query_last_attempt_at = Some(now_timestamp());
     account.subscription_query_next_retry_at = None;
     let snapshot = match fetch_subscription_status_snapshot(account).await {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            account.subscription_query_last_error = Some(error.clone());
+            apply_subscription_query_error(account, &error);
             return Err(error);
         }
     };
@@ -1516,6 +1521,11 @@ fn supports_quota_refresh_for_priority(
     account: &CodexAccount,
     priority: crate::modules::codex_quota_refresh_scheduler::RefreshPriority,
 ) -> bool {
+    if priority == crate::modules::codex_quota_refresh_scheduler::RefreshPriority::Background
+        && codex_account::is_account_background_auth_blocked(account)
+    {
+        return false;
+    }
     supports_quota_refresh(account)
         || (priority == crate::modules::codex_quota_refresh_scheduler::RefreshPriority::Manual
             && codex_account::is_workbuddy_upstream_provider(account))
@@ -2842,6 +2852,28 @@ async fn refresh_quotas_for_account_ids_with_options_and_runtime_snapshot(
         return Ok(Vec::new());
     }
 
+    let unique_ids = if priority
+        == crate::modules::codex_quota_refresh_scheduler::RefreshPriority::Background
+    {
+        tokio::task::spawn_blocking(move || {
+            unique_ids
+                .into_iter()
+                .filter(|id| {
+                    codex_account::load_account(id).is_none_or(|account| {
+                        !codex_account::is_account_background_auth_blocked(&account)
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    } else {
+        unique_ids
+    };
+    if unique_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
     let needs_runtime_snapshot = unique_ids.iter().any(|account_id| {
         codex_account::load_account(account_id).is_some_and(|account| {
             !account.is_api_key_auth()
@@ -3245,5 +3277,132 @@ mod quota_unauthorized_retry_tests {
                 "refresh must not run for an ineligible account"
             );
         }
+    }
+
+    #[test]
+    fn subscription_terminal_auth_error_marks_requires_reauth_only_for_terminal_401_403() {
+        for terminal in [
+            "订阅账号信息接口返回错误 401 Unauthorized [error_code:token_revoked]",
+            "订阅账号信息接口返回错误 401 Unauthorized [error_code:token_invalidated]",
+            "订阅账号信息接口返回错误 403 Forbidden [error_code:account_deactivated]",
+            "订阅信息接口返回错误 401 Unauthorized [error_code:deactivated_workspace]",
+        ] {
+            let mut account = oauth_account(Some("rt-v1"));
+            apply_subscription_query_error(&mut account, terminal);
+            assert!(account.requires_reauth, "{terminal}");
+            assert!(account.reauth_reason.is_some(), "{terminal}");
+            assert!(
+                codex_account::is_account_background_auth_blocked(&account),
+                "{terminal}"
+            );
+        }
+
+        for non_terminal in [
+            "订阅账号信息接口返回错误 401 Unauthorized [error_code:token_expired]",
+            "订阅账号信息接口返回错误 403 Forbidden [cf-ray:abc]",
+            "订阅账号信息接口返回错误 400 Bad Request [body:account_deactivated]",
+            "订阅账号信息接口返回错误 429 Too Many Requests",
+            "订阅账号信息接口返回错误 500 Internal Server Error",
+        ] {
+            let mut account = oauth_account(Some("rt-v1"));
+            apply_subscription_query_error(&mut account, non_terminal);
+            assert!(!account.requires_reauth, "{non_terminal}");
+            assert!(account.reauth_reason.is_none(), "{non_terminal}");
+        }
+    }
+
+    #[test]
+    fn background_quota_refresh_skips_auth_blocked_but_manual_remains_available() {
+        use crate::modules::codex_quota_refresh_scheduler::RefreshPriority;
+
+        let healthy = oauth_account(Some("rt-v1"));
+        let mut reauth = oauth_account(Some("rt-v1"));
+        reauth.requires_reauth = true;
+        reauth.reauth_reason = Some("Token 刷新失败: error_code=invalid_grant".into());
+
+        let mut deactivated = oauth_account(Some("rt-v1"));
+        deactivated.quota_error = Some(CodexQuotaErrorInfo {
+            code: Some("account_deactivated".into()),
+            message: "API 返回错误 403 Forbidden [error_code:account_deactivated]".into(),
+            timestamp: 1,
+        });
+
+        assert!(supports_quota_refresh_for_priority(&healthy, RefreshPriority::Background));
+        assert!(!supports_quota_refresh_for_priority(&reauth, RefreshPriority::Background));
+        assert!(!supports_quota_refresh_for_priority(&deactivated, RefreshPriority::Background));
+
+        assert!(supports_quota_refresh_for_priority(&healthy, RefreshPriority::Manual));
+        assert!(supports_quota_refresh_for_priority(&reauth, RefreshPriority::Manual));
+        assert!(supports_quota_refresh_for_priority(&deactivated, RefreshPriority::Manual));
+    }
+
+    #[tokio::test]
+    async fn subscription_401_persists_reauth_skips_next_round_and_recovers_on_reauth() {
+        let Some(_) = crate::modules::account_storage_tests::isolated_data(concat!(
+            module_path!(),
+            "::subscription_401_persists_reauth_skips_next_round_and_recovers_on_reauth"
+        )) else {
+            return;
+        };
+        let email = "sub-revoked@example.invalid";
+        let make_tokens = |generation: &str| {
+            use base64::Engine as _;
+            let payload = json!({
+                "email": email,
+                "exp": 4102444800_i64,
+                "https://api.openai.com/auth": {
+                    "chatgpt_user_id": "user-a",
+                    "account_id": "ws-a",
+                    "organization_id": "org-a",
+                    "chatgpt_plan_type": "team"
+                }
+            });
+            let token = format!(
+                "header.{}.{generation}",
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string())
+            );
+            CodexTokens {
+                access_token: token.clone(),
+                id_token: token,
+                refresh_token: Some(generation.into()),
+            }
+        };
+        let original = codex_account::upsert_account(make_tokens("gen-1")).unwrap();
+        let mut failed = original.clone();
+        failed.subscription_query_last_attempt_at = Some(100);
+        apply_subscription_query_error(
+            &mut failed,
+            "订阅账号信息接口返回错误 401 Unauthorized [error_code:token_revoked]",
+        );
+        let saved = codex_account::save_subscription_refresh(&original, &failed).unwrap();
+        assert!(saved.requires_reauth);
+        assert!(saved
+            .reauth_reason
+            .as_deref()
+            .is_some_and(|r| r.contains("token_revoked")));
+        assert!(codex_account::is_account_background_auth_blocked(&saved));
+
+        // Background batch refresh skips the blocked account cleanly.
+        let batch = refresh_quotas_for_account_ids_in_background(&[saved.id.clone()], false)
+            .await
+            .unwrap();
+        assert!(batch.is_empty());
+
+        // Re-login clears requires_reauth, reauth_reason, and stale terminal subscription error.
+        let renewed =
+            codex_account::upsert_account_for_reauth(make_tokens("gen-2"), &saved.id).unwrap();
+        assert!(!renewed.requires_reauth);
+        assert!(renewed.reauth_reason.is_none());
+        assert!(renewed.subscription_query_last_error.is_none());
+        assert!(!codex_account::is_account_background_auth_blocked(&renewed));
+
+        // A late stale subscription failure from gen-1 cannot poison gen-2.
+        assert_eq!(
+            codex_account::save_subscription_refresh(&original, &failed).unwrap_err(),
+            "CODEX_STALE_QUOTA_REQUEST"
+        );
+        assert!(!codex_account::load_account(&saved.id)
+            .unwrap()
+            .requires_reauth);
     }
 }

@@ -60,6 +60,7 @@ fn supports_subscription_query(account: &CodexAccount) -> bool {
         && !account.is_web_session_auth()
         && !codex_account::is_chatgpt_plan_account(account)
         && !codex_account::is_pending_oauth_account(account)
+        && !codex_account::is_account_background_auth_blocked(account)
 }
 
 fn automatic_refresh_allowed(
@@ -264,5 +265,46 @@ mod tests {
         assert!(!automatic_refresh_allowed(&config, || {
             panic!("platform layout must not be read while the switch is off")
         }));
+    }
+
+    #[test]
+    fn auth_blocked_account_skips_subscription_query_and_recovers_after_reauth() {
+        use super::supports_subscription_query;
+        use crate::models::codex::{CodexAccount, CodexQuotaErrorInfo, CodexTokens};
+
+        let make = |id: &str| {
+            CodexAccount::new(
+                id.into(),
+                format!("{id}@example.invalid"),
+                CodexTokens {
+                    id_token: "fixture-id".into(),
+                    access_token: "fixture-access".into(),
+                    refresh_token: Some("fixture-refresh".into()),
+                },
+            )
+        };
+
+        let healthy = make("healthy");
+        let mut reauth = make("reauth");
+        reauth.requires_reauth = true;
+        reauth.reauth_reason = Some("Token 刷新失败: error_code=invalid_grant".into());
+
+        let mut deactivated = make("deactivated");
+        deactivated.quota_error = Some(CodexQuotaErrorInfo {
+            code: Some("account_deactivated".into()),
+            message: "API 返回错误 403 Forbidden [error_code:account_deactivated]".into(),
+            timestamp: 1,
+        });
+
+        assert!(supports_subscription_query(&healthy));
+        assert!(!supports_subscription_query(&reauth));
+        assert!(!supports_subscription_query(&deactivated));
+
+        // Simulate re-login clearing reauth flags and old terminal error.
+        reauth.requires_reauth = false;
+        reauth.reauth_reason = None;
+        deactivated.quota_error = None;
+        assert!(supports_subscription_query(&reauth));
+        assert!(supports_subscription_query(&deactivated));
     }
 }
