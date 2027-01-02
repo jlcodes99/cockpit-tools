@@ -65,6 +65,7 @@ fn fixture(
         session_id: Some("owner-quota-fixture".into()),
         thread_id: Some("owner-quota-fixture".into()),
         parent_thread_id: None,
+        explicit_subagent: false,
         preferred_account_id: Some("pool-a".into()),
         soft_preferred_account_id: None,
         target_account_id: None,

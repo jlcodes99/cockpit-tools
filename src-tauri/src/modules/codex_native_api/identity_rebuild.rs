@@ -258,7 +258,7 @@ pub(super) fn select_generation(
     if let Some(parent) = context
         .parent_thread_id
         .as_deref()
-        .filter(|_| !context.rebuild_new_generation && !changed_origin)
+        .filter(|_| !context.implicit_parent && !context.rebuild_new_generation && !changed_origin)
     {
         if let Some((parent_owner, generation, _)) = active(transaction, &context.caller, parent)? {
             if parent_owner == owner {
@@ -1091,7 +1091,10 @@ impl IdentityStore {
         if context.state_account_id.is_none() {
             for thread in [
                 context.thread_id.as_deref(),
-                context.parent_thread_id.as_deref(),
+                context
+                    .parent_thread_id
+                    .as_deref()
+                    .filter(|_| !context.implicit_parent),
             ]
             .into_iter()
             .flatten()
@@ -1195,7 +1198,11 @@ impl IdentityStore {
         enabled: bool,
     ) -> Result<Option<Plan>, ServiceError> {
         context.rebuild_enabled = false;
-        if !enabled || (!context.portable_body && context.parent_thread_id.is_some()) {
+        if !enabled
+            || (!context.portable_body
+                && context.parent_thread_id.is_some()
+                && !context.implicit_parent)
+        {
             return Ok(None);
         }
         if body.get("conversation").is_some_and(|v| !v.is_null())

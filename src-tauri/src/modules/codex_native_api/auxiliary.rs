@@ -823,6 +823,7 @@ async fn select(
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned),
         parent_thread_id: None,
+        explicit_subagent: false,
         preferred_account_id: preferred.map(str::to_owned),
         soft_preferred_account_id: None,
         target_account_id: headers

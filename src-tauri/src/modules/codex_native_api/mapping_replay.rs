@@ -225,6 +225,7 @@ pub(super) fn prepare_rebuilt<'a>(
             session_id: context.session_id.clone(),
             thread_id: context.thread_id.clone(),
             parent_thread_id: context.parent_thread_id.clone(),
+            explicit_subagent: super::super::multi_agent_compat::is_parallel_subagent(&plan.headers),
             preferred_account_id: execution.selected_account().map(str::to_owned),
             soft_preferred_account_id: None,
             target_account_id: target_account(original_headers),

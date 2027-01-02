@@ -361,6 +361,7 @@ async fn prepare_excluding_inner(
         session_id: context.session_id.clone(),
         thread_id: context.thread_id.clone(),
         parent_thread_id: context.parent_thread_id.clone(),
+        explicit_subagent: super::multi_agent_compat::is_parallel_subagent(incoming),
         preferred_account_id: selected_account.map(str::to_owned)
             .or_else(|| context.state_account_id.clone())
             .or_else(|| preferred.map(str::to_string)),
@@ -788,6 +789,7 @@ async fn prepare_selected_inner(
         session_id: context.session_id.clone(),
         thread_id: context.thread_id.clone(),
         parent_thread_id: context.parent_thread_id.clone(),
+        explicit_subagent: false,
         preferred_account_id: context.state_account_id.clone(),
         soft_preferred_account_id: None,
         target_account_id: target_account(incoming),
@@ -2401,6 +2403,7 @@ mod quota_reserved_logging_tests {
             session_id: Some("secret-session".into()),
             thread_id: Some("secret-thread".into()),
             parent_thread_id: None,
+            explicit_subagent: false,
             preferred_account_id: None,
             soft_preferred_account_id: None,
             target_account_id: None,
