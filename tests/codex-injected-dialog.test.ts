@@ -482,3 +482,35 @@ test('Codex usage and standalone balance dismiss on outside press across reinjec
     assert.equal(renders, 1);
   }
 });
+
+test('Codex quota footer hover keeps surface-secondary override with theme-aware color-mix fallback', () => {
+  // 校验胶囊 hover 规则保留 --color-token-main-surface-secondary 优先级（兼容 T3 Code / Antigravity），
+  // 并在 Codex 宿主未定义该变量时通过 color-mix 跟随当前主题，避免回退到硬编码浅色 #fafafa。
+  const footerCss = source('codex_app_injection_footer.css');
+  const hoverMatch = footerCss.match(/\[data-cockpit-quota-footer\]:hover\{([^}]+)\}/);
+  assert.ok(hoverMatch, 'expected [data-cockpit-quota-footer]:hover rule in footer CSS');
+  const hoverDecl = hoverMatch[1];
+  assert.doesNotMatch(hoverDecl, /#fafafa/i);
+  assert.match(
+    hoverDecl,
+    /background:var\(--color-token-main-surface-secondary,\s*color-mix\(in srgb,\s*var\(--color-token-text-primary,\s*currentColor\)\s+8%,\s*var\(--color-token-main-surface-primary,\s*transparent\)\)\)/,
+  );
+
+  // 同时通过 statuslineFactory 实跑注入，确认生成的 style 节点文本包含修复后的 hover 样式。
+  const styleNode = { textContent: '' };
+  const window = {
+    addEventListener() {}, removeEventListener() {},
+    setInterval: () => 1, clearInterval() {},
+    __cockpitCodexInjection: {} as Record<string, any>,
+  };
+  const document = {
+    querySelectorAll: () => [],
+    querySelector: (selector: string) => selector === '[data-cockpit-quota-style]' ? styleNode : null,
+  };
+  const update = runInNewContext(statuslineFactory(), {
+    window, document, MutationObserver: class { observe() {} disconnect() {} },
+  });
+  update({ usageState: {}, acpPools: [] }, { usageLabels: {} });
+  assert.ok(styleNode.textContent.includes(hoverMatch[0]));
+  assert.doesNotMatch(styleNode.textContent, /\[data-cockpit-quota-footer\]:hover\{[^}]*#fafafa/i);
+});

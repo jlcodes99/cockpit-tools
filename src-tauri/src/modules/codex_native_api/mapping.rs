@@ -447,6 +447,9 @@ async fn prepare_excluding_inner(
                     excluded.push(account.clone());
                 }
             }
+            let rejected_account = error.local_rejected_account_id.as_deref().unwrap_or_default();
+            let transport = if websocket { "websocket" } else { "http" };
+            let excluded_count = excluded.len();
             let replacement = prepare_rebuilt(
                 state,
                 caller,
@@ -460,12 +463,49 @@ async fn prepare_excluding_inner(
             )
             .await;
             return match replacement {
+                Ok(next) => {
+                    tracing::info!(
+                        target: "codex_api",
+                        transport,
+                        reason = error.code,
+                        from_account_tag = %routing_log_tag(rejected_account),
+                        had_preference = request.preferred_account_id.is_some(),
+                        to_account_tag = %routing_log_tag(&next.route.account_id),
+                        excluded_count,
+                        "[NativeAPI][mapping] quota_reserved_rebuilt=succeeded"
+                    );
+                    Ok(next)
+                }
                 Err(replacement_error)
                     if matches!(replacement_error.code, "no_available_account" | "quota_reserved") =>
                 {
+                    tracing::info!(
+                        target: "codex_api",
+                        transport,
+                        reason = error.code,
+                        from_account_tag = %routing_log_tag(rejected_account),
+                        had_preference = request.preferred_account_id.is_some(),
+                        replacement_code = replacement_error.code,
+                        replacement_status = replacement_error.status,
+                        excluded_count,
+                        "[NativeAPI][mapping] quota_reserved_rebuilt=fallback_original"
+                    );
                     Err(error)
                 }
-                result => result,
+                Err(replacement_error) => {
+                    tracing::warn!(
+                        target: "codex_api",
+                        transport,
+                        reason = error.code,
+                        from_account_tag = %routing_log_tag(rejected_account),
+                        had_preference = request.preferred_account_id.is_some(),
+                        replacement_code = replacement_error.code,
+                        replacement_status = replacement_error.status,
+                        excluded_count,
+                        "[NativeAPI][mapping] quota_reserved_rebuilt=failed"
+                    );
+                    Err(replacement_error)
+                }
             };
         }
         Err(error)
@@ -1008,6 +1048,10 @@ async fn route(
     result
 }
 
+fn routing_log_tag(account: &str) -> String {
+    super::compat_http::cache_digest(["routing-log", account])[..12].to_owned()
+}
+
 /// Exclude only a locally rejected, unsent candidate. Scope and authorization
 /// are re-evaluated by the host for every selection, and each identity is tried
 /// at most once within the same opening deadline.
@@ -1021,7 +1065,19 @@ async fn route_skipping_local_rejections(
     let mut first_local_error: Option<ServiceError> = None;
     loop {
         match route(state, caller, request.clone()).await {
-            Ok(selected) => return Ok(selected),
+            Ok(selected) => {
+                if let Some(first_error) = &first_local_error {
+                    tracing::info!(
+                        target: "codex_api",
+                        reason = first_error.code,
+                        from_account_tag = %routing_log_tag(first_error.local_rejected_account_id.as_deref().unwrap_or_default()),
+                        to_account_tag = %routing_log_tag(&selected.account_id),
+                        excluded_count = request.excluded_account_ids.len(),
+                        "[NativeAPI][mapping] local_rejection_reselect=succeeded"
+                    );
+                }
+                return Ok(selected);
+            }
             Err(error)
                 if allow_reselect
                     && error.upstream_not_sent
@@ -1036,9 +1092,16 @@ async fn route_skipping_local_rejections(
                 if account_id.is_empty() || request.excluded_account_ids.contains(account_id) {
                     return Err(first_local_error.unwrap_or(error));
                 }
-                if error.code == "official_fallback_authorization_changed" {
-                    tracing::debug!(account_id = %account_id, "Reselecting after local authorization rejection");
-                }
+                let excluded_count = request.excluded_account_ids.len() + 1;
+                tracing::info!(
+                    target: "codex_api",
+                    reason = error.code,
+                    status = error.status,
+                    from_account_tag = %routing_log_tag(account_id),
+                    initial_selection,
+                    excluded_count,
+                    "[NativeAPI][mapping] local_rejection_reselect=skipped"
+                );
                 request.excluded_account_ids.push(account_id.clone());
                 if first_local_error.is_none() {
                     first_local_error = Some(error);
@@ -2084,5 +2147,486 @@ mod managed_speed_tests {
         let member = RouteServiceTier::MemberOverride(crate::models::codex::CodexAppSpeed::Standard);
         apply_route_service_tier(&mut external, &managed, Some(&member));
         assert_eq!(external["service_tier"], "default");
+    }
+}
+
+#[cfg(test)]
+mod quota_reserved_logging_tests {
+    use super::*;
+    use crate::modules::codex_native_api::contract::{
+        ExecutionPolicy, Host, RequestReport, WireApi,
+    };
+    use futures_util::future::BoxFuture;
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+    use tracing::instrument::WithSubscriber;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    #[derive(Clone, Default)]
+    struct LogSink(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogSink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn codex_api_info_subscriber() -> (impl tracing::Subscriber + Send + Sync, LogSink) {
+        let sink = LogSink::default();
+        let writer = sink.clone();
+        let fmt_layer = tracing_subscriber::fmt::layer()
+            .without_time()
+            .with_ansi(false)
+            .with_target(true)
+            .with_level(true)
+            .with_writer(move || writer.clone());
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::filter::LevelFilter::INFO)
+            .with(tracing_subscriber::Layer::with_filter(
+                fmt_layer,
+                tracing_subscriber::filter::filter_fn(|meta| meta.target() == "codex_api"),
+            ));
+        (subscriber, sink)
+    }
+
+    fn capture_text(sink: &LogSink) -> String {
+        String::from_utf8(sink.0.lock().unwrap().clone()).unwrap()
+    }
+
+    fn make_route(account: &str, model: String) -> Route {
+        Route {
+            session_affinity: None,
+            continuity_account_id: None,
+            installation_profile: None,
+            official_authorization_revision: None,
+            official_registration_id: None,
+            client_tool_search: None,
+            official_fallback_registration_id: None,
+            official_fallback_authorization_revision: None,
+            authorization_scope_fingerprint: None,
+            official_fallback_failure: None,
+            transport_identity: None,
+            account_id: account.into(),
+            owner_id: format!("owner-{account}"),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model,
+            headers: HeaderMap::new(),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            proxy_url: None,
+            proxy_route: None,
+            chatgpt: true,
+            chatgpt_plan: false,
+            wire_api: WireApi::Responses,
+            compact_endpoint: None,
+            websocket_endpoint: None,
+            default_service_tier: None,
+            permit: None,
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum FirstOutcome {
+        AllowA,
+        QuotaReservedA,
+        AuthChangedA,
+        UnauthorizedA,
+        Upstream500A,
+    }
+
+    #[derive(Clone, Copy)]
+    enum FallbackOutcome {
+        AllowB,
+        NoAvailable,
+        ServiceUnavailable,
+    }
+
+    struct FixtureHost {
+        first: Mutex<FirstOutcome>,
+        fallback: Mutex<FallbackOutcome>,
+        calls: Mutex<Vec<RouteRequest>>,
+    }
+
+    impl Default for FixtureHost {
+        fn default() -> Self {
+            Self {
+                first: Mutex::new(FirstOutcome::AllowA),
+                fallback: Mutex::new(FallbackOutcome::AllowB),
+                calls: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Host for FixtureHost {
+        fn authorize<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Caller, ServiceError>> {
+            Box::pin(async move {
+                Ok(Caller {
+                    id: "secret-caller-id".into(),
+                    label: "fixture".into(),
+                })
+            })
+        }
+
+        fn execution_policy(&self) -> BoxFuture<'_, Result<ExecutionPolicy, ServiceError>> {
+            Box::pin(async {
+                Ok(ExecutionPolicy {
+                    account_switch_rebuild: true,
+                    ..ExecutionPolicy::default()
+                })
+            })
+        }
+
+        fn route<'a>(
+            &'a self,
+            _: &'a Caller,
+            request: RouteRequest,
+        ) -> BoxFuture<'a, Result<Route, ServiceError>> {
+            Box::pin(async move {
+                self.calls.lock().unwrap().push(request.clone());
+                if !request.excluded_account_ids.iter().any(|id| id == "acct-a") {
+                    return match *self.first.lock().unwrap() {
+                        FirstOutcome::AllowA => Ok(make_route("acct-a", request.model)),
+                        FirstOutcome::QuotaReservedA => Err(ServiceError::new(
+                            429,
+                            "quota_reserved",
+                            "secret-token-SHOULD_NOT_LOG",
+                        )
+                        .with_upstream_not_sent(true)
+                        .with_local_rejected_account("acct-a")),
+                        FirstOutcome::AuthChangedA => Err(ServiceError::new(
+                            409,
+                            "official_fallback_authorization_changed",
+                            "secret-auth-SHOULD_NOT_LOG",
+                        )
+                        .with_upstream_not_sent(true)
+                        .with_local_rejected_account("acct-a")),
+                        FirstOutcome::UnauthorizedA => Err(ServiceError::new(
+                            401,
+                            "unauthorized",
+                            "secret-unauth-SHOULD_NOT_LOG",
+                        )
+                        .with_upstream_not_sent(true)
+                        .with_local_rejected_account("acct-a")),
+                        FirstOutcome::Upstream500A => Err(ServiceError::new(
+                            500,
+                            "upstream_error",
+                            "secret-500-SHOULD_NOT_LOG",
+                        )),
+                    };
+                }
+                match *self.fallback.lock().unwrap() {
+                    FallbackOutcome::AllowB => Ok(make_route("acct-b", request.model)),
+                    FallbackOutcome::NoAvailable => Err(ServiceError::new(
+                        503,
+                        "no_available_account",
+                        "secret-none-SHOULD_NOT_LOG",
+                    )),
+                    FallbackOutcome::ServiceUnavailable => Err(ServiceError::new(
+                        503,
+                        "service_unavailable",
+                        "secret-fail-SHOULD_NOT_LOG",
+                    )),
+                }
+            })
+        }
+
+        fn models<'a>(&'a self, _: &'a Caller) -> BoxFuture<'a, Result<Value, ServiceError>> {
+            Box::pin(async { Ok(json!({"data": []})) })
+        }
+
+        fn record(&self, _: RequestReport) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    fn caller() -> Caller {
+        Caller {
+            id: "secret-caller-id".into(),
+            label: "fixture".into(),
+        }
+    }
+
+    fn session_headers(session: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("session_id", session.parse().unwrap());
+        headers.insert("x-codex-thread-id", session.parse().unwrap());
+        headers.insert("authorization", "Bearer secret-api-key-123".parse().unwrap());
+        headers
+    }
+
+    async fn seed_completed_turn(
+        state: &AppState,
+        session: &str,
+        response_id: &str,
+        user_content: Value,
+    ) {
+        let headers = session_headers(session);
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "input": [{"type": "message", "role": "user", "content": user_content}],
+            "stream": false
+        });
+        let first = prepare(state, &caller(), &headers, body, None)
+            .await
+            .unwrap();
+        assert_eq!(first.route.account_id, "acct-a");
+        observe_event(
+            state,
+            &first,
+            &json!({
+                "type": "response.completed",
+                "response": {
+                    "id": response_id,
+                    "status": "completed",
+                    "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok"}]}]
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn quota_reserved_rebuilt_logs_outcomes_without_secrets_and_guards_unsafe_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FixtureHost::default());
+        let (state, _stop) =
+            AppState::test_state(host.clone(), dir.path().join("identity.sqlite")).await;
+
+        // 1. Safe rebuild succeeds on WebSocket and emits structured codex_api INFO log.
+        seed_completed_turn(
+            &state,
+            "secret-session-ok",
+            "resp_ok",
+            json!([{"type": "input_text", "text": "secret-chat-prompt"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::AllowB;
+        let (sub, sink) = codex_api_info_subscriber();
+        let followup = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_ok",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "secret-followup"}]}],
+            "stream": false
+        });
+        let headers = session_headers("secret-session-ok");
+        let switched = prepare_excluding(&state, &caller(), &headers, followup.clone(), None, None, None, false, true)
+            .with_subscriber(sub)
+            .await
+            .unwrap();
+        assert_eq!(switched.route.account_id, "acct-b");
+        assert!(switched.rebuild_applied);
+        let log = capture_text(&sink);
+        for expected in [
+            "codex_api",
+            "[NativeAPI][mapping] quota_reserved_rebuilt=succeeded",
+            "transport=\"websocket\"",
+            "reason=\"quota_reserved\"",
+            &format!("from_account_tag={}", super::routing_log_tag("acct-a")),
+            &format!("to_account_tag={}", super::routing_log_tag("acct-b")),
+            "excluded_count=1",
+        ] {
+            assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+        }
+        for forbidden in [
+            "acct-a", "acct-b", "SHOULD_NOT_LOG",
+            "secret-api-key-123",
+            "secret-session-ok",
+            "secret-chat-prompt",
+            "secret-followup",
+            "secret-caller-id",
+        ] {
+            assert!(!log.contains(forbidden), "leaked `{forbidden}` in log:\n{log}");
+        }
+
+        // 2. Fallback candidate exhausted returns original quota_reserved and logs fallback_original.
+        *host.first.lock().unwrap() = FirstOutcome::AllowA;
+        seed_completed_turn(
+            &state,
+            "secret-session-fallback",
+            "resp_fallback",
+            json!([{"type": "input_text", "text": "hello"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::NoAvailable;
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-fallback");
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_fallback",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "next"}]}],
+            "stream": false
+        });
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, body, None, None, None, false, false)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected original quota_reserved error");
+        };
+        assert_eq!(err.code, "quota_reserved");
+        let log = capture_text(&sink);
+        for expected in [
+            "[NativeAPI][mapping] quota_reserved_rebuilt=fallback_original",
+            "transport=\"http\"",
+            &format!("from_account_tag={}", super::routing_log_tag("acct-a")),
+            "replacement_code=\"no_available_account\"",
+        ] {
+            assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+        }
+        assert!(!log.contains("SHOULD_NOT_LOG"), "leaked error message:\n{log}");
+
+        // 3. Other rebuild error propagates and logs WARN failed without leaking error text.
+        *host.first.lock().unwrap() = FirstOutcome::AllowA;
+        seed_completed_turn(
+            &state,
+            "secret-session-fail",
+            "resp_fail",
+            json!([{"type": "input_text", "text": "hello"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::ServiceUnavailable;
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-fail");
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_fail",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "next"}]}],
+            "stream": false
+        });
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, body, None, None, None, false, false)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected replacement service_unavailable error");
+        };
+        assert_eq!(err.code, "service_unavailable");
+        let log = capture_text(&sink);
+        for expected in [
+            "WARN",
+            "[NativeAPI][mapping] quota_reserved_rebuilt=failed",
+            "replacement_code=\"service_unavailable\"",
+            "replacement_status=503",
+        ] {
+            assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+        }
+        assert!(!log.contains("SHOULD_NOT_LOG"), "leaked error message:\n{log}");
+
+        // 4. Unsafe rebuild (account-bound file_id) must NOT switch accounts or log rebuilt.
+        *host.first.lock().unwrap() = FirstOutcome::AllowA;
+        seed_completed_turn(
+            &state,
+            "secret-session-unsafe",
+            "resp_unsafe",
+            json!([{"type": "input_file", "file_id": "file_private_123"}]),
+        )
+        .await;
+        *host.first.lock().unwrap() = FirstOutcome::QuotaReservedA;
+        *host.fallback.lock().unwrap() = FallbackOutcome::AllowB;
+        let calls_before = host.calls.lock().unwrap().len();
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-unsafe");
+        let body = json!({
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_unsafe",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "next"}]}],
+            "stream": false
+        });
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, body, None, None, None, false, true)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected unsafe rebuild to keep original quota_reserved error");
+        };
+        assert_eq!(err.code, "quota_reserved");
+        assert_eq!(host.calls.lock().unwrap().len(), calls_before + 1);
+        assert!(!capture_text(&sink).contains("quota_reserved_rebuilt="));
+
+        // 5. Non-quota_reserved error on safe history must NOT trigger rebuilt switch.
+        *host.first.lock().unwrap() = FirstOutcome::UnauthorizedA;
+        let calls_before = host.calls.lock().unwrap().len();
+        let (sub, sink) = codex_api_info_subscriber();
+        let headers = session_headers("secret-session-ok");
+        let Err(err) = prepare_excluding(&state, &caller(), &headers, followup, None, None, None, false, true)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected unauthorized error to propagate unchanged");
+        };
+        assert_eq!(err.code, "unauthorized");
+        assert_eq!(host.calls.lock().unwrap().len(), calls_before + 1);
+        assert!(!capture_text(&sink).contains("quota_reserved_rebuilt="));
+    }
+
+    #[tokio::test]
+    async fn route_skipping_local_rejections_logs_skips_and_preserves_other_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FixtureHost::default());
+        let (state, _stop) =
+            AppState::test_state(host.clone(), dir.path().join("identity.sqlite")).await;
+        let make_req = || RouteRequest {
+            model: "gpt-6.3-astra".into(),
+            session_id: Some("secret-session".into()),
+            thread_id: Some("secret-thread".into()),
+            parent_thread_id: None,
+            preferred_account_id: None,
+            soft_preferred_account_id: None,
+            target_account_id: None,
+            force_refresh: false,
+            image_generation_requested: false,
+            image_input: false,
+            excluded_account_ids: vec![],
+            requires_permit: true,
+            auxiliary: Some("responses.websocket".into()),
+            required_capabilities: vec![],
+            capability_fallback_from: None,
+        };
+
+        for (outcome, reason) in [
+            (FirstOutcome::QuotaReservedA, "quota_reserved"),
+            (FirstOutcome::AuthChangedA, "official_fallback_authorization_changed"),
+        ] {
+            *host.first.lock().unwrap() = outcome;
+            *host.fallback.lock().unwrap() = FallbackOutcome::AllowB;
+            let (sub, sink) = codex_api_info_subscriber();
+            let mut req = make_req();
+            let selected = route_skipping_local_rejections(&state, &caller(), &mut req, true, true)
+                .with_subscriber(sub)
+                .await
+                .unwrap();
+            assert_eq!(selected.account_id, "acct-b");
+            let log = capture_text(&sink);
+            for expected in [
+                "codex_api",
+                "[NativeAPI][mapping] local_rejection_reselect=skipped",
+                "[NativeAPI][mapping] local_rejection_reselect=succeeded",
+                &format!("reason=\"{reason}\""),
+                &format!("from_account_tag={}", super::routing_log_tag("acct-a")),
+                &format!("to_account_tag={}", super::routing_log_tag("acct-b")),
+            ] {
+                assert!(log.contains(expected), "missing `{expected}` in log:\n{log}");
+            }
+            for forbidden in ["acct-a", "acct-b", "SHOULD_NOT_LOG", "secret-session", "secret-thread", "secret-caller-id"] {
+                assert!(!log.contains(forbidden), "leaked `{forbidden}` in log:\n{log}");
+            }
+        }
+
+        // Non-local failure returns unchanged with no reselect log.
+        *host.first.lock().unwrap() = FirstOutcome::Upstream500A;
+        let (sub, sink) = codex_api_info_subscriber();
+        let mut req = make_req();
+        let Err(err) = route_skipping_local_rejections(&state, &caller(), &mut req, true, true)
+            .with_subscriber(sub)
+            .await
+        else {
+            panic!("expected upstream_error unchanged");
+        };
+        assert_eq!(err.code, "upstream_error");
+        assert!(capture_text(&sink).is_empty());
     }
 }

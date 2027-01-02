@@ -14,6 +14,7 @@ export type UpdateRuntimeInfo = {
   updater_target?: string | null;
   macos_translocated?: boolean;
   windows_portable?: boolean;
+  windows_update_path_safe?: boolean;
 };
 
 export type LinuxUpdateProgressPhase =

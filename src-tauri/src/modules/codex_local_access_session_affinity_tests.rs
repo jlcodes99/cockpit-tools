@@ -917,3 +917,172 @@ async fn auto_continuations_preserve_turn_counter_for_cold_sessions() {
         Some(("c".into(), 3))
     );
 }
+
+#[tokio::test]
+async fn cold_session_balance_websocket_spreads_cross_model_equal_ranks() {
+    let (_root, host, mut base) = equal_plus_pool(
+        &[("a", 99, 100), ("b", 99, 100), ("lower", 80, 80)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    base.auxiliary = Some("responses.websocket".into());
+
+    let mut main_req = base.clone();
+    main_req.model = "gpt-6.3-astra".into();
+    main_req.session_id = Some("main-sess".into());
+    main_req.thread_id = Some("main-thread".into());
+    let main_route = native_contract::Host::route(&host, &caller(), main_req)
+        .await
+        .unwrap();
+    assert_eq!(main_route.account_id, "a");
+    drop(main_route);
+    assert_eq!(host.bindings.lock().await.live_sessions["a"], 1);
+
+    let mut worker_req = base.clone();
+    worker_req.model = "gpt-6.2-sol".into();
+    worker_req.session_id = Some("worker-sess".into());
+    worker_req.thread_id = Some("worker-thread".into());
+    let worker_route = native_contract::Host::route(&host, &caller(), worker_req)
+        .await
+        .unwrap();
+    assert_eq!(worker_route.account_id, "b");
+    drop(worker_route);
+    assert_eq!(host.bindings.lock().await.live_sessions["b"], 1);
+
+    // Extra live session on a (a=2, b=1); with parent_thread_id set, cold_load
+    // is disabled even across models where parent_key misses, so cursor order wins (a).
+    let extra = native_soft_binding_key(&caller().id, "gpt-6.3-astra", "extra-sess");
+    host.bindings.lock().await.publish(
+        &host,
+        vec![extra],
+        "a",
+        CodexAffinitySource::Assigned,
+        now_ms(),
+    );
+    let mut child_req = base;
+    child_req.model = "gpt-6.2-sol".into();
+    child_req.session_id = Some("child-sess".into());
+    child_req.thread_id = Some("child-thread".into());
+    child_req.parent_thread_id = Some("main-thread".into());
+    let child_route = native_contract::Host::route(&host, &caller(), child_req)
+        .await
+        .unwrap();
+    assert_eq!(child_route.account_id, "a");
+}
+
+#[tokio::test]
+async fn cold_session_balance_websocket_one_percent_gap_does_not_spread_unless_busy() {
+    let (_root, host, mut base) = equal_plus_pool(
+        &[("a", 99, 100), ("b", 98, 100)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    base.auxiliary = Some("responses.websocket".into());
+
+    let mut main_req = base.clone();
+    main_req.model = "gpt-6.3-astra".into();
+    main_req.session_id = Some("main-sess".into());
+    main_req.thread_id = Some("main-thread".into());
+    let main_route = native_contract::Host::route(&host, &caller(), main_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(main_route.account_id, "a");
+    // Permit released: a has 1 live session, 0 in-flight requests.
+    drop(main_route);
+    assert_eq!(host.bindings.lock().await.live_sessions["a"], 1);
+
+    let mut worker_req = base.clone();
+    worker_req.model = "gpt-6.2-sol".into();
+    worker_req.session_id = Some("worker-sess".into());
+    worker_req.thread_id = Some("worker-thread".into());
+    let worker_idle = native_contract::Host::route(&host, &caller(), worker_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(worker_idle.account_id, "a");
+    drop(worker_idle);
+
+    // Hold a's permit (concurrency=1): a cold worker spills over to b purely via semaphore.
+    let main_busy = native_contract::Host::route(&host, &caller(), main_req)
+        .await
+        .unwrap();
+    assert_eq!(main_busy.account_id, "a");
+    let mut worker_busy_req = base.clone();
+    worker_busy_req.model = "gpt-6.2-sol".into();
+    worker_busy_req.session_id = Some("worker-busy-sess".into());
+    worker_busy_req.thread_id = Some("worker-busy-thread".into());
+    let worker_busy = native_contract::Host::route(&host, &caller(), worker_busy_req)
+        .await
+        .unwrap();
+    assert_eq!(worker_busy.account_id, "b");
+
+    // Both permits held with wait_ms=0: third cold request gets 429 account_busy.
+    let mut third_req = base;
+    third_req.model = "gpt-6.2-sol".into();
+    third_req.session_id = Some("third-sess".into());
+    third_req.thread_id = Some("third-thread".into());
+    let Err(err) = native_contract::Host::route(&host, &caller(), third_req).await else {
+        panic!("expected 429 account_busy when both permits are held");
+    };
+    assert_eq!(err.status, 429);
+    assert_eq!(err.code, "account_busy");
+    drop((main_busy, worker_busy));
+}
+
+#[tokio::test]
+async fn cold_session_balance_keeps_non_websocket_auxiliary_excluded() {
+    for operation in ["search", "realtime", "audio.transcriptions"] {
+        let (_root, host, mut request) = equal_plus_pool(
+            &[("a", 99, 100), ("b", 99, 100)],
+            CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+            1,
+        );
+        let active = native_soft_binding_key(&caller().id, &request.model, "active");
+        host.bindings.lock().await.publish(
+            &host,
+            vec![active],
+            "a",
+            CodexAffinitySource::Assigned,
+            now_ms(),
+        );
+        request.session_id = Some(format!("aux-{operation}"));
+        request.thread_id = Some(format!("aux-{operation}-thread"));
+        request.auxiliary = Some(operation.into());
+        let selected = native_contract::Host::route(&host, &caller(), request)
+            .await
+            .unwrap();
+        assert_eq!(selected.account_id, "a", "auxiliary={operation} must stay excluded");
+    }
+}
+
+#[tokio::test]
+async fn cold_session_balance_websocket_uncommitted_cross_model_cold_starts_collide_without_cap() {
+    let (_root, host, mut base) = equal_plus_pool(
+        &[("a", 99, 100), ("b", 99, 100)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        2,
+    );
+    base.auxiliary = Some("responses.websocket".into());
+
+    let mut main_req = base.clone();
+    main_req.model = "gpt-6.3-astra".into();
+    main_req.session_id = Some("race-main".into());
+    main_req.thread_id = Some("race-main-thread".into());
+    let (main_route, main_commit) = native_select_candidate(&host, &caller(), main_req, false)
+        .await
+        .unwrap();
+
+    // Before main_commit runs, live_sessions is still empty and cross-model
+    // cursors are independent, so both cold starts pick account a.
+    let mut worker_req = base;
+    worker_req.model = "gpt-6.2-sol".into();
+    worker_req.session_id = Some("race-worker".into());
+    worker_req.thread_id = Some("race-worker-thread".into());
+    let (worker_route, worker_commit) = native_select_candidate(&host, &caller(), worker_req, false)
+        .await
+        .unwrap();
+
+    assert_eq!(main_route.account_id, "a");
+    assert_eq!(worker_route.account_id, "a");
+    let _ = main_commit.await;
+    let _ = worker_commit.await;
+}

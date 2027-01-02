@@ -49,10 +49,12 @@ function quotaPanel(fetch: (...args: string[]) => Promise<unknown>) {
       clearTimeout: () => { tick = undefined; },
     },
   });
+  const seen: Array<[string, unknown]> = [];
+  const onQuota = (key: string, quota: unknown) => seen.push([key, quota]);
   const select = (accountId: string) => h.render(() => h.exports.ProbeFreeQuota({
-    platform: 'workbuddy', accountId, model: 'test',
+    platform: 'workbuddy', accountId, model: 'test', onQuota,
   }));
-  return { ...h, select, now, advance(ms: number) { now += ms; tick?.(); } };
+  return { ...h, select, seen, now, advance(ms: number) { now += ms; tick?.(); } };
 }
 
 test('a late model quota result cannot overwrite a different selection, expired percentages disappear', async () => {
@@ -68,6 +70,7 @@ test('a late model quota result cannot overwrite a different selection, expired 
   first.resolve({ remainPercent: 0, resetAt: null });
   await settlePromises();
   assert.match(values(), /freeQuotaRemain 12.5/);
+  assert.deepEqual(h.seen, [['b\u0000test', { remainPercent: 12.5, resetAt: h.now + 65 * 60_000 }]]);
   h.advance(65 * 60_000);
   assert.equal(h.flush(), null);
   h.unmount();
@@ -87,6 +90,7 @@ test('quota fetch failure has an in-panel retry and zero is distinct from missin
   h.flush();
   await settlePromises();
   assert.match(h.flush().props.children.props.children[0], /freeQuotaExhausted/);
+  assert.deepEqual(h.seen, [['a\u0000test', null], ['a\u0000test', { remainPercent: 0, resetAt: null }]]);
   h.select('b');
   await settlePromises();
   assert.equal(h.flush(), null);

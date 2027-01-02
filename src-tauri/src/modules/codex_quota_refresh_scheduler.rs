@@ -133,6 +133,7 @@ pub(crate) async fn refresh_account_with_priority(
         Box::pin(crate::modules::codex_quota::refresh_account_quota_unqueued(
             &account_id,
             runtime_snapshot.as_deref(),
+            priority,
         ))
         .await
     })

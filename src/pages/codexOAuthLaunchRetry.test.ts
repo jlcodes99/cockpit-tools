@@ -40,7 +40,7 @@ const progress = handlers('../components/CodexInstanceLaunchProgressModal.tsx', 
 ]);
 const switchOnly = handlers('../components/CodexSwitchProgressModal.tsx', ['handleReauthorize', 'retrySwitch']);
 const base = handlers('./useCodexAccountsBaseController.tsx', ['openFromRequest', 'openCodexAddModal']);
-const oauth = handlers('./useCodexAccountsOAuthController.ts', ['completeOauthSuccess', 'prepareOauthUrl']);
+const oauth = handlers('./useCodexAccountsOAuthController.ts', ['completeOauthSuccess', 'prepareOauthUrl', 'resolveCompletedOauthAccount', 'cancelOauthSession']);
 const manager = handlers('../components/InstancesManager.tsx', ['handleTransferredLaunch']);
 const instancesPage = handlers('./CodexInstancesPage.tsx', ['handleInstanceStarted']);
 
@@ -53,6 +53,7 @@ test('an unresolved browser capability cannot start a direct Codex reauthorizati
     oauthActiveRef: { current: false }, oauthProxyChanging: { current: false },
     oauthStartTask: { current: null as Promise<void> | null }, oauthCancelLoginId: { current: null },
     oauthLoginIdRef: { current: null }, oauthAttemptSeqRef: { current: 0 },
+    oauthAttemptTargetRef: { current: '' },
     oauthProxyEnabled: false, oauthProxyInput: '', oauthProxyUsesAccountExit: false,
     oauthStartProxyArgs, oauthProxyUseAfterStart,
     setOauthPrepareError: noop, setOauthPortInUse: noop, setOauthTimeoutInfo: noop,
@@ -73,6 +74,63 @@ test('an unresolved browser capability cannot start a direct Codex reauthorizati
   oauth('prepareOauthUrl', ctx)();
   await ctx.oauthStartTask.current;
   assert.deepEqual(starts, [[undefined, 'account']]);
+});
+
+test('failed cancellation keeps the previous login visible to retry without cancelling a newer login', async () => {
+  const attempt = deferred<void>();
+  const calls: string[] = [];
+  let visibleError: string | null = null;
+  const ctx = {
+    oauthCancelTask: { current: null }, oauthCancelLoginId: { current: null },
+    oauthLoginIdRef: { current: 'next' }, oauthCompletedAccountRef: { current: null },
+    setOauthCancelError: (message: string | null) => { visibleError = message; },
+    setOauthSessionRevision: () => {},
+    codexService: { cancelCodexOAuthLogin: async (loginId: string) => {
+      calls.push(loginId);
+      if (calls.length === 1) await attempt.promise;
+    } },
+  };
+  const cancel = oauth('cancelOauthSession', ctx);
+  const pending = cancel('previous', 'tab_changed');
+  assert.equal(cancel('previous', 'modal_closed'), pending);
+  attempt.reject(new Error('cancel failed'));
+  await assert.rejects(pending, /cancel failed/);
+  await settlePromises();
+  assert.equal(ctx.oauthCancelLoginId.current, 'previous');
+  assert.equal(visibleError, 'Error: cancel failed');
+  await cancel('previous', 'proxy_changed');
+  assert.equal(ctx.oauthCancelLoginId.current, null);
+  assert.equal(visibleError, null);
+  assert.equal(ctx.oauthLoginIdRef.current, 'next');
+  assert.deepEqual(calls, ['previous', 'previous']);
+});
+
+test('a callback cannot complete an earlier login for a newly selected reauthorization target', async () => {
+  const exchange = deferred<{ id: string }>();
+  const exchanges: unknown[][] = [];
+  const ctx = {
+    oauthAttemptTargetRef: { current: 'original-account' },
+    currentReauthTargetRef: { current: 'replacement-account' },
+    oauthCompletedAccountRef: { current: null },
+    oauthLoginIdRef: { current: 'original-login' },
+    showAddModalRef: { current: true },
+    addTabRef: { current: 'oauth' },
+    codexService: { completeCodexOAuthLogin: (...args: unknown[]) => {
+      exchanges.push(args);
+      return exchange.promise;
+    } },
+  };
+  const complete = oauth('resolveCompletedOauthAccount', ctx);
+  assert.equal(await complete('original-login'), null);
+  assert.deepEqual(exchanges, []);
+
+  ctx.currentReauthTargetRef.current = 'original-account';
+  const completion = complete('original-login');
+  assert.deepEqual(exchanges, [['original-login', 'original-account']]);
+  ctx.currentReauthTargetRef.current = 'replacement-account';
+  exchange.resolve({ id: 'original-account' });
+  assert.equal(await completion, null);
+  assert.equal(ctx.oauthCompletedAccountRef.current, null);
 });
 
 async function retry(t: TestContext, state: object, onlySwitch = false, launchResult?: string | { launchMode: 'cli' }) {
@@ -113,6 +171,9 @@ async function retry(t: TestContext, state: object, onlySwitch = false, launchRe
   assert.equal(detail?.targetAccountId, account.id);
   const context: Record<string, any> = {
     guideAdded, guideUsed,
+    EMPTY_CODEX_ACCOUNT_NOTE_FORM: {},
+    setPendingOAuthEmailInput: (value: string) => { context.emailDraft = value; },
+    setPendingOAuthNoteForm: (value: unknown) => { context.noteDraft = value; },
     window, CustomEvent, Error, isCodexLaunchUnconfirmed, shouldDispatchSwitchedCli,
     codexAccountsRef: { current: [account] }, explicitApiServiceChoiceRef: {},
     oauthAttemptSeqRef: { current: 1 }, addStatusRef: { current: 'idle' },
@@ -130,7 +191,11 @@ async function retry(t: TestContext, state: object, onlySwitch = false, launchRe
         events.push(['terminal', id, options]);
       },
     },
-    setReauthTargetAccount: (target: typeof account) => { context.reauthTargetAccountId = target.id; },
+    currentReauthTargetRef: { current: '' },
+    setReauthTargetAccount: (target: typeof account) => {
+      context.reauthTargetAccountId = target.id;
+      context.currentReauthTargetRef.current = target.id;
+    },
     emitAccountsChanged: () => notification.promise, t: (key: string) => key,
     setAddStatus: (value: string) => { context.status = context.addStatusRef.current = value; },
     setShowAddModal: (show: boolean) => { events.push(['show', show]); },
@@ -150,6 +215,8 @@ async function retry(t: TestContext, state: object, onlySwitch = false, launchRe
   ]) context['set' + name] = noop;
   context.openCodexAddModal = base('openCodexAddModal', context);
   await base('openFromRequest', context)(detail);
+  assert.equal(context.emailDraft, '');
+  assert.equal(context.noteDraft, context.EMPTY_CODEX_ACCOUNT_NOTE_FORM);
   const pending = oauth('completeOauthSuccess', context)(account);
   await settlePromises();
   return {

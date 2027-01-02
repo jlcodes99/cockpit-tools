@@ -140,6 +140,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
   const oauthProxyChangeSequence = useRef(0);
   const oauthProxyChanging = useRef(false);
   const oauthStartTask = useRef<Promise<void> | null>(null);
+  const [oauthCancelError, setOauthCancelError] = useState<string | null>(null);
   const oauthCancelTask = useRef<Promise<void> | null>(null);
   const oauthCancelLoginId = useRef<string | null>(null);
   /** 重新授权默认沿用账号生效出口：留空输入框时由后端解析地址。 */
@@ -318,6 +319,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     const oauthCompletingRef = useRef(false);
     const oauthEventSeqRef = useRef(0);
     const oauthAttemptSeqRef = useRef(0);
+    const oauthAttemptTargetRef = useRef(reauthTargetAccountId);
+    const currentReauthTargetRef = useRef(reauthTargetAccountId);
+    currentReauthTargetRef.current = reauthTargetAccountId;
     const inlineRenameDiscardRef = useRef(false);
     // A relay key or manual input stays authoritative across provider reloads.
     const [manualApiKey, setManualApiKey] = useState(false);
@@ -1104,24 +1108,28 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     );
   
     const resolveCompletedOauthAccount = useCallback(async (loginId: string) => {
+      const targetAccountId = oauthAttemptTargetRef.current;
+      if (targetAccountId !== currentReauthTargetRef.current) return null;
       const completed = oauthCompletedAccountRef.current;
       if (completed?.loginId === loginId) return completed.account;
       const account = await codexService.completeCodexOAuthLogin(
         loginId,
-        reauthTargetAccountId || null,
+        targetAccountId || null,
       );
-      if (oauthLoginIdRef.current !== loginId || !showAddModalRef.current || addTabRef.current !== "oauth") {
+      if (oauthLoginIdRef.current !== loginId || targetAccountId !== currentReauthTargetRef.current
+        || !showAddModalRef.current || addTabRef.current !== "oauth") {
         return null;
       }
       oauthCompletedAccountRef.current = { loginId, account };
       return account;
-    }, [reauthTargetAccountId]);
+    }, []);
 
     const completeOauthSuccess = useCallback(
       async (account?: CodexAccount | null) => {
         if (!account) return;
         const loginId = oauthLoginIdRef.current;
         const isCurrentSession = () => oauthLoginIdRef.current === loginId
+          && currentReauthTargetRef.current === reauthTargetAccountId
           && showAddModalRef.current && addTabRef.current === "oauth";
         if (!isCurrentSession()) return;
         if (account) {
@@ -1415,6 +1423,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
           if (
             !showAddModalRef.current ||
             addTabRef.current !== "oauth" ||
+            oauthAttemptTargetRef.current !== currentReauthTargetRef.current ||
             addStatusRef.current === "loading" ||
             oauthCompletingRef.current
           )
@@ -1430,9 +1439,12 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             const account = await resolveCompletedOauthAccount(loginId);
             await completeOauthSuccess(account);
           } catch (e) {
-            completeOauthError(e, true);
+            if (oauthLoginIdRef.current === loginId
+              && oauthAttemptTargetRef.current === currentReauthTargetRef.current) {
+              completeOauthError(e, true);
+            }
           } finally {
-            oauthCompletingRef.current = false;
+            if (oauthLoginIdRef.current === loginId) oauthCompletingRef.current = false;
           }
         },
       ).then((fn) => {
@@ -1511,13 +1523,17 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         return oauthCancelTask.current;
       }
       oauthCancelLoginId.current = loginId;
+      setOauthCancelError(null);
       const task = codexService.cancelCodexOAuthLogin(loginId, source).then(() => {
         if (oauthCancelLoginId.current === loginId) oauthCancelLoginId.current = null;
         if (oauthLoginIdRef.current === loginId) oauthLoginIdRef.current = null;
         if (oauthCompletedAccountRef.current?.loginId === loginId) oauthCompletedAccountRef.current = null;
       });
       oauthCancelTask.current = task;
-      void task.then(() => {}, () => {}).finally(() => {
+      void task.catch((error) => {
+        // The dialog may have closed before the old session finished cancelling.
+        if (oauthCancelLoginId.current === loginId) setOauthCancelError(String(error));
+      }).finally(() => {
         if (oauthCancelTask.current === task) oauthCancelTask.current = null;
         setOauthSessionRevision((value) => value + 1);
       });
@@ -1623,6 +1639,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       if (reauthTargetAccountId && oauthProxySupported === null) return;
       if (oauthActiveRef.current || oauthProxyChanging.current || oauthStartTask.current || oauthCancelLoginId.current) return;
       const attemptSeq = ++oauthAttemptSeqRef.current;
+      oauthAttemptTargetRef.current = reauthTargetAccountId;
       oauthActiveRef.current = true;
       setOauthPrepareError(null);
       setOauthPortInUse(null);
@@ -1706,7 +1723,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     ]);
   
     useEffect(() => {
-      if (!reauthProxyDefault) return;
+      if (!reauthProxyDefault || oauthAttemptTargetRef.current !== reauthTargetAccountId) return;
       if (oauthProxyDefaultAccountId === reauthTargetAccountId) return;
       // 已经发起过授权（例如账号列表晚到）时保持当前会话，不让界面显示并未生效的出口。
       if (oauthActiveRef.current) return;
@@ -1722,12 +1739,14 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       reauthProxyDefault,
       reauthTargetAccountId,
       oauthProxyDefaultAccountId,
+      oauthSessionRevision,
     ]);
 
     useEffect(() => {
       if (
         !showAddModal ||
         addTab !== "oauth" ||
+        oauthAttemptTargetRef.current !== reauthTargetAccountId ||
         // Success clears the authorization URL before the dialog closes.
         // Do not start another login during that delay.
         addStatus === "success" ||
@@ -1767,7 +1786,15 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     ]);
   
     useEffect(() => {
-      if (showAddModal && addTab === "oauth") return;
+      const oauthTabOpen = showAddModal && addTab === "oauth";
+      // A new account can request this same tab while the previous browser
+      // login is in the background. Cancel the previous target before starting another.
+      if (oauthTabOpen && (oauthAttemptTargetRef.current === reauthTargetAccountId || addStatus === "success")) return;
+      if (oauthAttemptTargetRef.current !== reauthTargetAccountId) {
+        // Reset the previous route before the new target can resolve its own default.
+        oauthAttemptTargetRef.current = reauthTargetAccountId;
+        setOauthSessionRevision((value) => value + 1);
+      }
       // Invalidate pending proxy edits even if the dialog is reopened before
       // their cancellation IPC completes.
       oauthProxyChangeSequence.current += 1;
@@ -1805,6 +1832,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       oauthCompletingRef.current = false;
       oauthLoginIdRef.current = null;
       oauthCompletedAccountRef.current = null;
+      if (oauthTabOpen) {
+        setAddStatus("idle");
+        setAddMessage("");
+      }
       setOauthUrl("");
       setOauthUrlCopied(false);
       setOauthTimeoutInfo(null);
@@ -1829,6 +1860,10 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     }, [
       showAddModal,
       addTab,
+      addStatus,
+      reauthTargetAccountId,
+      setAddStatus,
+      setAddMessage,
       oauthUrl,
       oauthTimeoutInfo,
       oauthCallbackInput,
@@ -1871,10 +1906,12 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
         await navigator.clipboard.writeText(oauthUrl);
         setOauthUrlCopied(true);
         setTimeout(() => setOauthUrlCopied(false), 1200);
+        return true;
       } catch {
         setOauthUrlCopied(false);
         setAddStatus("error");
         setAddMessage(t("common.shared.export.copyFailed"));
+        return false;
       }
     };
   
@@ -1943,13 +1980,13 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     const handleOpenOauthUrl = async () => {
       if (!oauthUrl) return;
       if (oauthProxyEnabled) {
-        await handleOpenOauthIncognitoWindow();
-        return;
+        return handleOpenOauthIncognitoWindow();
       }
       try {
         await openUrl(oauthUrl);
+        return true;
       } catch {
-        await handleCopyOauthUrl();
+        return handleCopyOauthUrl();
       }
     };
   
@@ -1962,15 +1999,18 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       try {
         if (browserId) {
           await codexService.openCodexOAuthBrowser(loginId, browserId);
-        } else if (oauthUrl) {
+        } else {
+          if (!oauthUrl) return false;
           await openAuthorizationLink(null, oauthUrl);
         }
+        return true;
       } catch (error) {
         if (oauthLoginIdRef.current !== loginId) return;
         const key = String(error).replace(/^Error:\s*/, '') === "CODEX_PRIVATE_BROWSER_SESSION_INVALID"
           ? "codex.oauth.browserMode.sessionInvalid"
           : browserErrorKey(error);
         setOauthSelectedError(t(key));
+        return false;
       } finally {
         if (openingBrowserLogin.current === loginId) {
           openingBrowserLogin.current = null;
@@ -1999,6 +2039,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       setAddMessage("");
       try {
         await codexService.openCodexOAuthIncognitoWindow(oauthUrl);
+        return true;
       } catch (error) {
         setAddStatus("error");
         setAddMessage(
@@ -2006,6 +2047,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
             ": " +
             describeOauthProxyError(error),
         );
+        return false;
       }
     };
 
@@ -2043,6 +2085,7 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
       ) return;
 
       const attempt = ++oauthAttemptSeqRef.current;
+      oauthAttemptTargetRef.current = reauthTargetAccountId;
       const isCurrent = () => attempt === oauthAttemptSeqRef.current
         && showAddModalRef.current && addTabRef.current === "oauth";
       const pendingStart = oauthStartTask.current;
@@ -2284,7 +2327,9 @@ export function useCodexAccountsOAuthController(context: Pick<ReturnType<typeof 
     oauthProxyUsesAccountExit,
     oauthProxyExitLabel,
     oauthPortInUse,
-    oauthPrepareError,
+    oauthCancelFailed: oauthCancelError !== null,
+    oauthPrepareError: oauthPrepareError ?? (oauthCancelError !== null
+      ? t("codex.oauthProxy.cancelFailed", { error: oauthCancelError }) : null),
     oauthTimeoutInfo,
     oauthUrl,
     oauthUrlCopied,

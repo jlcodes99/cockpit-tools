@@ -2182,13 +2182,10 @@ async fn switch_codex_account_internal(
     logger::log_info(&format!(
         "已同步更新 Codex 默认实例绑定账号: {}", default_bind_account_id
     ));
-    let project_state_deferred = !launch_after_switch && desktop
-        && crate::commands::codex_instance::profile_switch::prepare_desktop_state_after_switch(
-            crate::commands::codex_instance::DEFAULT_INSTANCE_ID.to_string(),
-            codex_home,
-            previous_provider,
-        )
-        .await;
+    let project_state_deferred = crate::commands::codex_instance::profile_switch::prepare_project_state_after_switch(
+        crate::commands::codex_instance::DEFAULT_INSTANCE_ID.to_string(),
+        codex_home, previous_provider, desktop, launch_after_switch,
+    ).await;
     if is_reauth_handoff {
         let quota_account_id = account.id.clone();
         tokio::spawn(async move {
@@ -2309,6 +2306,7 @@ async fn switch_codex_account_internal(
                 Some(&default_bind_account_id),
                 Some(crate::commands::codex_instance::PreparedDesktopSwitch {
                     selection: selected_desktop_thread,
+                    project_state_prepared: desktop && !project_state_deferred,
                     country_check,
                 }),
             )
