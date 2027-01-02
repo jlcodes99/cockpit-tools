@@ -605,13 +605,16 @@ pub fn run() {
             // 初始化 Updater 插件
             #[cfg(desktop)]
             {
-                app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                // Windows registers the updater from the background runtime probe.
+                // MSI uninstall-key enumeration must not delay the first window.
+                #[cfg(not(target_os = "windows"))]
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
                 app.handle().plugin(tauri_plugin_autostart::init(
                     tauri_plugin_autostart::MacosLauncher::LaunchAgent,
                     None::<Vec<&'static str>>,
                 ))?;
+                #[cfg(not(target_os = "windows"))]
                 info!("[Updater] Tauri Updater + Process 插件已初始化");
             }
 

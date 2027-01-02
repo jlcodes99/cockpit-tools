@@ -190,6 +190,9 @@ struct CodexManagedAuthProjection {
     credential_email: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     credential_token_generation: Option<u64>,
+    // Runtime owner, including API keys that borrow another account's OAuth credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owns_model_catalog: Option<bool>,
     written_at: i64,
 }
 
@@ -1422,7 +1425,7 @@ fn write_deepseek_official_model_catalog_file(
         )),
     )?;
     let catalog_path = deepseek_official_model_catalog_path(base_dir);
-    let content = decorate_managed_model_catalog_for_profile(base_dir, &content)?;
+    let content = crate::modules::codex_model_catalog_capabilities::decorate(&content)?;
     if let Some(parent) = catalog_path.parent() {
         fs::create_dir_all(parent).map_err(|e| {
             format!(
@@ -2137,7 +2140,7 @@ fn sync_deepseek_gateway_catalog_to_dir(
         )),
     )?;
     let catalog_path = deepseek_official_model_catalog_path(base_dir);
-    let content = decorate_managed_model_catalog_for_profile(base_dir, &content)?;
+    let content = crate::modules::codex_model_catalog_capabilities::decorate(&content)?;
     if let Some(parent) = catalog_path.parent() {
         fs::create_dir_all(parent).map_err(|e| {
             format!(

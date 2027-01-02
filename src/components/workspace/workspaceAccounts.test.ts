@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadHookModule } from '../../../tests/helpers/reactHookHarness';
+import { loadHookModule, settlePromises } from '../../../tests/helpers/reactHookHarness';
+import { mergeIdLists } from '../../utils/userMemory';
 import type { PlatformId } from '../../types/platform';
 import type { WorkspaceSearchRequest, WorkspaceSelection } from './WorkspaceProvider';
 import { accountRows, type WorkspaceAccount } from './workspaceAccountModel';
@@ -27,7 +28,10 @@ function elements(tree: any): any[] {
   return [tree, ...elements(tree.props.children)];
 }
 
-function workbench(previous: WorkspaceSelection | null = null, initialPrivate = false) {
+function workbench(previous: WorkspaceSelection | null = null, initialPrivate = false,
+  memory = { sort: 'default', order: [] as string[], fail: false },
+  hydrate: () => Promise<void> = async () => {}, scope: 'local' | 'remote' = 'local') {
+  const listeners = new Set<() => void>();
   const selection = { current: previous };
   let searchRequest: WorkspaceSearchRequest | null = null;
   let privacy = initialPrivate;
@@ -39,6 +43,22 @@ function workbench(previous: WorkspaceSelection | null = null, initialPrivate = 
   const visits: string[] = [];
   const noop = () => {};
   const hook = loadHookModule(new URL('./WorkspaceAccounts.tsx', import.meta.url), {
+    '../../hooks/useDurableUiSetting': { useDurableUiSetting: () => memory.sort },
+    '../../utils/userMemory': {
+      USER_MEMORY_LISTS: { workspaceCustomSort: 'order' }, mergeIdLists,
+      hydrateUserMemory: hydrate,
+      readUserMemoryList: () => memory.order.slice(),
+      subscribeUserMemory: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      async restoreUserMemoryList(id: string, next: string[]) {
+        assert.equal(id, 'order');
+        if (memory.fail) throw new Error('offline');
+        memory.order = [...next];
+        listeners.forEach(listener => listener());
+      },
+    },
     '../../hooks/useStaticCountdownNow': { useStaticCountdownNow: () => 1234 },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '../PaginationControls': { PaginationControls: 'pagination' },
@@ -61,7 +81,7 @@ function workbench(previous: WorkspaceSelection | null = null, initialPrivate = 
       }),
     },
     './WorkspaceProvider': {
-      useWorkspace: () => ({ selection, visit: (id: string) => visits.push(id), searchRequest, requestSearch: (next: null) => { searchRequest = next; } }),
+      useWorkspace: () => ({ selection, scope, save: (_key: string, value: string) => { memory.sort = value; }, visit: (id: string) => visits.push(id), searchRequest, requestSearch: (next: null) => { searchRequest = next; } }),
     },
   });
   hook.render(() => hook.exports.WorkspaceAccounts({
@@ -72,7 +92,7 @@ function workbench(previous: WorkspaceSelection | null = null, initialPrivate = 
   const byType = (name: string) => nodes().find(node => node.type === name || node.type.name === name)?.props;
   const byClass = (name: string) => nodes().filter(node => node.props.className?.split(' ').includes(name)).map(node => node.props);
   return {
-    selection, opened, visits, byClass, byType, unmount: hook.unmount,
+    selection, opened, visits, byClass, byType, page: () => page, unmount: hook.unmount,
     data: (next: WorkspaceAccount[], loading: PlatformId[] = [], failed: PlatformId[] = []) => {
       accounts = next; pending = loading; unavailable = failed; hook.flush();
     },
@@ -288,4 +308,67 @@ test('comparison header displays the linked source platform icon and label when 
       .props.children[0].props.platform.id
   );
   assert.deepEqual(iconPlatforms, ['codex', 'antigravity']);
+});
+
+test('custom library order persists across pages and skips hidden or unloaded accounts', async t => {
+  const memory = { sort: 'default', order: ['codex:same', 'kiro:offline', 'claude_manager:same', 'codex:page-2'], fail: false };
+  const view = workbench(null, false, memory);
+  t.after(view.unmount);
+  view.byClass('workspace-library-sort')[0].onChange('custom');
+  assert.equal(view.byClass('workspace-move-up')[0].disabled, true);
+  view.byClass('workspace-move-down')[1].onClick();
+  await settlePromises();
+  assert.equal(view.page(), 2);
+  assert.equal(view.byClass('workspace-move-down')[0].disabled, true);
+  assert.deepEqual(memory.order, ['codex:same', 'kiro:offline', 'codex:page-2', 'claude_manager:same']);
+
+  view.byType('find').onChange('codex');
+  view.byClass('workspace-move-down')[0].onClick();
+  await settlePromises();
+  assert.deepEqual(memory.order, ['codex:page-2', 'kiro:offline', 'codex:same', 'claude_manager:same']);
+  const resumed = workbench(null, false, memory);
+  t.after(resumed.unmount);
+  assert.equal(resumed.byClass('workspace-library-sort')[0].value, 'custom');
+  assert.equal(resumed.byClass('workspace-move-down').length, 0);
+  resumed.byClass('workspace-row-btn')[0].onClick();
+  assert.equal(resumed.byType('WorkspaceDetail').account, entries[2]);
+});
+
+test('a failed manual move leaves the saved library order intact and can be retried', async t => {
+  const memory = { sort: 'default', order: [] as string[], fail: true };
+  const view = workbench(null, false, memory);
+  t.after(view.unmount);
+  view.byClass('workspace-library-sort')[0].onChange('custom');
+  view.byClass('workspace-move-down')[0].onClick();
+  await settlePromises();
+  assert.equal(view.byType('p').children, 'workspaceUi.saveFailed');
+  assert.deepEqual(memory.order, []);
+  memory.fail = false;
+  view.byClass('workspace-move-down')[0].onClick();
+  await settlePromises();
+  assert.equal(view.byType('p'), undefined);
+  assert.deepEqual(memory.order, ['claude_manager:same', 'codex:same', 'codex:page-2']);
+});
+
+test('first move preserves order loaded from disk after the click', async t => {
+  const memory = { sort: 'default', order: [] as string[], fail: false };
+  const view = workbench(null, false, memory, async () => {
+    memory.order = ['codex:same', 'kiro:offline', 'codex:page-2', 'claude_manager:same'];
+  });
+  t.after(view.unmount);
+  view.byClass('workspace-library-sort')[0].onChange('custom');
+  view.byClass('workspace-move-down')[0].onClick();
+  await settlePromises();
+  assert.deepEqual(memory.order, ['claude_manager:same', 'kiro:offline', 'codex:page-2', 'codex:same']);
+});
+
+test('remote library does not offer or reset a local custom order', t => {
+  const memory = { sort: 'custom', order: ['kiro:offline', 'codex:same'], fail: false };
+  const view = workbench(null, false, memory, undefined, 'remote');
+  t.after(view.unmount);
+  const picker = view.byClass('workspace-library-sort')[0];
+  assert.equal(picker.value, 'default');
+  assert.equal(picker.options.some((item: { value: string }) => item.value === 'custom'), false);
+  assert.equal(view.byClass('workspace-move-up').length, 0);
+  assert.equal(memory.sort, 'custom');
 });

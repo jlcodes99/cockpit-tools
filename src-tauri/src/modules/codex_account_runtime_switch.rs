@@ -429,7 +429,11 @@ where
     let lock = codex_token_lock_for(account_id);
     let _guard = lock.lock().await;
     let account = load(account_id).ok_or_else(|| format!("账号不存在: {}", account_id))?;
-    if account.is_api_key_auth() || account.is_agent_identity_auth() || account.frozen {
+    if account.is_api_key_auth()
+        || account.is_agent_identity_auth()
+        || account.frozen
+        || is_account_background_auth_blocked(&account)
+    {
         return Ok(CodexKeepaliveOutcome::Unchanged);
     }
     if !is_managed_auth_refresh_due(&account) {

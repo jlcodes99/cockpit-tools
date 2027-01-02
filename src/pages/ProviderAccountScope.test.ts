@@ -111,6 +111,7 @@ async function probeTargets(props: Record<string, unknown>) {
   const ids: string[] = [];
   const modal = loadHookModule(new URL('../components/workbuddy/WorkbuddyModelProbeModal.tsx', import.meta.url), {
     'react-i18next': { useTranslation: () => ({ t }) },
+    '../../hooks/useStaticCountdownNow': { useStaticCountdownNow: () => Date.now() },
     '../../hooks/useModalFocusTrap': { useModalFocusTrap: noop },
     '../../hooks/useEscClose': { useEscCloseTopmost: noop },
     '../../types/workbuddy': { getWorkbuddyAccountDisplayEmail: (item: { email: string }) => item.email },

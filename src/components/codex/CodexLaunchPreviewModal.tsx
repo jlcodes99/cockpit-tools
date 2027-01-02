@@ -130,7 +130,7 @@ import {
   resolveCodexContextOverridePreset,
 } from "./CodexContextOverrideEditor";
 import { CodexExperimentalModelEditor } from "./CodexExperimentalModelEditor";
-import { getCodexExperimentalModelErrorMessage } from "../../utils/codexExperimentalModel";
+import { getCodexExperimentalModelErrorMessage, resolveCodexLaunchModelSource } from "../../utils/codexExperimentalModel";
 import { CodexSessionVisibilityRepairModal } from "./CodexSessionVisibilityRepairModal";
 import { CodexSpeedControl } from "./CodexSpeedControl";
 import { useLaunchPreviewChildReturnFocus } from "./useLaunchPreviewChildReturnFocus";
@@ -582,7 +582,7 @@ export function CodexLaunchPreviewModal({
       setLoadedInstanceKey(null);
     }
     setError(null);
-    const cached = getCachedCodexLaunchPreviewConfig(instanceId);
+    const cached = getCachedCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
     // A retry after a slow pre-save read keeps the user's draft. Only an
     // explicit reload after a conflict replaces it with the latest snapshot.
     if (!retained) {
@@ -614,7 +614,7 @@ export function CodexLaunchPreviewModal({
       setMixedCatalog(routing?.catalog);
     }
     const startedAt = performance.now();
-    void loadCodexLaunchPreviewConfig(instanceId, mode === "apiService")
+    void loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId)
       .then((config) => {
         if (active && session === configSession.current) {
           const latest = configLoadInputs.current;
@@ -649,7 +649,7 @@ export function CodexLaunchPreviewModal({
       active = false;
       configSession.current += 1;
     };
-  }, [previewTargetKey, configReload, applyLoadedConfig, instanceId, setError, isPlatform, remoteLabel, resetManualRefresh]);
+  }, [previewTargetKey, accountId, usesServiceCatalog, configReload, applyLoadedConfig, instanceId, setError, isPlatform, remoteLabel, resetManualRefresh]);
 
   // An initially empty instance cache can arrive after the configuration read.
   // Initialize routing once; later runtime-only refreshes never replace drafts.
@@ -665,11 +665,13 @@ export function CodexLaunchPreviewModal({
 
   const configErrorMessage = configLoadError === "CODEX_LAUNCH_PREVIEW_CONFIG_CHANGED"
     ? t("codex.launchPreview.configChanged")
-    : configLoadError === CODEX_LAUNCH_PREVIEW_CONFIG_TIMEOUT
-      ? t("codex.launchPreview.configLoadTimeout")
-      : configLoadError
-        ? t("instances.form.codexQuickConfig.loadFailed", { error: configLoadError })
-        : null;
+    : configLoadError === "CODEX_PREVIEW_ACCOUNT_MISSING"
+      ? t("instances.quota.accountMissing")
+      : configLoadError === CODEX_LAUNCH_PREVIEW_CONFIG_TIMEOUT
+        ? t("codex.launchPreview.configLoadTimeout")
+        : configLoadError
+          ? t("instances.form.codexQuickConfig.loadFailed", { error: configLoadError })
+          : null;
 
   const normalizedRoutingRoutes = useMemo(
     () => normalizeCodexModelRoutingRoutes(routingRoutes, accounts),
@@ -784,10 +786,7 @@ export function CodexLaunchPreviewModal({
       // Check before a write, not during passive status refresh. Closing the
       // dialog while this read is pending invalidates the session and cancels
       // the write; merely abandoning the Promise would still apply it later.
-      const latest = await loadCodexLaunchPreviewConfig(
-        instanceId,
-        mode === "apiService",
-      );
+      const latest = await loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
       if (session !== configSession.current) return false;
       const currentInstance = configLoadInputs.current.selectedInstance;
       if (codexLaunchPreviewQuickConfigKey(latest) !== codexLaunchPreviewQuickConfigKey(loadedConfig) ||
@@ -799,7 +798,7 @@ export function CodexLaunchPreviewModal({
           return false;
         }
         // 启动/切号以当前配置为准：放弃过期草稿，不回写旧配置，也不要求手动重载。
-        rememberCodexLaunchPreviewConfig(instanceId, latest);
+        rememberCodexLaunchPreviewConfig(instanceId, latest, usesServiceCatalog, accountId);
         applyLoadedConfig(latest);
         setLoadedInstanceKey(currentInstance ? codexLaunchPreviewInstanceConfigKey(currentInstance) : null);
         const routes = normalizeCodexModelRoutingRoutes(currentInstance?.modelRouting?.routes ?? [], accounts);
@@ -938,7 +937,8 @@ export function CodexLaunchPreviewModal({
           experimental_model_catalog_reset_default_model_id: latest.experimental_model_catalog_reset_default_model_id,
         };
       }
-      rememberCodexLaunchPreviewConfig(instanceId, saved);
+      saved = { ...saved, preview_account_catalog_modes: latest.preview_account_catalog_modes };
+      rememberCodexLaunchPreviewConfig(instanceId, saved, usesServiceCatalog, accountId);
       // A dispatched write may finish after Close. Keep shared snapshots current,
       // but do not revive the dismissed preview or continue its launch/switch.
       if (session !== configSession.current) return false;
@@ -985,6 +985,8 @@ export function CodexLaunchPreviewModal({
     defaultModelId,
     dirty,
     quickConfigDirty,
+    accountId,
+    usesServiceCatalog,
     instanceConfigChanged,
     configLoadError,
     loadedConfig,
@@ -1128,6 +1130,20 @@ export function CodexLaunchPreviewModal({
     loadedConfig &&
     !loadedConfig.experimental_model_catalog_available &&
     !loadedConfig.experimental_model_catalog_enabled;
+  const previewSource = resolveCodexLaunchModelSource(
+    loadedConfig, providerAccessMode, catalogEnabled, usesServiceCatalog, routingEnabledForSave,
+  );
+  const showInstanceModels = previewSource === "instance" || previewSource === "service" ||
+    previewSource === "routing";
+  const previewSourceDescription = previewSource === "account"
+    ? t("codex.modelManagement.previewAccount")
+    : previewSource === "service"
+      ? t("codex.modelManagement.previewService")
+      : previewSource === "instance"
+        ? t("codex.modelManagement.previewInstance")
+        : previewSource === "native"
+          ? t("codex.modelManagement.previewNative")
+          : previewSource === "routing" ? t("codex.modelManagement.routingManagedHint") : t("common.loading");
   const defaultModel = picker.defaultModelId
     ? picker.models.find((model) => model.model_id === picker.defaultModelId)
     : null;
@@ -1504,7 +1520,7 @@ export function CodexLaunchPreviewModal({
     setContextConfigReloading(true);
     setContextConfigError(null);
     try {
-      const config = await loadCodexLaunchPreviewConfig(instanceId, mode === "apiService");
+      const config = await loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
       if (session !== configSession.current || request !== contextReloadRequest.current) return;
       const latest = configLoadInputs.current;
       const routing = latest.selectedInstance?.modelRouting;
@@ -1535,7 +1551,7 @@ export function CodexLaunchPreviewModal({
         setContextConfigReloading(false);
       }
     }
-  }, [applyLoadedConfig, busy, checkingConfig, contextConfigSaving, instanceId, loading, mode, previewTargetKey, setError, t]);
+  }, [applyLoadedConfig, busy, checkingConfig, contextConfigSaving, instanceId, loading, accountId, usesServiceCatalog, previewTargetKey, setError, t]);
 
   /** 「应用上下文」直接落盘：立即写入 model_context_window / 自动压缩阈值，
    *  失败时保留弹框并在弹框内提示，避免用户以为已保存但 config.toml 没有变化。 */
@@ -1582,10 +1598,7 @@ export function CodexLaunchPreviewModal({
     try {
       // 与「保存」一致：写入前重读一次配置，外部已改动时拒绝应用，
       // 避免「应用上下文」绕过校验、静默覆盖别处的修改。
-      const latest = await loadCodexLaunchPreviewConfig(
-        instanceId,
-        mode === "apiService",
-      );
+      const latest = await loadCodexLaunchPreviewConfig(instanceId, usesServiceCatalog, accountId);
       if (session !== configSession.current) return;
       if (
         codexLaunchPreviewQuickConfigKey(latest) !==
@@ -1595,7 +1608,7 @@ export function CodexLaunchPreviewModal({
         return;
       }
       setCheckingConfig(false);
-      const saved = await saveCodexInstanceQuickConfig(
+      let saved = await saveCodexInstanceQuickConfig(
         instanceId,
         contextOverrideEnabled ? contextWindow : undefined,
         contextOverrideEnabled ? compactLimit : undefined,
@@ -1603,7 +1616,8 @@ export function CodexLaunchPreviewModal({
         models,
         defaultModelId,
       );
-      rememberCodexLaunchPreviewConfig(instanceId, saved);
+      saved = { ...saved, preview_account_catalog_modes: latest.preview_account_catalog_modes };
+      rememberCodexLaunchPreviewConfig(instanceId, saved, usesServiceCatalog, accountId);
       if (session !== configSession.current) return;
       applyLoadedConfig(saved);
       setContextConfigSnapshot(null);
@@ -1632,7 +1646,8 @@ export function CodexLaunchPreviewModal({
     defaultModelId,
     instanceId,
     loadedConfig,
-    mode,
+    accountId,
+    usesServiceCatalog,
     models,
   ]);
 
@@ -2292,36 +2307,24 @@ export function CodexLaunchPreviewModal({
                   <div className="codex-launch-preview-tool-copy">
                     <h3>{t("codex.modelManagement.title", "模型管理")}</h3>
                     <p>
-                      {catalogEnabled
-                        ? t("codex.modelManagement.enabledDescription")
-                        : t(
-                            "codex.modelManagement.disabledDescription",
-                            "默认关闭；关闭时模型列表、顺序、默认模型和推理强度均跟随官方。",
-                          )}
+                      {previewSourceDescription}
                     </p>
-                    {routingEnabledForSave && (
-                      <p>
-                        {t(
-                          "codex.modelManagement.routingManagedHint",
-                          "混合模型路由只在实例运行时临时使用这份模型目录，停止后自动恢复；它不会改动这里的开关状态。",
-                        )}
-                      </p>
-                    )}
+
                     <div className="codex-launch-preview-tool-meta">
                       <span className={catalogEnabled ? "is-enabled" : ""}>
                         {loading
                           ? t("common.loading", "加载中...")
                           : catalogEnabled
                             ? t("codex.modelManagement.enabled", "已开启")
-                            : t("codex.modelManagement.disabled", "跟随官方")}
+                            : t("codex.modelManagement.disabled", "已关闭")}
                       </span>
-                      {catalogEnabled && (
+                      {catalogEnabled && showInstanceModels && (
                         <span>
                           {t("codex.launchPreview.defaultModel", "默认模型")}：
                           {defaultModelLabel}
                         </span>
                       )}
-                      {picker.models.length > 0 && (
+                      {showInstanceModels && picker.models.length > 0 && (
                         <span>
                           {t("codex.api.modelCatalog.count", {
                             count: picker.models.length,
@@ -2330,7 +2333,7 @@ export function CodexLaunchPreviewModal({
                         </span>
                       )}
                     </div>
-                    {!loading && picker.models.length > 0 && (
+                    {!loading && showInstanceModels && picker.models.length > 0 && (
                       <div className="codex-launch-preview-model-chips">
                         {picker.models.slice(0, 6).map((model) => (
                           <span key={model.model_id} title={model.model_id}>
@@ -2853,7 +2856,7 @@ export function CodexLaunchPreviewModal({
                         "codex.modelManagement.routingManagedHint",
                         "混合模型路由只在实例运行时临时使用这份模型目录，停止后自动恢复；它不会改动这里的开关状态。",
                       )
-                    : t("codex.modelManagement.enabledDescription")}
+                    : previewSourceDescription}
                 </p>
               </div>
               <button

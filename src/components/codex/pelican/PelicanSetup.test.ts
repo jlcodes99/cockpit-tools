@@ -4,6 +4,8 @@ import { isValidElement, type ReactElement } from 'react';
 import { loadHookModule, settlePromises } from '../../../../tests/helpers/reactHookHarness';
 import { useCodexPelicanStore } from '../../../stores/useCodexPelicanStore';
 import { CODEX_PELICAN_DEFAULT_PROMPT, type CodexPelicanBatch } from '../../../types/codexPelican';
+import type { CodexAccount } from '../../../types/codex';
+import { filterPelicanAccounts, pelicanAccountRows, togglePelicanVisible } from './pelicanSetupModel';
 import { PELICAN_BENCHMARKS } from './pelicanBenchmarks';
 
 function elements(node: unknown): ReactElement<Record<string, any>>[] {
@@ -95,6 +97,7 @@ test('a pinned custom question survives presets and fresh drafts until explicitl
     },
     '../../ModalErrorMessage': { useModalErrorState: () => error, ModalErrorMessage: () => null },
     '../../SingleSelectDropdown': { SingleSelectDropdown: () => null },
+    './PelicanAccountPicker': { PelicanAccountPicker: 'account-picker' },
     './PelicanProviderSetup': { PelicanProviderSetup: () => null },
   }, {
     requestAnimationFrame: (cb: () => void) => { cb(); return 0; },
@@ -188,6 +191,7 @@ test('benchmark and fingerprint modes each render a single effort selector, accu
     },
     '../../ModalErrorMessage': { useModalErrorState: () => error, ModalErrorMessage: () => null },
     '../../SingleSelectDropdown': { SingleSelectDropdown: () => null },
+    './PelicanAccountPicker': { PelicanAccountPicker: 'account-picker' },
     './PelicanProviderSetup': { PelicanProviderSetup: () => null },
   }, {
     requestAnimationFrame: (cb: () => void) => { cb(); return 0; },
@@ -255,4 +259,79 @@ test('benchmark and fingerprint modes each render a single effort selector, accu
   form.props.onSubmit({ preventDefault() {} });
   await settlePromises();
   assert.equal(store.getState().sourceMode, 'providers');
+});
+
+test('manual tests share filtered selection and searchable presets without overriding the draft', async t => {
+  const store = useCodexPelicanStore;
+  store.setState(store.getInitialState(), true);
+  t.after(() => store.setState(store.getInitialState(), true));
+  const accounts = [
+    { id: 'one', email: 'one@example.test', tags: ['private-tag'] },
+    { id: 'two', email: 'two@example.test' },
+    { id: 'web', token_source_mode: 'chatgpt_web_session' },
+    { id: 'api', auth_mode: 'apikey' },
+  ];
+  const presets = [
+    { id: 'old', name: 'First', model: 'gpt-5', default_reasoning_effort: 'high' },
+    { id: 'new', name: 'Second', model: 'gpt-6.3', default_reasoning_effort: 'low' },
+  ];
+  const mask = () => '***';
+  const translate = (key: string) => key;
+  const error = { clear() {}, set(message: string) { assert.fail(message); } };
+  const h = loadHookModule(new URL('./PelicanSetup.tsx', import.meta.url), {
+    'react-i18next': { useTranslation: () => ({ t: translate }) },
+    '../../../stores/useCodexPelicanStore': {
+      useCodexPelicanStore: (select: (s: ReturnType<typeof store.getState>) => unknown) => select(store.getState()),
+    },
+    '../../../stores/useCodexAccountStore': { useCodexAccountStore: () => accounts },
+    '../../../services/codexWakeupService': { getCodexWakeupState: async () => ({ model_presets: presets }) },
+    '../../../services/codexPelicanService': { fingerprintDataStatusPelican: async () => ({ ready: true }) },
+    '../../../hooks/useDurableUiSetting': { useDurableUiSetting: () => null },
+    '../../ModalErrorMessage': { useModalErrorState: () => error, ModalErrorMessage: () => null },
+    '../../SingleSelectDropdown': { SingleSelectDropdown: 'dropdown' },
+    './PelicanAccountPicker': { PelicanAccountPicker: 'account-picker' },
+    './PelicanProviderSetup': { PelicanProviderSetup: 'providers' },
+  });
+  t.after(h.unmount);
+  store.getState().updateDraft({ model: 'custom-model' });
+  h.render(() => h.exports.PelicanSetup({ mask }));
+  await settlePromises();
+  for (const mode of ['benchmark', 'fingerprint'] as const) {
+    store.getState().setTestMode(mode);
+    const nodes = elements(h.flush());
+    const picker = nodes.find(node => node.type === 'account-picker');
+    assert.ok(picker);
+    assert.equal(picker.props.mask, mask);
+    assert.deepEqual(picker.props.accounts.map((a: { id: string }) => a.id), ['one', 'two']);
+    picker.props.onChange(new Set(['two']));
+    assert.deepEqual([...store.getState().selectedAccountIds], ['two']);
+    const model = nodes.find(node => node.props.ariaLabel === 'pelican.model');
+    assert.ok(model?.props.search);
+    assert.equal(model.props.options[0].value, 'new');
+    assert.match(model.props.options[0].searchText, /gpt-6.3/);
+    assert.equal(presets[0].id, 'old');
+    assert.equal(store.getState().draft.model, 'custom-model');
+  }
+  store.getState().setSourceMode('providers');
+  assert.ok(!elements(h.flush()).some(node => node.type === 'account-picker'));
+});
+
+test('account filters preserve hidden choices and keep private labels out of rendered and searchable text', () => {
+  const accounts = [
+    { id: 'one', email: 'one@example.test', account_note: 'sensitive', tags: ['private-tag'] },
+    { id: 'two', email: 'two@example.test' },
+  ] as CodexAccount[];
+  const groups = [{ id: 'g', name: 'paused', accountIds: ['one'], quotaAutoRefreshMinutes: -1, createdAt: 0, sortOrder: 1 }];
+  const rows = pelicanAccountRows(accounts, groups, value => value);
+  const visible = filterPelicanAccounts(rows, 'SENSITIVE', 'g', 'private-tag');
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].disabledRefresh, true);
+  assert.deepEqual(filterPelicanAccounts(rows, '', '__ungrouped__', ''), [rows[1]]);
+  const ids = visible.map(row => row.account.id);
+  const selected = togglePelicanVisible(new Set(['two']), ids);
+  assert.deepEqual([...selected], ['two', 'one']);
+  assert.deepEqual([...togglePelicanVisible(selected, ids)], ['two']);
+  const [masked] = pelicanAccountRows(accounts, groups, () => '***');
+  assert.doesNotMatch([masked.name, ...masked.context, ...masked.details, masked.search].join(' '),
+    /one|example|sensitive|private-tag|paused/);
 });

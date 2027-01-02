@@ -104,6 +104,35 @@ pub(super) struct AppState {
 }
 
 impl AppState {
+    #[cfg(test)]
+    pub(super) async fn test_state(
+        host: Arc<dyn Host>,
+        identity_path: PathBuf,
+    ) -> (Arc<Self>, watch::Sender<bool>) {
+        let options = Options::default();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let identity = Arc::new(IdentityStore::open(identity_path.clone()).unwrap());
+        let delegate = super::workbuddy_delegate_runtime::Registry::new(
+            identity_path.with_extension("ag-sessions"),
+            identity_path.with_extension("wb-sessions"),
+        );
+        let state = Arc::new(Self {
+            large_uploads: super::large_upload::for_listener().await,
+            request_keys: Default::default(),
+            reasoning_proofs: Default::default(),
+            anthropic_search: Default::default(),
+            compaction_tools: Default::default(),
+            workbuddy_delegate: Arc::new(delegate),
+            host,
+            identity,
+            capacity: Arc::new(Semaphore::new(options.max_in_flight)),
+            options,
+            stop: StopSignal(stop_rx),
+            activity: Arc::new(Activity::default()),
+        });
+        (state, stop_tx)
+    }
+
     pub(super) fn begin_with_peer(
         &self,
         peer: Option<SocketAddr>,

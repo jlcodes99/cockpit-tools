@@ -687,3 +687,402 @@ async fn session_load_counts_aliases_once_and_drops_switched_or_expired_groups()
     bindings.prune(0, true, 0);
     assert!(bindings.live_sessions.is_empty() && bindings.by_group.is_empty());
 }
+
+#[tokio::test]
+async fn continuations_do_not_rewind_routing_cursor_for_cold_sessions() {
+    let (_root, host, mut request) = equal_plus_pool(
+        &[("a", 99, 99), ("b", 99, 99), ("c", 99, 99), ("d", 99, 99)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    let ids = host.collection_override.as_ref().unwrap().account_ids.clone();
+    let namespace = native_routing_namespace(&caller(), &request.model, &ids, None);
+
+    request.session_id = Some("s1".into());
+    request.thread_id = Some("s1".into());
+    let s1 = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(s1.account_id, "a");
+    assert_eq!(s1.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("a".into(), 1))
+    );
+    drop(s1);
+
+    let mut short = request.clone();
+    short.session_id = None;
+    short.thread_id = None;
+    short.parent_thread_id = None;
+    short.preferred_account_id = None;
+    let s2 = native_contract::Host::route(&host, &caller(), short.clone())
+        .await
+        .unwrap();
+    assert_eq!(s2.account_id, "b");
+    assert!(s2.session_affinity.is_none());
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(s2);
+
+    let reused = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(reused.account_id, "a");
+    assert_eq!(reused.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(reused);
+
+    let mut pinned_request = request.clone();
+    pinned_request.preferred_account_id = Some("a".into());
+    let pinned = native_contract::Host::route(&host, &caller(), pinned_request)
+        .await
+        .unwrap();
+    assert_eq!(pinned.account_id, "a");
+    assert_eq!(pinned.session_affinity.unwrap().source, CodexAffinitySource::Pinned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(pinned);
+
+    let mut child_request = request;
+    child_request.session_id = Some("c1".into());
+    child_request.thread_id = Some("c1".into());
+    child_request.parent_thread_id = Some("s1".into());
+    let child = native_contract::Host::route(&host, &caller(), child_request)
+        .await
+        .unwrap();
+    assert_eq!(child.account_id, "a");
+    assert_eq!(child.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(child);
+
+    let s3 = native_contract::Host::route(&host, &caller(), short.clone())
+        .await
+        .unwrap();
+    assert_eq!(s3.account_id, "c");
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 3))
+    );
+    drop(s3);
+
+    let s4 = native_contract::Host::route(&host, &caller(), short.clone())
+        .await
+        .unwrap();
+    assert_eq!(s4.account_id, "d");
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("d".into(), 4))
+    );
+    drop(s4);
+
+    // An empty namespace (e.g. after pool membership changed or eviction) is
+    // never populated by pinned requests, and reused requests seed it once
+    // without advancing turns on subsequent continuations.
+    host.routing_cursors.lock().unwrap().clear();
+    let mut pinned_empty = short.clone();
+    pinned_empty.session_id = Some("s1".into());
+    pinned_empty.thread_id = Some("s1".into());
+    pinned_empty.preferred_account_id = Some("a".into());
+    let pinned = native_contract::Host::route(&host, &caller(), pinned_empty.clone())
+        .await
+        .unwrap();
+    assert_eq!(pinned.session_affinity.unwrap().source, CodexAffinitySource::Pinned);
+    assert!(host.routing_cursors.lock().unwrap().get(&namespace).is_none());
+    drop(pinned);
+
+    let mut reused_empty = pinned_empty;
+    reused_empty.preferred_account_id = None;
+    for _ in 0..2 {
+        let reused = native_contract::Host::route(&host, &caller(), reused_empty.clone())
+            .await
+            .unwrap();
+        assert_eq!(reused.account_id, "a");
+        assert_eq!(reused.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+        assert_eq!(
+            host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+            Some(("a".into(), 1))
+        );
+    }
+    let s5 = native_contract::Host::route(&host, &caller(), short)
+        .await
+        .unwrap();
+    assert_eq!(s5.account_id, "b");
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+}
+
+#[tokio::test]
+async fn auto_continuations_preserve_turn_counter_for_cold_sessions() {
+    let (_root, mut host, mut request) = equal_plus_pool(
+        &[("a", 70, 70), ("b", 70, 70), ("c", 70, 70)],
+        CodexLocalAccessRoutingStrategy::Auto,
+        1,
+    );
+    for (id, plan, days_left) in [("a", "plus", 7), ("b", "team", 3), ("c", "plus", 1)] {
+        let account = host.account_overrides.get_mut(id).unwrap();
+        account.plan_type = Some(plan.into());
+        account.subscription_active_until =
+            Some((chrono::Utc::now() + chrono::Duration::days(days_left)).to_rfc3339());
+    }
+    let ids = host.collection_override.as_ref().unwrap().account_ids.clone();
+    let namespace = native_routing_namespace(&caller(), &request.model, &ids, None);
+
+    request.session_id = Some("s1".into());
+    request.thread_id = Some("s1".into());
+    let s1 = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(s1.account_id, "c");
+    assert_eq!(s1.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(s1);
+
+    let reused = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(reused.account_id, "c");
+    assert_eq!(reused.session_affinity.unwrap().source, CodexAffinitySource::Reused);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(reused);
+
+    let mut pinned_request = request.clone();
+    pinned_request.preferred_account_id = Some("c".into());
+    let pinned = native_contract::Host::route(&host, &caller(), pinned_request)
+        .await
+        .unwrap();
+    assert_eq!(pinned.account_id, "c");
+    assert_eq!(pinned.session_affinity.unwrap().source, CodexAffinitySource::Pinned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(pinned);
+
+    let mut child_request = request.clone();
+    child_request.session_id = Some("c1".into());
+    child_request.thread_id = Some("c1".into());
+    child_request.parent_thread_id = Some("s1".into());
+    let child = native_contract::Host::route(&host, &caller(), child_request)
+        .await
+        .unwrap();
+    assert_eq!(child.account_id, "c");
+    assert_eq!(child.session_affinity.unwrap().source, CodexAffinitySource::Parent);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 1))
+    );
+    drop(child);
+
+    request.session_id = Some("s2".into());
+    request.thread_id = Some("s2".into());
+    let s2 = native_contract::Host::route(&host, &caller(), request.clone())
+        .await
+        .unwrap();
+    assert_eq!(s2.account_id, "b");
+    assert_eq!(s2.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("b".into(), 2))
+    );
+    drop(s2);
+
+    request.session_id = Some("s3".into());
+    request.thread_id = Some("s3".into());
+    let s3 = native_contract::Host::route(&host, &caller(), request)
+        .await
+        .unwrap();
+    assert_eq!(s3.account_id, "c");
+    assert_eq!(s3.session_affinity.unwrap().source, CodexAffinitySource::Assigned);
+    assert_eq!(
+        host.routing_cursors.lock().unwrap().get(&namespace).cloned(),
+        Some(("c".into(), 3))
+    );
+}
+
+#[tokio::test]
+async fn cold_session_balance_websocket_spreads_cross_model_equal_ranks() {
+    let (_root, host, mut base) = equal_plus_pool(
+        &[("a", 99, 100), ("b", 99, 100), ("lower", 80, 80)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    base.auxiliary = Some("responses.websocket".into());
+
+    let mut main_req = base.clone();
+    main_req.model = "gpt-6.3-astra".into();
+    main_req.session_id = Some("main-sess".into());
+    main_req.thread_id = Some("main-thread".into());
+    let main_route = native_contract::Host::route(&host, &caller(), main_req)
+        .await
+        .unwrap();
+    assert_eq!(main_route.account_id, "a");
+    drop(main_route);
+    assert_eq!(host.bindings.lock().await.live_sessions["a"], 1);
+
+    let mut worker_req = base.clone();
+    worker_req.model = "gpt-6.2-sol".into();
+    worker_req.session_id = Some("worker-sess".into());
+    worker_req.thread_id = Some("worker-thread".into());
+    let worker_route = native_contract::Host::route(&host, &caller(), worker_req)
+        .await
+        .unwrap();
+    assert_eq!(worker_route.account_id, "b");
+    drop(worker_route);
+    assert_eq!(host.bindings.lock().await.live_sessions["b"], 1);
+
+    // Extra live session on a (a=2, b=1); with parent_thread_id set, cold_load
+    // is disabled even across models where parent_key misses, so cursor order wins (a).
+    let extra = native_soft_binding_key(&caller().id, "gpt-6.3-astra", "extra-sess");
+    host.bindings.lock().await.publish(
+        &host,
+        vec![extra],
+        "a",
+        CodexAffinitySource::Assigned,
+        now_ms(),
+    );
+    let mut child_req = base;
+    child_req.model = "gpt-6.2-sol".into();
+    child_req.session_id = Some("child-sess".into());
+    child_req.thread_id = Some("child-thread".into());
+    child_req.parent_thread_id = Some("main-thread".into());
+    let child_route = native_contract::Host::route(&host, &caller(), child_req)
+        .await
+        .unwrap();
+    assert_eq!(child_route.account_id, "a");
+}
+
+#[tokio::test]
+async fn cold_session_balance_websocket_one_percent_gap_does_not_spread_unless_busy() {
+    let (_root, host, mut base) = equal_plus_pool(
+        &[("a", 99, 100), ("b", 98, 100)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        1,
+    );
+    base.auxiliary = Some("responses.websocket".into());
+
+    let mut main_req = base.clone();
+    main_req.model = "gpt-6.3-astra".into();
+    main_req.session_id = Some("main-sess".into());
+    main_req.thread_id = Some("main-thread".into());
+    let main_route = native_contract::Host::route(&host, &caller(), main_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(main_route.account_id, "a");
+    // Permit released: a has 1 live session, 0 in-flight requests.
+    drop(main_route);
+    assert_eq!(host.bindings.lock().await.live_sessions["a"], 1);
+
+    let mut worker_req = base.clone();
+    worker_req.model = "gpt-6.2-sol".into();
+    worker_req.session_id = Some("worker-sess".into());
+    worker_req.thread_id = Some("worker-thread".into());
+    let worker_idle = native_contract::Host::route(&host, &caller(), worker_req.clone())
+        .await
+        .unwrap();
+    assert_eq!(worker_idle.account_id, "a");
+    drop(worker_idle);
+
+    // Hold a's permit (concurrency=1): a cold worker spills over to b purely via semaphore.
+    let main_busy = native_contract::Host::route(&host, &caller(), main_req)
+        .await
+        .unwrap();
+    assert_eq!(main_busy.account_id, "a");
+    let mut worker_busy_req = base.clone();
+    worker_busy_req.model = "gpt-6.2-sol".into();
+    worker_busy_req.session_id = Some("worker-busy-sess".into());
+    worker_busy_req.thread_id = Some("worker-busy-thread".into());
+    let worker_busy = native_contract::Host::route(&host, &caller(), worker_busy_req)
+        .await
+        .unwrap();
+    assert_eq!(worker_busy.account_id, "b");
+
+    // Both permits held with wait_ms=0: third cold request gets 429 account_busy.
+    let mut third_req = base;
+    third_req.model = "gpt-6.2-sol".into();
+    third_req.session_id = Some("third-sess".into());
+    third_req.thread_id = Some("third-thread".into());
+    let Err(err) = native_contract::Host::route(&host, &caller(), third_req).await else {
+        panic!("expected 429 account_busy when both permits are held");
+    };
+    assert_eq!(err.status, 429);
+    assert_eq!(err.code, "account_busy");
+    drop((main_busy, worker_busy));
+}
+
+#[tokio::test]
+async fn cold_session_balance_keeps_non_websocket_auxiliary_excluded() {
+    for operation in ["search", "realtime", "audio.transcriptions"] {
+        let (_root, host, mut request) = equal_plus_pool(
+            &[("a", 99, 100), ("b", 99, 100)],
+            CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+            1,
+        );
+        let active = native_soft_binding_key(&caller().id, &request.model, "active");
+        host.bindings.lock().await.publish(
+            &host,
+            vec![active],
+            "a",
+            CodexAffinitySource::Assigned,
+            now_ms(),
+        );
+        request.session_id = Some(format!("aux-{operation}"));
+        request.thread_id = Some(format!("aux-{operation}-thread"));
+        request.auxiliary = Some(operation.into());
+        let selected = native_contract::Host::route(&host, &caller(), request)
+            .await
+            .unwrap();
+        assert_eq!(selected.account_id, "a", "auxiliary={operation} must stay excluded");
+    }
+}
+
+#[tokio::test]
+async fn cold_session_balance_websocket_uncommitted_cross_model_cold_starts_collide_without_cap() {
+    let (_root, host, mut base) = equal_plus_pool(
+        &[("a", 99, 100), ("b", 99, 100)],
+        CodexLocalAccessRoutingStrategy::QuotaHighFirst,
+        2,
+    );
+    base.auxiliary = Some("responses.websocket".into());
+
+    let mut main_req = base.clone();
+    main_req.model = "gpt-6.3-astra".into();
+    main_req.session_id = Some("race-main".into());
+    main_req.thread_id = Some("race-main-thread".into());
+    let (main_route, main_commit) = native_select_candidate(&host, &caller(), main_req, false)
+        .await
+        .unwrap();
+
+    // Before main_commit runs, live_sessions is still empty and cross-model
+    // cursors are independent, so both cold starts pick account a.
+    let mut worker_req = base;
+    worker_req.model = "gpt-6.2-sol".into();
+    worker_req.session_id = Some("race-worker".into());
+    worker_req.thread_id = Some("race-worker-thread".into());
+    let (worker_route, worker_commit) = native_select_candidate(&host, &caller(), worker_req, false)
+        .await
+        .unwrap();
+
+    assert_eq!(main_route.account_id, "a");
+    assert_eq!(worker_route.account_id, "a");
+    let _ = main_commit.await;
+    let _ = worker_commit.await;
+}

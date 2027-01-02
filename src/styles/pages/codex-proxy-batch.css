@@ -47,9 +47,9 @@
 [data-theme="dark"] .codex-proxy-batch-notes .is-warning { color: #fbbf24; }
 .codex-proxy-batch-results { margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); }
 .codex-proxy-batch-results strong { font-size: 13px; }
-.codex-proxy-batch-results ul { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
-.codex-proxy-batch-results li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
-.codex-proxy-batch-results .is-failure { color: var(--danger); }
+.codex-proxy-batch-results ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.codex-proxy-batch-results li { display: flex; min-width: 0; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
+.codex-proxy-batch-results .is-failure { min-width: 0; overflow-wrap: anywhere; color: var(--danger); }
 .codex-proxy-batch-progress { font-size: 12px; color: var(--text-secondary); }
 .codex-proxy-batch .codex-proxy-preview-notice { margin: 14px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-secondary); }
 

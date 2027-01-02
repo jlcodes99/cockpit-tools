@@ -601,6 +601,7 @@ fn read_page(
     .map(|name| projection(schema, name, 256))
     .collect::<Vec<_>>();
     selected.push(crate::modules::codex_request_summary::acp_generation_column(&schema.logs).into());
+    selected.push(crate::modules::codex_request_summary::usage_status_columns(&schema.logs).into());
     for name in ["http_status", "first_response_ms", "output_generation_ms"] {
         selected.push(if schema.logs.contains(name) {
             format!("l.{name}")

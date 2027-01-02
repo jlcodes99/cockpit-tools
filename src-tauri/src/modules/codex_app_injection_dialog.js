@@ -555,7 +555,9 @@
       + '<td><span class="cell-model" title="' + esc(row.requestedModel || row.model || missingLabel) + '">' + esc(row.requestedModel || row.model || missingLabel) + '</span>'
       + (!remote && row.upstreamModel ? '<span class="cell-upstream" title="' + esc(row.upstreamModel) + '">↳ ' + esc(row.upstreamModel) + '</span>' : '')
       + (imageKind ? '<span class="cell-muted">' + esc(label(imageKind)) + '</span>' : '<span class="cell-muted">' + esc(row.reasoningEffort || missingLabel) + '</span>' + requestSpeedLabel(row)) + '</td>'
-      + '<td>' + metricList([['input',number(row.inputTokens,locale)],['output',number(row.outputTokens,locale)],['cached',number(row.cachedTokens,locale)],['total',number(row.totalTokens,locale)]]) + '</td>'
+      + '<td>' + (row.usageStatus === 'turn' || row.usageStatus === 'unknown'
+        ? '<span class="cell-muted">' + esc(label(row.usageStatus === 'turn' ? 'turnAccounting' : 'usageUnknown')) + '</span>'
+        : metricList([['input',number(row.inputTokens,locale)],['output',number(row.outputTokens,locale)],['cached',number(row.cachedTokens,locale)],['total',number(row.totalTokens,locale)]])) + '</td>'
       + '<td>' + metricList([['firstResponse',ms(row.firstResponseMs)],['totalDuration',ms(row.latencyMs)],['speed',rate(rowSpeed(row))]]) + '</td>'
       + '<td><span class="cell-result ' + (outcome === 'success' ? '' : 'failed') + '">' + dot(outcome === 'success' ? 'green' : '') + esc(label(outcome)) + '</span>'
       + '<span class="cell-code">' + esc(row.httpStatus ? 'HTTP ' + row.httpStatus : missingLabel) + '</span>'

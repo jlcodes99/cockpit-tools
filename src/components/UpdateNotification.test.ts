@@ -42,7 +42,7 @@ type NotificationOptions = {
   actionErrorDetails?: string;
   downloadUrl?: string;
   onPrimaryAction?: () => Promise<void> | void;
-  onRestartUpdate?: () => Promise<void>;
+  onRestartUpdate?: () => Promise<void | false>;
   onSkipUpdate?: () => Promise<void> | void;
 };
 
@@ -95,6 +95,13 @@ function notification(optionsOrState: 'installing' | 'ready' | NotificationOptio
     },
     escape() { component.flush()?.props.children.props.onDismiss?.(); },
     setVisible(visible: boolean) { props.visible = visible; return component.flush(); },
+    showManualFallback(downloadUrl: string) {
+      props.actionState = 'available';
+      props.manualDownloadOnly = true;
+      props.actionError = 'update_notification.installPathUnavailable';
+      props.updateInfo.download_url = downloadUrl;
+      component.flush();
+    },
     closeCount: () => closeCount,
     openedUrls: () => openedUrls,
     unmount() { component.unmount(); },
@@ -146,6 +153,27 @@ test('manualDownloadOnly opens the release URL and closes without invoking in-ap
   assert.deepEqual(dialog.openedUrls(), ['https://github.com/jlcodes99/cockpit-tools/releases/tag/v1.5.11']);
   assert.equal(dialog.closeCount(), 1);
   assert.equal(primaryActionCount, 0);
+  dialog.unmount();
+});
+
+test('declined Windows pre-install check unlocks the dialog and offers only the release page', async () => {
+  const release = 'https://github.com/jlcodes99/cockpit-tools/releases/tag/v1.5.11';
+  const dialog = notification({
+    actionState: 'ready',
+    requiresInstall: true,
+    downloadUrl: 'https://example.invalid/old-setup.exe',
+    onRestartUpdate: async () => false as const,
+  });
+  await dialog.button('btn btn-primary').onClick();
+  dialog.showManualFallback(release);
+  assert.equal(dialog.button('modal-close').disabled, false);
+  assert.equal(dialog.buttonByText('update_notification.restartNow'), undefined);
+  assert.equal(dialog.buttonByText('update_notification.retryDownload'), undefined);
+  const download = dialog.buttonByText('update_notification.action');
+  assert.ok(download);
+  await download.onClick();
+  assert.deepEqual(dialog.openedUrls(), [release]);
+  assert.equal(dialog.closeCount(), 1);
   dialog.unmount();
 });
 

@@ -2099,20 +2099,49 @@ fn try_get_cached_account_for_routing(account_id: &str) -> Option<CodexAccount> 
         .map(|entry| entry.account.clone())
 }
 
+fn direct_codex_account_allows_unexpired_reauth(account: &CodexAccount) -> bool {
+    account.requires_reauth
+        && !account.is_api_key_auth()
+        && !account.is_agent_identity_auth()
+        && !account.is_web_session_auth()
+        && !codex_oauth::is_token_expired(&account.tokens.access_token)
+        && codex_account::api_account_auth_allows_routing(account)
+}
+
+fn reject_direct_codex_account_if_auth_blocked(account: &CodexAccount) -> Result<(), String> {
+    if account.is_api_key_auth()
+        || account.is_agent_identity_auth()
+        || account.is_web_session_auth()
+    {
+        return Ok(());
+    }
+    let blocked = codex_account::account_has_known_access_token_revocation(account)
+        || (account.requires_reauth && !direct_codex_account_allows_unexpired_reauth(account));
+    if blocked {
+        return Err(account
+            .reauth_reason
+            .clone()
+            .filter(|reason| !reason.trim().is_empty())
+            .or_else(|| account.quota_error.as_ref().map(|e| e.message.clone()))
+            .unwrap_or_else(|| crate::modules::i18n::translate(
+                &crate::modules::config::get_user_config().language,
+                "codex.authError.refreshTokenInvalidated", &[],
+            )));
+    }
+    Ok(())
+}
+
 /// Prepare a direct background request without consulting API Service state.
 /// A still-valid access token remains usable when only refresh authorization failed.
 async fn prepare_direct_codex_account(account_id: &str) -> Result<CodexAccount, String> {
     if is_hidden_chatgpt_plan_member(account_id) {
         return Err("CHATGPT_PLAN_REAUTH_REQUIRED".into());
     }
-    if let Some(account) = codex_account::load_account(account_id).filter(|account| {
-        account.requires_reauth
-            && !account.is_api_key_auth()
-            && !account.is_agent_identity_auth()
-            && !account.is_web_session_auth()
-            && !codex_oauth::is_token_expired(&account.tokens.access_token)
-    }) {
-        return Ok(account);
+    if let Some(account) = codex_account::load_account(account_id) {
+        reject_direct_codex_account_if_auth_blocked(&account)?;
+        if direct_codex_account_allows_unexpired_reauth(&account) {
+            return Ok(account);
+        }
     }
     Box::pin(codex_account::prepare_account_for_injection_from_store(account_id)).await
 }
@@ -2277,6 +2306,20 @@ fn trigger_sidecar_account_refresh_in_background(collection: CodexLocalAccessCol
     });
 }
 
+async fn read_wakeup_response(response: reqwest::Response) -> Result<String, String> {
+    let status = response.status().as_u16();
+    // The transport disables automatic decompression. Stream decoding can also
+    // fail later, while reading the body. Keep the status in both cases.
+    let error = || format!("CODEX_WAKEUP_RESPONSE_DECODE (HTTP {status})");
+    let decoded = crate::modules::codex_native_api::decode_upstream_response(response)
+        .map_err(|_| error())?;
+    decoded.text().await.map_err(|_| error())
+}
+
+#[cfg(test)]
+#[path = "codex_local_access_wakeup_response_tests.rs"]
+mod wakeup_response_tests;
+
 struct CodexOfficialWakeupHttpResponse {
     account: CodexAccount,
     status: StatusCode,
@@ -2328,10 +2371,7 @@ async fn send_agent_identity_wakeup_request_with_base_urls(
         )
         .await?;
         let status = response.status();
-        let raw_body = response
-            .text()
-            .await
-            .map_err(|e| format!("读取官方直连唤醒响应失败: {}", e))?;
+        let raw_body = read_wakeup_response(response).await?;
 
         if attempt == 0 && codex_agent_identity::is_task_invalid_response(status, &raw_body) {
             expected_task_id = Some(assertion_task_id);
@@ -2477,10 +2517,7 @@ pub async fn run_official_wakeup_chat(
         .await
         .map_err(format_transport_error)?;
         let status = response.status();
-        let body_text = response
-            .text()
-            .await
-            .map_err(|e| format!("读取 API 直连唤醒响应失败: {}", e))?;
+        let body_text = read_wakeup_response(response).await?;
         (account, status, body_text)
     };
 
@@ -3957,3 +3994,6 @@ fn filter_bound_oauth_quota_reserve_account(
     }
     scoped_account_ids
 }
+
+#[cfg(test)]
+include!("codex_local_access_direct_auth_tests.rs");

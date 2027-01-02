@@ -412,6 +412,7 @@ fn build_managed_projection_with_credential_owner(
         version: CODEX_AUTH_PROJECTION_VERSION,
         writer: CODEX_AUTH_PROJECTION_WRITER.to_string(),
         account_id: runtime_account.id.clone(),
+        owns_model_catalog: Some(account_has_dedicated_model_source(runtime_account)),
         email: runtime_account.email.clone(),
         token_generation: runtime_account.token_generation,
         credential_account_id: Some(credential_account.id.clone()),

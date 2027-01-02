@@ -223,3 +223,28 @@ test('dragging a relay or a neighboring group works in both directions and keeps
   assert.deepEqual(moveLayoutPins(pins, rows, 0, 3), ['gemini_desktop', 'kiro', 'api-relay', 'antigravity']);
   assert.deepEqual(moveWorkspacePin(pins, 'api-relay', 'kiro'), ['kiro', 'gemini_desktop', 'api-relay', 'antigravity']);
 });
+
+test('library sorting can override current-first without mixing platform keys or evaluating quotas', () => {
+  const present = () => { throw new Error('sorting must not project provider quotas'); };
+  const rows = [
+    ...accountRows('codex', [
+      { id: 'same', email: 'a', created_at: 1700000001, last_used: 1700000004 },
+      { id: 'next', email: 'b', created_at: 1700000002, last_used: null },
+    ], () => null, { current: 'next', present, name: account => account.id === 'same' ? 'Team 10' : 'Team 2' }),
+    ...accountRows('gemini_desktop', [
+      { id: 'same', email: 'Group 3', created_at: 1700000000000, last_used_at: 1700000005000 },
+    ], () => null, { current: null, present }),
+  ];
+  const [first, current, other] = rows.map(workspaceAccountKey);
+  const keys = (sort: string, order: string[] = []) => filterWorkspaceAccounts(
+    rows, new Map(), '', 'all', '', '', sort, order,
+  ).items.map(workspaceAccountKey);
+  assert.deepEqual(keys('default'), [current, first, other]);
+  assert.deepEqual(keys('platform'), [first, current, other]);
+  assert.deepEqual(keys('created'), [current, first, other]);
+  assert.deepEqual(keys('recent'), [other, first, current]);
+  assert.deepEqual(keys('name'), [other, current, first]);
+  assert.deepEqual(keys('custom', ['missing', other, first]), [other, first, current]);
+  assert.deepEqual(keys('unknown'), [current, first, other]);
+  assert.deepEqual(rows.map(workspaceAccountKey), [first, current, other]);
+});

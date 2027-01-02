@@ -559,7 +559,7 @@ impl RequestTracker {
         self.dispatch_checkpoint = Some(checkpoint);
         if let (Some(activity), Some(first)) = (&self.switch_activity, self.switched_from()) {
             use super::acp_activity::Phase;
-            activity.show(match first.status {
+            activity.show_switch(match first.status {
                 _ if self.quota_exhausted_accounts.contains(&first.account_id)
                     || first.confirmed_quota_cooldown_recorded => Phase::Quota,
                 Some(429) => Phase::Quota,

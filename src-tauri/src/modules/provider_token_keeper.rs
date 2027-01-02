@@ -362,10 +362,11 @@ fn mark_trae_strict_check_done(account_id: &str) {
     }
 }
 
-fn codex_account_needs_keepalive(account: &crate::models::codex::CodexAccount) -> bool {
+fn should_attempt_codex_keepalive(account: &crate::models::codex::CodexAccount) -> bool {
     !account.is_api_key_auth()
         && !account.frozen
-        && (account.requires_reauth || codex_account::is_managed_auth_refresh_due(account))
+        && !codex_account::is_account_background_auth_blocked(account)
+        && codex_account::is_managed_auth_refresh_due(account)
 }
 
 #[test]
@@ -392,43 +393,35 @@ fn codex_keepalive_skips_frozen_and_recovers_on_unfreeze() {
     let mut api_key = make_due_account("fixture-api", "api@example.invalid", false);
     api_key.auth_mode = crate::models::codex::CodexAuthMode::Apikey;
 
-    assert!(codex_account_needs_keepalive(&active));
-    assert!(!codex_account_needs_keepalive(&frozen));
-    assert!(!codex_account_needs_keepalive(&frozen_reauth));
-    assert!(!codex_account_needs_keepalive(&api_key));
+    assert!(should_attempt_codex_keepalive(&active));
+    assert!(!should_attempt_codex_keepalive(&frozen));
+    assert!(!should_attempt_codex_keepalive(&frozen_reauth));
+    assert!(!should_attempt_codex_keepalive(&api_key));
 
     let mixed = [&frozen, &frozen_reauth, &active, &api_key];
     let selected: Vec<_> = mixed
         .into_iter()
-        .filter(|account| codex_account_needs_keepalive(account))
+        .filter(|account| should_attempt_codex_keepalive(account))
         .map(|account| account.id.as_str())
         .collect();
     assert_eq!(selected, vec!["fixture-active"]);
 
     frozen.frozen = false;
-    assert!(codex_account_needs_keepalive(&frozen));
+    assert!(should_attempt_codex_keepalive(&frozen));
     assert!(!frozen.requires_reauth);
 }
 
-async fn refresh_due_codex_accounts() -> bool {
-    let accounts = match list_accounts_blocking("codex", codex_account::list_accounts_checked).await
-    {
-        Ok(accounts) => accounts,
-        Err(err) => {
-            logger::log_warn(&format!(
-                "[TokenKeeper][Codex] 读取账号列表失败，跳过本轮保活: {}",
-                err
-            ));
-            return false;
-        }
-    };
-
+async fn refresh_due_codex_accounts_with<F, Fut>(
+    accounts: Vec<crate::models::codex::CodexAccount>,
+    mut keepalive: F,
+) -> bool
+where
+    F: FnMut(String) -> Fut,
+    Fut: Future<Output = Result<codex_account::CodexKeepaliveOutcome, String>>,
+{
     let mut refreshed_any = false;
     let mut attempted_refreshes = 0usize;
-    for account in accounts
-        .into_iter()
-        .filter(codex_account_needs_keepalive)
-    {
+    for account in accounts.into_iter().filter(should_attempt_codex_keepalive) {
         if reached_platform_refresh_limit(attempted_refreshes) {
             break;
         }
@@ -438,19 +431,7 @@ async fn refresh_due_codex_accounts() -> bool {
             continue;
         }
 
-        // 二次核验落盘状态，避免在列表读取后至实际续期前刚被用户静置。
-        let frozen_now = tauri::async_runtime::spawn_blocking({
-            let id = account.id.clone();
-            move || codex_account::is_account_frozen(&id)
-        })
-        .await
-        .unwrap_or(false);
-        if frozen_now {
-            continue;
-        }
-
-        match codex_account::keepalive_managed_account(&account.id, "TokenKeeper 授权保活").await
-        {
+        match keepalive(account.id.clone()).await {
             Ok(codex_account::CodexKeepaliveOutcome::Updated(updated)) => {
                 attempted_refreshes += 1;
                 clear_attempt_backoff(&key);
@@ -483,6 +464,135 @@ async fn refresh_due_codex_accounts() -> bool {
     }
 
     refreshed_any
+}
+
+async fn refresh_due_codex_accounts() -> bool {
+    let accounts = match list_accounts_blocking("codex", codex_account::list_accounts_checked).await
+    {
+        Ok(accounts) => accounts,
+        Err(err) => {
+            logger::log_warn(&format!(
+                "[TokenKeeper][Codex] 读取账号列表失败，跳过本轮保活: {}",
+                err
+            ));
+            return false;
+        }
+    };
+
+    refresh_due_codex_accounts_with(accounts, |account_id| async move {
+        // 二次核验落盘状态，避免在列表读取后至实际续期前刚被用户静置。
+        let frozen_now = tauri::async_runtime::spawn_blocking({
+            let id = account_id.clone();
+            move || codex_account::is_account_frozen(&id)
+        })
+        .await
+        .unwrap_or(false);
+        if frozen_now {
+            return Ok(codex_account::CodexKeepaliveOutcome::Unchanged);
+        }
+        codex_account::keepalive_managed_account(&account_id, "TokenKeeper 授权保活").await
+    })
+    .await
+}
+
+#[tokio::test]
+async fn codex_keepalive_skips_three_revoked_accounts_and_renews_fourth_healthy_account() {
+    use crate::models::codex::{CodexAccount, CodexQuotaErrorInfo, CodexTokens};
+
+    assert_eq!(TOKEN_KEEPER_MAX_REFRESHES_PER_PLATFORM, 3);
+    let make_due = |id: &str| {
+        let mut account = CodexAccount::new(
+            id.into(),
+            format!("{id}@example.invalid"),
+            CodexTokens {
+                id_token: "fixture-id".into(),
+                access_token: "fixture-access".into(),
+                refresh_token: Some("fixture-refresh".into()),
+            },
+        );
+        account.token_updated_at = Some(0);
+        account
+    };
+
+    let mut reauth_1 = make_due("revoked-reauth-1");
+    reauth_1.requires_reauth = true;
+    reauth_1.reauth_reason = Some("Token 刷新失败: error_code=invalid_grant".into());
+
+    let mut revoked_2 = make_due("revoked-token-2");
+    revoked_2.quota_error = Some(CodexQuotaErrorInfo {
+        code: Some("token_revoked".into()),
+        message: "API 返回错误 401 Unauthorized [error_code:token_revoked]".into(),
+        timestamp: 1,
+    });
+
+    let mut deactivated_3 = make_due("deactivated-3");
+    deactivated_3.quota_error = Some(CodexQuotaErrorInfo {
+        code: Some("account_deactivated".into()),
+        message: "API 返回错误 403 Forbidden [error_code:account_deactivated]".into(),
+        timestamp: 1,
+    });
+
+    let healthy_4 = make_due("healthy-4");
+    let mut retryable_5 = make_due("retryable-401-5");
+    retryable_5.quota_error = Some(CodexQuotaErrorInfo {
+        code: Some("token_expired".into()),
+        message: "API 返回错误 401 Unauthorized [error_code:token_expired]".into(),
+        timestamp: 1,
+    });
+    let mut retryable_cf_6 = make_due("retryable-403-6");
+    retryable_cf_6.quota_error = Some(CodexQuotaErrorInfo {
+        code: None,
+        message: "API 返回错误 403 Forbidden [cf-ray:fixture]".into(),
+        timestamp: 1,
+    });
+    let mut api_key_7 = make_due("api-key-7");
+    api_key_7.auth_mode = crate::models::codex::CodexAuthMode::Apikey;
+    api_key_7.quota_error = Some(CodexQuotaErrorInfo {
+        code: None,
+        message: "API 返回错误 401 Unauthorized".into(),
+        timestamp: 1,
+    });
+
+    assert!(should_attempt_codex_keepalive(&retryable_5));
+    assert!(should_attempt_codex_keepalive(&retryable_cf_6));
+    assert!(!should_attempt_codex_keepalive(&api_key_7));
+
+    let accounts_for_update = vec![
+        healthy_4.clone(),
+        retryable_5.clone(),
+        retryable_cf_6.clone(),
+    ];
+    let mut called = Vec::new();
+    let refreshed_any = refresh_due_codex_accounts_with(
+        vec![
+            reauth_1,
+            revoked_2,
+            deactivated_3,
+            healthy_4,
+            retryable_5,
+            retryable_cf_6,
+            api_key_7,
+        ],
+        |id| {
+            let updated = accounts_for_update
+                .iter()
+                .find(|account| account.id == id)
+                .cloned()
+                .expect("expected eligible keepalive account");
+            called.push(id);
+            async move { Ok(codex_account::CodexKeepaliveOutcome::Updated(updated)) }
+        },
+    )
+    .await;
+
+    clear_attempt_backoff("codex:healthy-4");
+    clear_attempt_backoff("codex:retryable-401-5");
+    clear_attempt_backoff("codex:retryable-403-6");
+    assert!(refreshed_any);
+    assert_eq!(
+        called,
+        vec!["healthy-4", "retryable-401-5", "retryable-403-6"]
+    );
 }
 
 async fn refresh_due_cursor_accounts() -> bool {

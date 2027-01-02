@@ -1,4 +1,46 @@
 import type { TFunction } from 'i18next';
+import type { CodexQuickConfig } from '../types/codex';
+import type { DeepSeekAccessMode } from './codexDeepSeekAccess';
+
+export function resolveCodexLaunchModelSource(
+  config: CodexQuickConfig | null,
+  accessMode: DeepSeekAccessMode | undefined,
+  enabled: boolean,
+  service: boolean,
+  routing: boolean,
+) {
+  if (!config) return 'loading';
+  if (service) return 'service';
+  if (routing) return 'routing';
+  const modes = config.preview_account_catalog_modes;
+  if (modes ? modes.includes(accessMode ?? 'default') : config.experimental_model_catalog_source === 'account') {
+    return 'account';
+  }
+  return enabled ? 'instance' : 'native';
+}
+
+export function getCodexModelSourceDescription(
+  t: TFunction,
+  config: CodexQuickConfig | null,
+  enabled = config?.experimental_model_catalog_enabled,
+) {
+  if (!config) return t('common.loading');
+  const source = config.experimental_model_catalog_source;
+  if (source === 'account') return t('codex.modelManagement.accountDescription');
+  // An edited switch is a draft until the backend returns a new source.
+  if (enabled !== config.experimental_model_catalog_enabled || !source) {
+    return enabled
+      ? t('codex.modelManagement.enableConfirmDescription')
+      : t('codex.modelManagement.disabledDescription');
+  }
+  if (source === 'pending') return t('codex.modelManagement.pendingDescription');
+  if (source === 'instance') {
+    return t('codex.modelManagement.enabledDescription', {
+      count: config.experimental_model_catalog_models.length,
+    });
+  }
+  return t('codex.modelManagement.disabledDescription');
+}
 
 export function getCodexExperimentalModelErrorMessage(
   t: TFunction,

@@ -68,7 +68,7 @@ pub(super) fn publish(
     key: &CodexLocalAccessApiKey,
     accounts: &[CodexAccount],
 ) -> Result<(), String> {
-    let base = codex_account::read_enabled_profile_model_definitions(profile);
+    let base = codex_account::read_enabled_profile_model_definitions(profile)?;
     let edits = routing.catalog.as_ref().filter(|_| !base.is_empty());
     let settings = edits.map_or(base.as_slice(), |catalog| catalog.models.as_slice());
     let catalog = mixed_profile_catalog(available, settings, collection, key, accounts)?;

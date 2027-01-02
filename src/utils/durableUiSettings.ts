@@ -21,6 +21,7 @@ export const ANTIGRAVITY_LAUNCH_CLIENT_STORAGE_KEY = 'agtools.antigravity.launch
 // Keep the existing storage names so installed workspaces keep their layout.
 export const WORKSPACE_CODEX_TOP_KEY = 'agtools.workspace.v2.codex.top_layout';
 export const WORKSPACE_GUIDE_KEY = 'agtools.workspace.v2.guide_seen';
+export const WORKSPACE_ACCOUNT_SORT_KEY = 'agtools.workspace.v2.account_sort';
 export const WORKSPACE_PINS_KEY = 'agtools.workspace.v2.pins';
 export const WORKSPACE_COLLAPSE_KEY = 'agtools.workspace.v2.collapsed';
 export const CODEX_API_ENTRY_GUIDE_KEY = 'agtools.codex.local_access_entry_guide_seen';
@@ -192,6 +193,10 @@ const settings = {
   [WORKSPACE_CODEX_TOP_KEY]: { valid: topLayout, event: 'codex:top-layout-updated' },
   [WORKSPACE_GUIDE_KEY]: { valid: bool, portable: false },
   [WORKSPACE_PINS_KEY]: workspacePins,
+  [WORKSPACE_ACCOUNT_SORT_KEY]: {
+    valid: value => ['default', 'platform', 'created', 'recent', 'name', 'custom'].includes(value),
+    portable: false,
+  },
   [ANTIGRAVITY_COMMON_SETTINGS_VISIBLE_KEY]: { valid: bool },
   [CODEBUDDY_CN_LAUNCH_MODE_STORAGE_KEY]: {
     valid: (value: string) => value === 'desktop' || value === 'cli',

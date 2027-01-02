@@ -21,9 +21,10 @@
 .codex-proxy-accounts-table tbody tr:hover { background: color-mix(in srgb, var(--primary) 2%, var(--bg-card)); }
 .codex-proxy-accounts-table tbody tr.is-selected { background: color-mix(in srgb, var(--primary) 5%, var(--bg-card)); }
 .codex-proxy-accounts-table tbody tr.is-current > th { box-shadow: inset 2px 0 var(--primary); }
-.codex-proxy-accounts-identity { display: flex; gap: 9px; align-items: center; min-width: 0; }
+.codex-proxy-accounts-identity { display: flex; gap: 9px; align-items: center; min-width: 0; max-width: 100%; }
 .codex-proxy-accounts-avatar { display: grid; place-items: center; flex: 0 0 31px; height: 31px; border-radius: 9px; background: var(--bg-secondary); color: var(--text-secondary); font-size: 12px; }
 .codex-proxy-accounts-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.codex-proxy-accounts-name small { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .codex-proxy-accounts-identity .tier-badge { flex-shrink: 0; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codex-proxy-accounts-mode { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 11px; }
 .codex-proxy-accounts-mode::before { content: ''; width: 5px; height: 5px; flex: 0 0 5px; border-radius: 50%; background: var(--text-muted); }
@@ -121,7 +122,7 @@
 .codex-proxy-account-follow-preview strong { font-size: 13px; color: var(--text-primary); overflow-wrap: anywhere; }
 .codex-proxy-account-check-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .codex-proxy-account-details { display: grid; gap: 16px; }
-.codex-proxy-account-note-preview { flex: 1 1 180px; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.codex-proxy-account-note-preview { flex: 1 1 180px; min-width: 0; color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codex-proxy-account-saved { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; color: var(--primary); font-size: 12px; }
 .codex-proxy-account-dialog .codex-proxy-check-result { margin: 16px 0; }
 .codex-proxy-account-dialog .codex-proxy-field { font-size: 12px; }

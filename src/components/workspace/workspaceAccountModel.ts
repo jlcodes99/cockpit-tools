@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ALL_PLATFORM_IDS, isAccountPlatform, type PlatformId } from '../../types/platform';
 import { isTraeSuitePlatform, normalizeDashboardCardPlatformId } from '../../pages/dashboardAccountHelpers';
 import type { UnifiedAccountPresentation } from '../../presentation/platformAccountPresentation';
+import { normalizeTimestamp } from '../../utils/dataExtract';
 import { workspaceQuery } from './workspaceNavigation';
 
 export type WorkspaceFilter = 'all' | 'current' | 'recommended' | 'attention';
@@ -21,6 +22,8 @@ export interface WorkspaceAccount {
   id: string;
   platformId: PlatformId;
   current: boolean;
+  createdAt?: number;
+  lastUsed?: number;
   recommended: boolean;
   issue?: WorkspaceIssue;
   tags: readonly string[];
@@ -32,6 +35,10 @@ export interface WorkspaceAccount {
 interface AccountSource {
   id: string;
   email?: string | null;
+  name?: unknown;
+  created_at?: number | null;
+  last_used?: number | null;
+  last_used_at?: number | null;
   tags?: readonly string[] | null;
   quota_error?: unknown;
   quota_query_last_error?: string | null;
@@ -63,10 +70,12 @@ export function accountRows<T extends AccountSource>(
       id: account.id,
       platformId,
       current,
+      createdAt: normalizeTimestamp(account.created_at) ?? undefined,
+      lastUsed: normalizeTimestamp(account.last_used ?? account.last_used_at) ?? undefined,
       recommended: !current && account.id === options.recommended?.id,
       issue: options.issue?.(account) ?? accountIssue(account),
       tags,
-      keywords: () => [account.email ?? undefined, options.name?.(account) ?? undefined, ...tags],
+      keywords: () => [account.email ?? undefined, options.name?.(account) ?? (typeof account.name === 'string' ? account.name : undefined), ...tags],
       present: () => options.present(account),
       render: () => render(account),
     };
@@ -107,10 +116,11 @@ export function filterWorkspaceAccounts(
   filter: WorkspaceFilter,
   query: string,
   tag = '',
+  sort = 'default',
+  order: readonly string[] = [],
 ) {
   const counts = { all: 0, current: 0, recommended: 0, attention: 0 };
-  const active: WorkspaceAccount[] = [];
-  const others: WorkspaceAccount[] = [];
+  const items: WorkspaceAccount[] = [];
   const matches = query.trim() ? workspaceQuery(query) : null;
   for (const account of accounts) {
     if (platform && account.platformId !== platform) continue;
@@ -121,9 +131,38 @@ export function filterWorkspaceAccounts(
     if (account.recommended) counts.recommended++;
     if (account.issue) counts.attention++;
     if (filter === 'attention' ? !account.issue : filter !== 'all' && !account[filter]) continue;
-    (account.current ? active : others).push(account);
+    items.push(account);
   }
-  return { counts, items: active.concat(others) };
+  // The dashboard supplies platform order. Every explicit order may put an
+  // inactive account first, including across platforms with identical IDs.
+  switch (sort) {
+    case 'platform':
+      break;
+    case 'created':
+      items.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+      break;
+    case 'recent':
+      items.sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
+      break;
+    case 'name': {
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+      const names = new Map(items.map(row => {
+        const [email, name] = row.keywords();
+        return [row, name?.trim() || email?.trim() || row.id];
+      }));
+      items.sort((a, b) => collator.compare(names.get(a)!, names.get(b)!));
+      break;
+    }
+    case 'custom': {
+      const ranks = new Map(order.map((key, index) => [key, index]));
+      const rank = (row: WorkspaceAccount) => ranks.get(workspaceAccountKey(row)) ?? order.length;
+      items.sort((a, b) => rank(a) - rank(b));
+      break;
+    }
+    default:
+      items.sort((a, b) => Number(b.current) - Number(a.current));
+  }
+  return { counts, items };
 }
 
 export function selectedWorkspaceAccount(rows: readonly WorkspaceAccount[], key: string | null) {

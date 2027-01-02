@@ -341,3 +341,292 @@ fn deleted_config_keeps_provider_routes_out_of_the_first_launch() {
     assert_eq!(saved["OPENAI_API_KEY"], "relay-fixture");
     assert!(!dir.join("config.toml").exists());
 }
+
+const INSTANCE_MODELS: [&str; 6] = [
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6.1-terra",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+];
+
+fn save_instance_models(home: &Path) {
+    let models = INSTANCE_MODELS
+        .iter()
+        .map(|id| CodexExperimentalModelDefinition {
+            model_id: id.to_string(),
+            display_name: id.to_string(),
+            reasoning_efforts: None,
+            default_reasoning_effort: None,
+            ultra_reasoning_effort: None,
+            context_window: None,
+            auto_compact_token_limit: None,
+        })
+        .collect();
+    save_model_catalog_for_base_dir_preserving_context(
+        home,
+        true,
+        models,
+        Some(INSTANCE_MODELS[1].into()),
+    )
+    .unwrap();
+}
+
+fn visible_catalog_models(home: &Path) -> Vec<String> {
+    let doc =
+        crate::modules::codex_config_format::load_codex_config_doc(&get_config_toml_path(home))
+            .unwrap();
+    let reference = doc["model_catalog_json"].as_str().unwrap();
+    assert!(catalog_ref_targets_cockpit_managed_file(reference, home));
+    let catalog: serde_json::Value =
+        serde_json::from_slice(&fs::read(home.join(reference)).unwrap()).unwrap();
+    catalog["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|model| model["visibility"] == "list")
+        .map(|model| model["slug"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn assert_instance_models(home: &Path) {
+    assert_eq!(visible_catalog_models(home), INSTANCE_MODELS);
+    let doc =
+        crate::modules::codex_config_format::load_codex_config_doc(&get_config_toml_path(home))
+            .unwrap();
+    assert_eq!(doc["model"].as_str(), Some(INSTANCE_MODELS[1]));
+    let quick = read_quick_config_from_config_toml(home).unwrap();
+    assert!(quick.experimental_model_catalog_enabled);
+    assert_eq!(quick.experimental_model_catalog_source, "instance");
+}
+
+fn project_catalog_account(home: &Path, account: &CodexAccount) {
+    write_managed_projection_to_dir(home, account).unwrap();
+    sync_or_cleanup_managed_model_catalog_for_dir(home, account).unwrap();
+}
+
+#[test]
+fn api_key_inherits_instance_models_repairs_missing_catalog_and_respects_disable() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    save_instance_models(home);
+    let (mut account, mut provider) = fixture_account(false);
+    account.api_provider_mode = CodexApiProviderMode::OpenaiBuiltin;
+    // HTTP-only relays use an explicit bearer provider instead of openai_base_url.
+    account.api_supports_websockets = true;
+    provider.mode = CodexApiProviderMode::OpenaiBuiltin;
+    provider.provider_id = None;
+    provider.provider_name = None;
+    write_api_key_runtime_provider_to_config_toml(home, &account, &provider, false, true).unwrap();
+    project_catalog_account(home, &account);
+    assert_instance_models(home);
+    let doc = crate::modules::codex_config_format::load_codex_config_doc(&get_config_toml_path(home))
+        .unwrap();
+    assert!(doc.get("model_provider").is_none());
+    assert_eq!(
+        configured_provider_base_url(home).as_deref(),
+        Some(RELAY_BASE)
+    );
+
+    // 1.7.0 saved custom order before the official ordering migration existed.
+    let mut saved = read_experimental_model_catalog_config(home).unwrap();
+    saved.migrations.retain(|id| id != OFFICIAL_MODEL_ORDER_MIGRATION);
+    fs::write(experimental_model_config_path(home), serde_json::to_vec(&saved).unwrap()).unwrap();
+    // Existing installations can have both the reference and the file missing.
+    cleanup_managed_model_catalog_for_dir(home).unwrap();
+    assert!(!experimental_model_catalog_path(home).exists());
+    let pending = read_quick_config_from_config_toml(home).unwrap();
+    assert!(pending.experimental_model_catalog_enabled);
+    assert_eq!(pending.experimental_model_catalog_source, "pending");
+    assert!(repair_instance_model_catalog_for_launch(home, Some(&account)).unwrap());
+    assert_instance_models(home);
+    assert!(!repair_instance_model_catalog_for_launch(home, Some(&account)).unwrap());
+    let path = experimental_model_catalog_path(home);
+    let mut stale: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    stale["models"].as_array_mut().unwrap().reverse();
+    fs::write(path, serde_json::to_vec(&stale).unwrap()).unwrap();
+    assert!(repair_instance_model_catalog_for_launch(home, Some(&account)).unwrap());
+    assert_instance_models(home);
+
+    save_model_catalog_for_base_dir_preserving_context(home, false, vec![], None).unwrap();
+    project_catalog_account(home, &account);
+    repair_instance_model_catalog_for_launch(home, Some(&account)).unwrap();
+    let quick = read_quick_config_from_config_toml(home).unwrap();
+    assert!(!quick.experimental_model_catalog_enabled);
+    assert_eq!(quick.experimental_model_catalog_source, "native");
+    assert!(!experimental_model_catalog_path(home).exists());
+    let doc =
+        crate::modules::codex_config_format::load_codex_config_doc(&get_config_toml_path(home))
+            .unwrap();
+    assert!(doc.get("model_catalog_json").is_none());
+}
+
+#[test]
+fn account_catalog_survives_instance_save_launch_and_disable() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    save_instance_models(home);
+    let (mut account, provider) = fixture_account(false);
+    account.api_model_catalog = vec!["vendor-model".into()];
+    account.api_sync_model_catalog_to_codex = true;
+    account.api_instance_access_mode = Some("direct".into());
+    write_api_key_runtime_provider_to_config_toml(home, &account, &provider, false, true).unwrap();
+    project_catalog_account(home, &account);
+    let expected = visible_catalog_models(home);
+    assert!(expected.iter().any(|model| model == "vendor-model"));
+    assert!(expected
+        .iter()
+        .all(|id| !INSTANCE_MODELS.contains(&id.as_str())));
+    save_instance_models(home);
+    repair_instance_model_catalog_for_launch(home, Some(&account)).unwrap();
+    assert_eq!(visible_catalog_models(home), expected);
+    let quick = read_quick_config_from_config_toml(home).unwrap();
+    assert!(quick.experimental_model_catalog_enabled);
+    assert_eq!(quick.experimental_model_catalog_source, "account");
+    save_model_catalog_for_base_dir_preserving_context(home, false, vec![], None).unwrap();
+    assert_eq!(visible_catalog_models(home), expected);
+}
+
+#[test]
+fn cdp_without_catalog_sync_suspends_instance_models_until_subscription_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    save_instance_models(home);
+    let (mut account, provider) = fixture_account(false);
+    account.api_model_catalog = vec!["injected-model".into()];
+    account.api_sync_model_catalog_to_codex = false;
+    account.api_instance_access_mode = Some("cdp".into());
+    write_api_key_runtime_provider_to_config_toml(home, &account, &provider, false, true).unwrap();
+    project_catalog_account(home, &account);
+    repair_instance_model_catalog_for_launch(home, Some(&account)).unwrap();
+    let quick = read_quick_config_from_config_toml(home).unwrap();
+    assert!(quick.experimental_model_catalog_enabled);
+    assert_eq!(quick.experimental_model_catalog_source, "account");
+    assert!(!experimental_model_catalog_path(home).exists());
+    let doc =
+        crate::modules::codex_config_format::load_codex_config_doc(&get_config_toml_path(home))
+            .unwrap();
+    assert!(doc.get("model_catalog_json").is_none());
+
+    let subscription = CodexAccount::new(
+        "subscription-fixture".into(),
+        "subscription@example.test".into(),
+        account.tokens,
+    );
+    project_catalog_account(home, &subscription);
+    assert_instance_models(home);
+}
+
+#[test]
+fn direct_launch_discovery_preserves_instance_models_until_disabled() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let (mut account, provider) = fixture_account(false);
+    account.api_instance_access_mode = Some("direct".into());
+    account.api_wire_api = Some("responses".into());
+    assert!(!crate::modules::codex_local_access::account_requires_provider_gateway(&account));
+    save_instance_models(home);
+    write_api_key_runtime_provider_to_config_toml(home, &account, &provider, false, true).unwrap();
+    project_catalog_account(home, &account);
+    repair_instance_model_catalog_for_launch(home, Some(&account)).unwrap();
+    for refreshed in [false, true] {
+        let launch = crate::modules::codex_provider_discovered_models::fixture_launch_models(
+            &account, refreshed,
+        );
+        let mut temporary = account.clone();
+        assert!(launch.apply_to(&mut temporary));
+        assert_eq!(temporary.api_model_catalog[0], if refreshed {
+            "refreshed-vendor-model"
+        } else {
+            "cached-vendor-model"
+        });
+        assert!(!publish_direct_launch_discovery(home, &temporary).unwrap());
+        assert_instance_models(home);
+    }
+    save_model_catalog_for_base_dir_preserving_context(home, false, vec![], None).unwrap();
+    let launch = crate::modules::codex_provider_discovered_models::fixture_launch_models(
+        &account, true,
+    );
+    assert!(launch.apply_to(&mut account));
+    assert!(publish_direct_launch_discovery(home, &account).unwrap());
+    assert_eq!(visible_catalog_models(home), ["refreshed-vendor-model"]);
+}
+
+#[tokio::test]
+async fn gateway_discovery_never_promotes_instance_models_to_account_models() {
+    use crate::modules::{codex_local_access as gateway, codex_provider_discovered_models as discovery};
+    let (mut account, _) = fixture_account(false);
+    account.api_instance_access_mode = Some("gateway".into());
+    account.api_wire_api = Some("responses".into());
+    assert!(gateway::account_requires_provider_gateway(&account));
+    assert!(!gateway::account_has_provider_gateway_models(&account));
+    let default = tempfile::tempdir().unwrap();
+    let extra = tempfile::tempdir().unwrap();
+    save_instance_models(default.path());
+    for refreshed in [false, true] {
+        let launch = discovery::fixture_launch_models(&account, refreshed);
+        let mut managed = account.clone();
+        assert!(!launch.apply_for_launch(default.path(), &mut managed).await.unwrap());
+        assert!(managed.api_model_catalog.is_empty());
+        assert!(!gateway::account_has_provider_gateway_models(&managed));
+        assert_instance_models(default.path());
+
+        // This same account can still use discovery in an instance without a saved list.
+        let mut other = account.clone();
+        assert!(launch.apply_for_launch(extra.path(), &mut other).await.unwrap());
+        assert!(gateway::account_has_provider_gateway_models(&other));
+        assert_eq!(other.api_model_catalog[0], if refreshed {
+            "refreshed-vendor-model"
+        } else {
+            "cached-vendor-model"
+        });
+    }
+}
+
+#[test]
+fn provider_catalog_rebuild_keeps_provider_order_limits_and_reasoning() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    save_instance_models(home);
+    let common = INSTANCE_MODELS[1];
+    let mut saved = read_experimental_model_catalog_config(home).unwrap();
+    saved.models[1].context_window = Some(123456);
+    saved.models[1].auto_compact_token_limit = Some(111111);
+    saved.models[1].reasoning_efforts = Some(vec!["high".into()]);
+    saved.models[1].default_reasoning_effort = Some("high".into());
+    fs::write(experimental_model_config_path(home), serde_json::to_vec(&saved).unwrap()).unwrap();
+
+    let (mut account, provider) = fixture_account(false);
+    account.api_instance_access_mode = Some("direct".into());
+    account.api_model_catalog = vec!["vendor-model".into(), common.into()];
+    account.api_sync_model_catalog_to_codex = true;
+    account.api_model_context_windows.insert(common.into(), 64000);
+
+    // Use the same provider on a clean profile as the oracle. The vendor's
+    // template may legitimately have its own low or high default.
+    let clean = tempfile::tempdir().unwrap();
+    write_api_key_runtime_provider_to_config_toml(clean.path(), &account, &provider, false, true)
+        .unwrap();
+    project_catalog_account(clean.path(), &account);
+    let baseline: serde_json::Value = serde_json::from_slice(
+        &fs::read(experimental_model_catalog_path(clean.path())).unwrap(),
+    ).unwrap();
+    assert_ne!(baseline["models"][1]["supported_reasoning_levels"].as_array().unwrap().len(), 1);
+
+    write_api_key_runtime_provider_to_config_toml(home, &account, &provider, false, true).unwrap();
+    project_catalog_account(home, &account);
+    let path = experimental_model_catalog_path(home);
+    let read = || serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap();
+    let before = read();
+    assert_eq!(visible_catalog_models(home), ["vendor-model", common]);
+    let shared = &before["models"][1];
+    assert_eq!(shared["context_window"], 64000);
+    assert_eq!(shared["default_reasoning_level"], baseline["models"][1]["default_reasoning_level"]);
+    assert_eq!(shared["supported_reasoning_levels"], baseline["models"][1]["supported_reasoning_levels"]);
+    assert_eq!(before["models"], baseline["models"]);
+    crate::modules::codex_managed_model_catalog_version::remove_managed_catalog_meta(&path);
+    assert!(rebuild_stale_managed_model_catalog(home).unwrap());
+    assert_eq!(read()["models"], before["models"]);
+    assert!(!rebuild_stale_managed_model_catalog(home).unwrap());
+}

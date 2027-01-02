@@ -8,7 +8,7 @@ use tauri::Emitter;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::models::codex::{CodexAccount, CodexAccountSummary};
-use crate::modules::{codex_account, codex_oauth, codex_quota, logger};
+use crate::modules::{codex_account, codex_oauth, codex_quota, config, logger, tray_layout};
 
 const HOUR: i64 = 3600;
 const INDEX_INTERVAL: i64 = 30;
@@ -100,6 +100,21 @@ fn supports_subscription_query(account: &CodexAccount) -> bool {
         && !account.is_web_session_auth()
         && !codex_account::is_chatgpt_plan_account(account)
         && !codex_account::is_pending_oauth_account(account)
+        && !codex_account::is_account_background_auth_blocked(account)
+}
+
+fn automatic_refresh_allowed(
+    config: &config::UserConfig,
+    platform_enabled: impl FnOnce() -> bool,
+) -> bool {
+    // Skip the platform layout file read entirely while the switch is off.
+    config.codex_subscription_refresh_enabled && platform_enabled()
+}
+
+fn subscription_refresh_enabled() -> bool {
+    automatic_refresh_allowed(&config::get_user_config(), || {
+        tray_layout::is_platform_enabled("codex")
+    })
 }
 
 async fn refresh_due_account(id: &str, scheduled_at: i64) -> Result<Option<i64>, String> {
@@ -108,10 +123,14 @@ async fn refresh_due_account(id: &str, scheduled_at: i64) -> Result<Option<i64>,
         return Ok(None);
     };
     let account_id = id.to_owned();
-    let Some(mut account) =
-        tokio::task::spawn_blocking(move || codex_account::load_account(&account_id))
-            .await
-            .map_err(|error| error.to_string())?
+    let Some(mut account) = tokio::task::spawn_blocking(move || {
+        if !subscription_refresh_enabled() {
+            return None;
+        }
+        codex_account::load_account(&account_id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
     else {
         return Ok(None);
     };
@@ -167,8 +186,13 @@ pub(crate) async fn run() {
             }
             reload_at = now + INDEX_INTERVAL;
             last_hours.retain(|_, hour| *hour >= now.div_euclid(HOUR) - 1);
-            match tokio::task::spawn_blocking(read_index).await {
-                Ok(Ok(accounts)) => {
+            match tokio::task::spawn_blocking(|| {
+                subscription_refresh_enabled().then(read_index).transpose()
+            })
+            .await
+            {
+                Ok(Ok(None)) => schedule.clear(),
+                Ok(Ok(Some(accounts))) => {
                     let pending: HashMap<_, _> = schedule
                         .drain()
                         .map(|Reverse((due, id))| (id, due))
@@ -255,5 +279,72 @@ pub(crate) fn publish(original: &CodexAccount, account: &CodexAccount) {
     });
     if let Err(error) = app.emit("codex:subscription-updated", payload) {
         logger::log_warn(&format!("[Codex Subscription] Update event: {error}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::automatic_refresh_allowed;
+    use crate::modules::config::UserConfig;
+
+    #[test]
+    fn automatic_refresh_requires_config_and_platform() {
+        let mut config = UserConfig::default();
+        assert!(automatic_refresh_allowed(&config, || true));
+        assert!(!automatic_refresh_allowed(&config, || false));
+
+        config.codex_subscription_refresh_enabled = false;
+        assert!(!automatic_refresh_allowed(&config, || true));
+        assert!(!automatic_refresh_allowed(&config, || false));
+    }
+
+    #[test]
+    fn disabled_config_skips_platform_check() {
+        let mut config = UserConfig::default();
+        config.codex_subscription_refresh_enabled = false;
+        assert!(!automatic_refresh_allowed(&config, || {
+            panic!("platform layout must not be read while the switch is off")
+        }));
+    }
+
+    #[test]
+    fn auth_blocked_account_skips_subscription_query_and_recovers_after_reauth() {
+        use super::supports_subscription_query;
+        use crate::models::codex::{CodexAccount, CodexQuotaErrorInfo, CodexTokens};
+
+        let make = |id: &str| {
+            CodexAccount::new(
+                id.into(),
+                format!("{id}@example.invalid"),
+                CodexTokens {
+                    id_token: "fixture-id".into(),
+                    access_token: "fixture-access".into(),
+                    refresh_token: Some("fixture-refresh".into()),
+                },
+            )
+        };
+
+        let healthy = make("healthy");
+        let mut reauth = make("reauth");
+        reauth.requires_reauth = true;
+        reauth.reauth_reason = Some("Token 刷新失败: error_code=invalid_grant".into());
+
+        let mut deactivated = make("deactivated");
+        deactivated.quota_error = Some(CodexQuotaErrorInfo {
+            code: Some("account_deactivated".into()),
+            message: "API 返回错误 403 Forbidden [error_code:account_deactivated]".into(),
+            timestamp: 1,
+        });
+
+        assert!(supports_subscription_query(&healthy));
+        assert!(!supports_subscription_query(&reauth));
+        assert!(!supports_subscription_query(&deactivated));
+
+        // Simulate re-login clearing reauth flags and old terminal error.
+        reauth.requires_reauth = false;
+        reauth.reauth_reason = None;
+        deactivated.quota_error = None;
+        assert!(supports_subscription_query(&reauth));
+        assert!(supports_subscription_query(&deactivated));
     }
 }

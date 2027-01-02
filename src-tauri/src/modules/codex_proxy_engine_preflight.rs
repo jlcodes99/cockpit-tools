@@ -1,5 +1,5 @@
 //! Explicit operation prerequisite. Reads never download an engine or open an upstream connection.
-use super::codex_proxy_engine as engine;
+use super::codex_proxy_engine::{self as engine, timeout::Stage};
 use std::{
     future::Future,
     sync::{LazyLock, Mutex},
@@ -34,9 +34,9 @@ impl Checks {
                 // The supervisor stays alive after a caller cancels, so the shared
                 // slot always completes. It cannot mutate catalog/account state.
                 tokio::spawn(async move {
-                    let result = tokio::time::timeout(timeout, work)
+                    let result = Stage::Preflight.run(timeout, work)
                         .await
-                        .unwrap_or_else(|_| Err("PROXY_ENGINE_TIMEOUT".into()));
+                        .unwrap_or_else(|code| Err(code.into()));
                     let _ = sender.send(Some(result));
                 });
                 receiver
@@ -62,14 +62,13 @@ pub async fn require() -> CheckResult {
             async {
                 let binary = engine::engine_path_async().await?;
                 let lease_binary = binary.clone();
-                let _lease = tokio::time::timeout(
+                let _lease = Stage::PreflightLease.run(
                     Duration::from_secs(3),
                     tokio::task::spawn_blocking(move || {
                         super::codex_proxy_engine_install::lease_managed(&lease_binary)
                     }),
                 )
-                .await
-                .map_err(|_| "PROXY_ENGINE_TIMEOUT")?
+                .await?
                 .map_err(|_| "PROXY_ENGINE_START_FAILED")??;
                 // Never execute a managed binary before verifying its recorded digest.
                 super::codex_proxy_engine_install::verify_managed(&binary).await?;

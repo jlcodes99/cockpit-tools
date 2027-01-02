@@ -7,11 +7,14 @@ import { isPrivacyModeEnabledByDefault, maskSensitiveValue, PRIVACY_MODE_CHANGED
 import { SingleSelectDropdown } from './SingleSelectDropdown';
 import {
   getMfaOtpToken,
+  splitMfaAccountName,
+  toMfaSecretIdentity,
   type MfaRecord,
 } from '../utils/mfaVault';
 
 interface MfaQuickCodeSelectProps {
   className?: string;
+  preferredAccount?: { name: string; secret?: string; issuers?: readonly string[] };
 }
 
 function formatMfaOption(record: MfaRecord, fallbackLabel: string): string {
@@ -23,7 +26,7 @@ function formatMfaOption(record: MfaRecord, fallbackLabel: string): string {
   return `${secret.slice(0, 6)}...${secret.slice(-4)}`;
 }
 
-export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) {
+export function MfaQuickCodeSelect({ className = '', preferredAccount }: MfaQuickCodeSelectProps) {
   const { t } = useTranslation();
   const [records, setRecords] = useState<MfaRecord[]>(() => loadSavedMfaRecords());
   const [selectedId, setSelectedId] = useState('');
@@ -52,22 +55,29 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
     };
   }, []);
 
-  useEffect(() => {
-    if (records.length === 0) {
-      setSelectedId('');
-      return;
+  const preferredName = preferredAccount?.name.trim() ?? '';
+  const preferredSecret = preferredAccount?.secret?.trim() ?? '';
+  const preferredIssuers = preferredAccount?.issuers;
+  const { options, preferredRecord } = useMemo(() => {
+    if (preferredSecret) {
+      const identity = toMfaSecretIdentity(preferredSecret);
+      const saved = records.find(record => toMfaSecretIdentity(record.secret) === identity);
+      if (saved) return { options: records, preferredRecord: saved };
+      const linked = { id: 'linked-account', accountName: preferredName, secret: preferredSecret, time: 0 };
+      return { options: [linked, ...records], preferredRecord: linked };
     }
-    if (!selectedId || !records.some((record) => record.id === selectedId)) {
-      setSelectedId(records[0].id);
-    }
-  }, [records, selectedId]);
-
-  const selectedRecord = useMemo(
-    () => records.find((record) => record.id === selectedId) ?? records[0],
-    [records, selectedId],
-  );
-
-  const timeRemaining = useMfaCountdown(records.length > 0, selectedRecord?.secret);
+    const accountName = preferredName.toLowerCase();
+    const matches = preferredName ? records.filter(record => {
+      const { issuer, account } = splitMfaAccountName(record.accountName);
+      return account.toLowerCase() === accountName
+        && (!issuer || preferredIssuers?.includes(issuer.toLowerCase()));
+    }) : [];
+    return { options: records, preferredRecord: matches.length === 1 ? matches[0] : undefined };
+  }, [records, preferredName, preferredSecret, preferredIssuers]);
+  const selectedRecord = options.find(record => record.id === selectedId)
+    ?? preferredRecord
+    ?? (preferredAccount ? undefined : options[0]);
+  const timeRemaining = useMfaCountdown(Boolean(selectedRecord), selectedRecord?.secret);
   const token = selectedRecord ? getMfaOtpToken(selectedRecord.secret) : '';
   const isWarning = timeRemaining <= 5;
 
@@ -81,8 +91,8 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
     } catch {}
   };
 
-  if (!selectedRecord) return null;
-  const concealed = privateMode && revealedId !== selectedRecord.id;
+  if (options.length === 0) return null;
+  const concealed = privateMode && revealedId !== selectedRecord?.id;
   const toggleLabel = t(concealed ? 'mfaQuick.show' : 'mfaQuick.hide');
   const unnamed = t('mfaQuick.unnamedSecret');
 
@@ -93,9 +103,9 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
           <KeyRound size={14} />
           {t('mfaQuick.title', '2FA 验证码')}
         </span>
-        <span className={`mfa-quick-code-select__timer ${isWarning ? 'warning' : ''}`}>
+        {selectedRecord && <span className={`mfa-quick-code-select__timer ${isWarning ? 'warning' : ''}`}>
           {t('mfaQuick.refreshIn', '{{time}}s', { time: timeRemaining })}
-        </span>
+        </span>}
       </div>
       <div className="mfa-quick-code-select__controls">
         <SingleSelectDropdown
@@ -108,7 +118,8 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
             setCopied(false);
           }}
           ariaLabel={t('mfaQuick.selectLabel', '选择 2FA 秘钥')}
-          options={records.map((record, index) => ({
+          placeholder={t('mfaQuick.selectLabel', '选择 2FA 秘钥')}
+          options={options.map((record, index) => ({
             value: record.id,
             label: privateMode
               ? maskSensitiveValue(record.accountName, record.id !== revealedId) || `${unnamed} ${index + 1}`
@@ -116,10 +127,10 @@ export function MfaQuickCodeSelect({ className = '' }: MfaQuickCodeSelectProps) 
           }))}
         />
         <div className="mfa-quick-code-select__code" aria-live="polite">
-          <span className={token ? '' : 'invalid'}>
-            {token ? (concealed ? '••••••' : token) : t('mfaQuick.invalidCode', '无效秘钥')}
+          <span className={selectedRecord && !token ? 'invalid' : ''}>
+            {token ? (concealed ? '••••••' : token) : selectedRecord ? t('mfaQuick.invalidCode', '无效秘钥') : '—'}
           </span>
-          {privateMode && (
+          {privateMode && selectedRecord && (
             <button type="button" className="action-btn"
               title={toggleLabel} aria-label={toggleLabel}
               onClick={() => setRevealedId(concealed ? selectedRecord.id : null)}>

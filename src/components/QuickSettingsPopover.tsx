@@ -113,7 +113,7 @@ import {
 } from '../utils/accountsOverviewFilterPersistence';
 import { CodexSshSyncSettingsControl } from './codex/CodexSshSyncSettingsControl';
 import { CodexContextManagementControl } from './codex/CodexContextManagementControl';
-import { getCodexExperimentalModelErrorMessage } from '../utils/codexExperimentalModel';
+import { getCodexExperimentalModelErrorMessage, getCodexModelSourceDescription } from '../utils/codexExperimentalModel';
 import { CodexExperimentalModelEditor } from './codex/CodexExperimentalModelEditor';
 import './QuickSettingsPopover.css';
 
@@ -125,6 +125,7 @@ interface GeneralConfig extends AntigravityDesktopSettings {
   auto_refresh_minutes: number;
   codex_auto_refresh_minutes: number;
   codex_auto_refresh_plan_types?: string[];
+  codex_subscription_refresh_enabled?: boolean;
   claude_auto_refresh_minutes: number;
   codex_sync_wsl: boolean;
   codex_app_ui_injection_enabled?: boolean;
@@ -2052,9 +2053,7 @@ function StandardQuickSettingsPopover({
                     </div>
                   </div>
                   <div className="qs-hint">
-                    {codexModelManagementConfig?.experimental_model_catalog_enabled
-                      ? t('codex.modelManagement.enabledDescription')
-                      : t('codex.modelManagement.disabledDescription')}
+                    {getCodexModelSourceDescription(t, codexModelManagementConfig)}
                   </div>
                   {!codexModelManagementConfig?.experimental_model_catalog_enabled &&
                     codexModelManagementConfig?.experimental_model_catalog_unavailable_reason ===
@@ -2251,6 +2250,18 @@ function StandardQuickSettingsPopover({
               </div>
             </div>
 
+            {type === 'codex' && (
+              <div className="qs-section">
+                <QuickSwitchRow
+                  aria-label={t('settings.general.codexSubscriptionRefresh')}
+                  checked={config.codex_subscription_refresh_enabled ?? true}
+                  onChange={(event) => void saveConfig({ codex_subscription_refresh_enabled: event.target.checked })}
+                >
+                  <span>{t('settings.general.codexSubscriptionRefresh')}</span>
+                </QuickSwitchRow>
+                <div className="qs-hint">{t('settings.general.codexSubscriptionRefreshDesc')}</div>
+              </div>
+            )}
             {type === 'codex' && (
               <div className="qs-section">
                 <CodexRefreshPlanScopeControl value={config.codex_auto_refresh_plan_types}

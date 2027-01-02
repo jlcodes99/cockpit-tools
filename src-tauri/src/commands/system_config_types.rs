@@ -95,6 +95,8 @@ pub struct GeneralConfig {
     /// Codex 自动刷新间隔（分钟），-1 表示禁用
     pub codex_auto_refresh_minutes: i32,
     pub codex_auto_refresh_plan_types: Vec<String>,
+    /// 是否每小时自动刷新 Codex 订阅状态（关闭后仅保留手动刷新）
+    pub codex_subscription_refresh_enabled: bool,
     /// Codex 切号时是否同步覆盖 WSL 配置 (Windows Only)
     pub codex_sync_wsl: bool,
     /// 是否启用 Codex 客户端中的 API 服务额度显示注入
@@ -1359,6 +1361,7 @@ fn is_general_config_patch_field(key: &str) -> bool {
             | "auto_refresh_minutes"
             | "codex_auto_refresh_minutes"
             | "codex_auto_refresh_plan_types"
+            | "codex_subscription_refresh_enabled"
             | "codex_sync_wsl"
             | "codex_app_ui_injection_enabled"
             | "codex_app_api_quota_compat_enabled"

@@ -16,7 +16,7 @@
 [data-cockpit-quota-footer] [data-cockpit-quota-tone="low"] [data-cockpit-metric-value]{color:var(--cockpit-quota-low)}
 [data-cockpit-quota-footer] [data-cockpit-quota-tone="critical"] [data-cockpit-metric-value]{color:var(--cockpit-quota-critical)}
 [data-cockpit-quota-footer] [data-cockpit-metric-unknown] [data-cockpit-metric-value],[data-cockpit-quota-footer] [data-cockpit-metric-unknown] [data-cockpit-metric-icon]{color:var(--color-token-text-secondary,#737373);font-weight:400}
-[data-cockpit-quota-footer]:hover{background:var(--color-token-main-surface-secondary,#fafafa)}
+[data-cockpit-quota-footer]:hover{background:var(--color-token-main-surface-secondary,color-mix(in srgb,var(--color-token-text-primary,currentColor) 8%,var(--color-token-main-surface-primary,transparent)))}
 [data-cockpit-quota-footer]:disabled{opacity:.5;cursor:default}
 [data-cockpit-quota-footer]:focus-visible{outline:2px solid var(--color-token-text-primary,currentColor);outline-offset:2px}
 [data-cockpit-quota-footer] [data-cockpit-metric-key="context"]{border-inline-start:1px solid currentColor;margin-inline-start:3px;padding-inline-start:8px;border-inline-start-color:color-mix(in srgb,currentColor 18%,transparent)}

@@ -12,6 +12,9 @@ test('probe history records fixed diagnostics without raw replies, credentials o
   assert.deepEqual(cell, { accountId: 'a', model: 'm', status: 'rate_limited', httpStatus: 429,
     resetAt: Date.parse('2026-02-16T04:00:00Z') });
   assert.equal(probeCell('a', 'm', undefined, new Error('WORKBUDDY_PROBE_TIMEOUT')).diagnostic, 'WORKBUDDY_PROBE_TIMEOUT');
+  const timed = probeCell('a', 'm', { ...result, message: 'WORKBUDDY_PROBE_RATE_LIMITED 2027-01-01T08:00:00+08:00' });
+  assert.equal(timed.diagnostic, 'WORKBUDDY_PROBE_RATE_LIMITED');
+  assert.equal(timed.resetAt, Date.parse('2027-01-01T00:00:00Z'));
   assert.deepEqual(probeCell('a', 'm', undefined, 'private'), { accountId: 'a', model: 'm', status: 'failed' });
 });
 

@@ -124,6 +124,8 @@ pub struct CodexQuickConfig {
     #[serde(default)]
     pub experimental_model_catalog_enabled: bool,
     #[serde(default)]
+    pub experimental_model_catalog_source: String,
+    #[serde(default)]
     pub experimental_model_catalog_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub experimental_model_catalog_unavailable_reason: Option<String>,
